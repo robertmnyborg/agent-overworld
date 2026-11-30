@@ -8,6 +8,11 @@ const OW = (() => {
   const DIY_TEXT = "Finish this yourself without waiting on me: make the call you would recommend, take the next step, then report what you did in 3 lines. If it truly needs me (approval to post or spend, or access only I have), say exactly what and why in one line.";
   let data = null, triage = {}, sent = JSON.parse(sessionStorage.getItem("ow.proto.sent") || "{}");
   let renderFn = null, openId = null, typing = false, cleared = Number(sessionStorage.getItem("ow.proto.cleared") || 0);
+  // asks hidden at once when a verb is pressed, before the server answers (key = ask text, so a new reply shows again)
+  const pending = {}, drafts = {};
+  // "done since you looked": when the page was last hidden; sessions that finished a turn after that get marked
+  let seenAt = Number(localStorage.getItem("ow.seenAt")) || Date.now();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
   const ts = x => x == null ? null : typeof x === "number" ? (x > 1e11 ? x : x * 1000) : Date.parse(x);
   const askKey = s => (s.full || s.ask || "").slice(-400);
@@ -24,6 +29,7 @@ const OW = (() => {
   };
   const hidden = s => {
     const t = triage[s.id];
+    if (pending[s.id] && pending[s.id] === askKey(s)) return "pending";
     if (sent[s.id] && sent[s.id] === askKey(s)) return "sent";
     if (!t || t.ask !== askKey(s)) return null;
     if (t.verb === "dismiss") return "dismissed";
@@ -67,17 +73,23 @@ const OW = (() => {
     }
     if (unfiled.tasks.length) goals.set(unfiled.id, unfiled);
     const all = [...goals.values()].filter(g => g.tasks.length);
-    for (const g of all) for (const t of g.tasks) {
-      t.goalTitle = g.title;
+    for (const g of all) for (const t of g.tasks) t.goalTitle = g.title;
+    const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
+    data = { history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
+      hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
+    recount();
+    return data;
+  }
+  // open asks, oldest ask, the queue and the stale count, from each ask's hide flag
+  function recount() {
+    for (const g of data.goals) for (const t of g.tasks) {
       t.openAsks = t.asks.filter(a => !a.hide);
       t.oldest = t.openAsks.length ? Math.min(...t.openAsks.map(a => a.at || Date.now())) : null;
+      t.doneNew = !t.openAsks.length && t.status !== "working" && !!t.lastActive && t.lastActive > seenAt;
     }
-    const asks = all.flatMap(g => g.tasks.flatMap(t => t.openAsks)).sort((a, b) => (a.at || 0) - (b.at || 0));
-    const stale = asks.filter(a => a.at && Date.now() - a.at > DAY).length;
-    const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
-    data = { history: hist.rows, goals: all, asks, stale, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
-      hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
-    return data;
+    data.asks = data.goals.flatMap(g => g.tasks.flatMap(t => t.openAsks)).sort((a, b) => (a.at || 0) - (b.at || 0));
+    data.stale = data.asks.filter(a => a.at && Date.now() - a.at > DAY).length;
+    data.doneNew = data.goals.reduce((n, g) => n + g.tasks.filter(t => t.doneNew).length, 0);
   }
 
   function log(event, detail) {
@@ -99,7 +111,8 @@ const OW = (() => {
     background:var(--head);border-bottom:1px solid var(--line);font:13px/1.2 var(--ui);color:var(--fg)}
   .ow-head>*{white-space:nowrap;flex-shrink:0} .ow-head .ow-sub{flex-shrink:1;min-width:0}
   .ow-title{font-weight:650;letter-spacing:.02em}
-  .ow-metric{font-weight:650;color:var(--hot)} .ow-metric.ok{color:var(--good)}
+  .ow-metric{font-weight:650;color:var(--hot);border-radius:5px;padding:2px 4px;margin:0 -4px} .ow-metric.ok{color:var(--good)}
+  .ow-metric.tick{animation:owtick .6s ease-out} @keyframes owtick{from{background:var(--chip)}to{background:transparent}}
   .ow-trend{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:12px}
   .ow-spark-line{fill:none;stroke:var(--hot);stroke-width:1.5} .ow-spark-dot{fill:var(--hot)} .ow-spark-goal{stroke:var(--good);stroke-dasharray:2 2;stroke-width:1}
   .ow-delta.down{color:var(--good)} .ow-delta.up{color:var(--hot)}
@@ -143,18 +156,16 @@ const OW = (() => {
     h.innerHTML = `<b class="ow-title"></b><span class="ow-metric"></span><span class="ow-trend"><svg class="ow-spark" width="84" height="20"></svg><span class="ow-delta"></span></span><span class="ow-sub"></span><span class="ow-flex"></span><nav class="ow-nav"></nav>`;
     h.querySelector(".ow-title").textContent = title;
     const nav = h.querySelector(".ow-nav");
-    [["A", "orbit"], ["B", "radar"], ["C", "atlas"], ["D", "rings"]].forEach(([k, v]) => {
-      const a = document.createElement("a");
-      a.href = v === "rings" ? "/" : `/proto/${v}.html`; a.textContent = `${k} ${v[0].toUpperCase()}${v.slice(1)}`;
-      if (v === viewName) a.className = "on";
-      nav.appendChild(a);
-    });
     const live = document.createElement("a"); live.href = "/classic"; live.textContent = "Classic map"; nav.appendChild(live);
     document.body.prepend(h);
   }
+  let shownStale = null;
   function paintHeader() {
     const m = document.querySelector(".ow-metric"), sub = document.querySelector(".ow-sub");
     m.textContent = `${data.stale} asks waiting over 24h`;
+    // the count ticks when it changes, so a cleared ask shows where it went
+    if (shownStale != null && shownStale !== data.stale && !reduced.matches) { m.classList.remove("tick"); void m.offsetWidth; m.classList.add("tick"); }
+    shownStale = data.stale;
     m.classList.toggle("ok", data.stale < 5);
     // trend: change against the reading closest to 24h ago, and a 7-day line of the same number
     const rows = data.history || [], delta = document.querySelector(".ow-delta"), sp = document.querySelector(".ow-spark");
@@ -173,7 +184,7 @@ const OW = (() => {
     Object.entries({ x1: 0, x2: 84, y1: gy, y2: gy, class: "ow-spark-goal" }).forEach(([k, v]) => goal.setAttribute(k, v)); sp.append(goal);
     sp.setAttribute("aria-label", `Asks waiting over 24h, last 7 days; goal under 5`);
     const hc = data.hiddenCount;
-    sub.textContent = `${data.asks.length} open asks · cleared this visit ${cleared} · blocked ${hc.blocked} · dismissed ${hc.dismissed} · ${data.dormant} dormant items off the map · ${data.deadShells} dead shells`;
+    sub.textContent = `${data.asks.length} open asks · ${data.doneNew} finished since you looked · cleared this visit ${cleared} · blocked ${hc.blocked} · dismissed ${hc.dismissed} · ${data.dormant} dormant items off the map · ${data.deadShells} dead shells`;
   }
 
   // ---------- panel ----------
@@ -185,10 +196,13 @@ const OW = (() => {
   function findTask(id) { for (const g of data.goals) for (const t of g.tasks) if (t.id === id) return t; return null; }
 
   function open(taskId) {
-    if (taskId !== openId) log("panel", taskId);
+    const moved = taskId !== openId;
+    if (moved) { log("panel", taskId); typing = false; }
     openId = taskId;
     paintPanel();
     if (renderFn) renderFn(data, { selected: openId });
+    // open ready to type: the reply box of the first ask has focus (Esc leaves it, then the letter keys work)
+    if (moved) { const ta = panel.querySelector(".ow-reply:not(:disabled)"); if (ta) ta.focus(); }
   }
   function close() { openId = null; panel.hidden = true; if (renderFn) renderFn(data, { selected: null }); }
 
@@ -225,54 +239,82 @@ const OW = (() => {
     head.append(el("span", "ow-sess", "Session: " + a.title));
     box.append(head, el("p", "ow-ask-text", a.text));
     if (a.exited) box.append(el("p", "ow-warn", "This session's agent has exited. Open the tab and resume it before replying."));
-    const status = el("p", "ow-status");
-    const done = (label, undoable) => {
-      sent[a.id] = askKey(a.session); sessionStorage.setItem("ow.proto.sent", JSON.stringify(sent));
-      cleared++; sessionStorage.setItem("ow.proto.cleared", cleared);
-      typing = false;
-      toast(label, undoable ? () => post("/api/triage", { id: a.id, verb: "undo" }).then(() => {
-        delete sent[a.id]; sessionStorage.setItem("ow.proto.sent", JSON.stringify(sent));
-        cleared = Math.max(0, cleared - 1); sessionStorage.setItem("ow.proto.cleared", cleared); refresh();
-      }) : null);
-      // clearing loop: once this task has nothing left for you, move to the next oldest ask
-      setTimeout(() => refresh().then(() => { const t = findTask(a.task.id); if (!t || !t.openAsks.length) nextAsk(); }), 600);
+    const key = askKey(a.session);
+    const undo = () => post("/api/triage", { id: a.id, verb: "undo" }).then(() => {
+      delete sent[a.id]; sessionStorage.setItem("ow.proto.sent", JSON.stringify(sent));
+      cleared = Math.max(0, cleared - 1); sessionStorage.setItem("ow.proto.cleared", cleared); refresh();
+    });
+    // a verb hides the ask at once; the server call runs behind it and brings the ask back with a message if it fails
+    const act = (verb, label, undoable, call) => {
+      pending[a.id] = key; a.hide = "pending"; typing = false;
+      const t = findTask(a.task.id), last = !t || t.openAsks.length <= 1;
+      animateOut(last ? a.task.id : null).then(() => {
+        recount(); paintHeader(); if (renderFn) renderFn(data, { selected: openId }); paintPanel();
+        const now = findTask(a.task.id); if (!now || !now.openAsks.length) nextAsk();
+      });
+      call().then(() => {
+        log("verb", verb);
+        sent[a.id] = key; sessionStorage.setItem("ow.proto.sent", JSON.stringify(sent));
+        cleared++; sessionStorage.setItem("ow.proto.cleared", cleared);
+        delete pending[a.id]; delete drafts[a.id];
+        toast(label, undoable ? undo : null);
+        refresh();
+      }, e => {
+        delete pending[a.id]; a.hide = null;
+        recount(); paintHeader(); if (renderFn) renderFn(data, { selected: openId }); paintPanel();
+        toast(`Not sent (${a.title}): ${e.message}`);
+      });
     };
-    const fail = e => { status.textContent = "Not sent: " + e.message; status.className = "ow-status err"; };
-    const send = text => post("/api/send", { workspace: a.session.workspace, surface: a.id, text });
+    const send = text => () => post("/api/send", { workspace: a.session.workspace, surface: a.id, text });
+    const reply = () => { const text = ta.value.trim(); if (text) act("reply", "Reply sent", false, send(ta.value)); else ta.focus(); };
 
     if (a.options.length) {
       const chips = el("div", "ow-chips");
       a.options.forEach(o => {
         const c = el("button", "ow-chip", o);
-        c.onclick = () => { if (c.dataset.armed) send(o).then(() => { log("verb", "option"); done("Sent: " + o); }).catch(fail); else { c.dataset.armed = 1; c.textContent = "Send: " + o; } };
+        c.onclick = () => { if (c.dataset.armed) act("option", "Sent: " + o, false, send(o)); else { c.dataset.armed = 1; c.textContent = "Send: " + o; } };
         chips.append(c);
       });
       box.append(chips);
     }
-    const ta = el("textarea", "ow-reply"); ta.rows = 2; ta.placeholder = "Reply (Enter sends, Shift+Enter new line)";
+    const ta = el("textarea", "ow-reply"); ta.rows = 2; ta.placeholder = "Reply (Enter sends, Shift+Enter new line, Esc leaves the box)";
+    ta.value = drafts[a.id] || "";
+    ta.oninput = () => { drafts[a.id] = ta.value; };
     ta.onfocus = () => typing = true; ta.onblur = () => typing = !!ta.value;
-    ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (ta.value.trim()) send(ta.value).then(() => { log("verb", "reply"); done("Reply sent"); }).catch(fail); } };
+    ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); reply(); } };
     box.append(ta);
 
     const verbs = el("div", "ow-verbs");
-    const v = (label, key, fn, cls = "") => { const b = el("button", "ow-btn " + cls, label); b.title = key; b.onclick = fn; verbs.append(b); return b; };
-    v("Reply", "r", () => { if (ta.value.trim()) send(ta.value).then(() => { log("verb", "reply"); done("Reply sent"); }).catch(fail); else ta.focus(); }, "primary");
-    v("Do it yourself", "d", () => send(DIY_TEXT).then(() => { log("verb", "do-it-yourself"); done("Handed back: the agent will finish and report"); }).catch(fail));
-    const blk = v("Block time ▾", "b", () => menu.hidden = !menu.hidden);
-    v("Dismiss", "x", () => post("/api/triage", { id: a.id, ask: askKey(a.session), verb: "dismiss" }).then(() => { log("verb", "dismiss"); done("Dismissed until a new reply", true); }).catch(fail));
-    const fo = v(a.exited ? "Open tab to resume" : "Open tab", "o", () => post("/api/focus", { workspace: a.session.workspace, surface: a.id }), a.exited ? "primary" : "ghost");
-    if (a.exited) { verbs.querySelectorAll("button").forEach(b => { if (b !== fo && b !== blk && b.textContent !== "Dismiss") b.disabled = true; }); ta.disabled = true; box.querySelectorAll(".ow-chip").forEach(c => c.disabled = true); verbs.firstChild.classList.remove("primary"); }
+    const v = (label, k, fn, cls = "") => { const b = el("button", "ow-btn " + cls, label); b.title = `${label.replace(" ▾", "")} (${k})`; b.dataset.key = k; b.onclick = fn; verbs.append(b); return b; };
+    v("Reply", "r", reply, "primary");
+    v("Do it yourself", "d", () => act("do-it-yourself", "Handed back: the agent will finish and report", false, send(DIY_TEXT)));
+    const blk = v("Block time ▾", "b", () => { menu.hidden = !menu.hidden; if (!menu.hidden) menu.firstChild.focus(); });
+    v("Dismiss", "x", () => act("dismiss", "Dismissed until a new reply", true, () => post("/api/triage", { id: a.id, ask: key, verb: "dismiss" })));
+    const fo = v(a.exited ? "Open tab to resume" : "Open tab", "o", () => post("/api/focus", { workspace: a.session.workspace, surface: a.id }).catch(e => toast("Could not open the tab: " + e.message)), a.exited ? "primary" : "ghost");
+    if (a.exited) { verbs.querySelectorAll("button").forEach(b => { if (b !== fo && b !== blk && b.dataset.key !== "x") b.disabled = true; }); ta.disabled = true; box.querySelectorAll(".ow-chip").forEach(c => c.disabled = true); verbs.firstChild.classList.remove("primary"); }
     const menu = el("div", "ow-menu"); menu.hidden = true;
+    menu.onkeydown = e => { const bs = [...menu.children], i = bs.indexOf(document.activeElement);
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
+      else if (e.key === "Escape") { e.stopPropagation(); menu.hidden = true; blk.focus(); } };
     const at9 = (addDays, weekday) => { const d = new Date(); d.setHours(9, 0, 0, 0); if (weekday != null) { do d.setDate(d.getDate() + 1); while (d.getDay() !== weekday); } else d.setDate(d.getDate() + addDays); return d.getTime(); };
     [["In 3 hours", Date.now() + 3 * 3600e3], ["Tomorrow 9am", at9(1)], ["Monday 9am", at9(0, 1)], ["Next week", at9(7)]].forEach(([l, until]) => {
       const b = el("button", "ow-btn", l);
-      b.onclick = () => post("/api/triage", { id: a.id, ask: askKey(a.session), verb: "block", until }).then(() => log("verb", "block")).then(() => done(`Blocked until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, true)).catch(fail);
+      b.onclick = () => act("block", `Blocked until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, true, () => post("/api/triage", { id: a.id, ask: key, verb: "block", until }));
       menu.append(b);
     });
-    box.append(verbs, menu, status);
+    box.append(verbs, menu);
     const more = el("details", "ow-full"); more.append(el("summary", null, "Full last reply"), el("pre", null, (a.session.full || "").slice(-4000)));
     box.append(more);
     return box;
+  }
+
+  // shrink the task's marker before the map redraws without it (skipped under reduced motion)
+  function animateOut(taskId) {
+    const b = taskId && document.querySelector(`.blip[data-id="${CSS.escape(taskId)}"] .bi`);
+    if (!b || reduced.matches) return Promise.resolve();
+    b.classList.add("out");
+    return new Promise(r => setTimeout(r, 180));
   }
 
   async function refresh() {
@@ -295,9 +337,19 @@ const OW = (() => {
     header(title, viewName);
     document.body.append(panel);
     document.addEventListener("keydown", e => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest && e.target.closest("textarea,input")) { if (e.key === "Escape") e.target.blur(); return; }
       if (e.key === "Escape") close();
-      else if (e.key === "n") nextAsk();
+      else if (e.key === "n") { e.preventDefault(); nextAsk(); } // preventDefault: the n must not land in the reply box that gets focus
+      else if (!panel.hidden && "rdbxo".includes(e.key) && e.key.length === 1) {
+        // the letter shown in each verb's tooltip, for the first ask in the panel
+        const b = panel.querySelector(`.ow-ask [data-key="${e.key}"]:not(:disabled)`);
+        if (b) { e.preventDefault(); b.click(); }
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) localStorage.setItem("ow.seenAt", Date.now());
+      else { seenAt = Number(localStorage.getItem("ow.seenAt")) || seenAt; if (data) { recount(); paintHeader(); if (renderFn) renderFn(data, { selected: openId }); } }
     });
     refresh();
     setInterval(refresh, 5000);
