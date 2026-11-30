@@ -28,21 +28,29 @@ svg#map{position:fixed;top:44px;left:0;width:100%;height:calc(100% - 44px);font-
 .tag.age{fill:var(--mut);font-size:10.5px;font-variant-numeric:tabular-nums}
 .fade{opacity:.2}
 .stitle{fill:var(--fg);font-size:14px;font-weight:650;text-anchor:middle} .scount{fill:var(--mut);font-size:11.5px;text-anchor:middle}
-.mode{position:fixed;top:56px;left:14px;z-index:3;display:flex;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:2px;font:12.5px var(--ui)}
-.mode button{background:none;border:0;color:var(--mut);padding:5px 10px;border-radius:6px;cursor:pointer;font:inherit}
-.mode.dist{left:auto;right:14px} .mlbl{color:var(--mut);padding:5px 6px}
-.mode button.on{background:var(--panel);color:var(--fg)}
+.bi{transform-box:fill-box;transform-origin:center;transition:transform .18s ease-in,opacity .18s ease-in} .bi.out{transform:scale(.2);opacity:0}
+.done{fill:none;stroke-width:2}
+.view{position:fixed;top:54px;right:14px;z-index:3;font:12.5px var(--ui);color:var(--fg)}
+.view summary{list-style:none;cursor:pointer;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:5px 10px;color:var(--mut)}
+.view summary::-webkit-details-marker{display:none} .view[open] summary{color:var(--fg)}
+.view .pop{position:absolute;right:0;top:calc(100% + 4px);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;width:220px;box-shadow:0 6px 24px var(--shadow)} /* design-gate: allow */
+.view .grp{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin:6px 4px 2px}
+.view button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--fg);padding:5px 8px;border-radius:6px;cursor:pointer;font:inherit}
+.view button:hover,.view button:focus-visible{background:var(--chip)} .view button.on::after{content:" ✓";color:var(--mut)}
 .ow-ask-text,.ow-p-meta,.ow-full pre{font-family:var(--serif)!important} .ow-ask-text{font-size:16px!important;line-height:1.5}
 .ow-p-title{font-weight:600}
 .legend{position:fixed;left:14px;bottom:12px;color:var(--mut);font:12px/1.7 var(--ui);background:var(--head);padding:8px 12px;border:1px solid var(--line);border-radius:8px}
 .legend i{display:inline-block;width:9px;height:9px;margin:0 5px -1px 10px;background:var(--mut)}
 </style></head><body>
 <svg id="map"><g id="scope"></g></svg>
-<div class="mode" role="tablist"><button data-m="one">One scope</button><button data-m="split">Per goal</button></div>
-<div class="mode dist" role="tablist"><span class="mlbl">Distance means</span><button data-d="wait">Waited</button><button data-d="oldest">Oldest first</button><button data-d="score">Priority</button><button data-d="lanes">Lanes</button><span class="mlbl">·</span><button data-burst="1" title="Add 12 made-up asks from the last hour to see a burst">Simulate burst</button></div>
+<details class="view"><summary title="Layout and what distance means">View ▾</summary><div class="pop">
+  <div class="grp">Layout (v)</div><button data-m="one">One scope</button><button data-m="split">Per goal</button>
+  <div class="grp">Distance means</div><button data-d="lanes">Lanes</button><button data-d="wait">Waited</button><button data-d="oldest">Oldest first</button><button data-d="score">Priority</button>
+</div></details>
 <div class="legend"><span id="distnote"></span><br>
   colour = goal · <i style="border-radius:50%"></i>action <i style="transform:rotate(45deg)"></i>decision · big = work block ·
-  <i style="background:none;border:2px solid var(--fg);border-radius:50%"></i>someone else involved · <i style="background:none;border:1px solid var(--mut);border-radius:50%"></i>nothing needed · v layout · n next ask</div>
+  <i style="background:none;border:2px solid var(--fg);border-radius:50%"></i>someone else involved · <i style="background:none;border:1px solid var(--mut);border-radius:50%"></i>nothing needed · <i style="background:none;border:2px solid var(--mut);border-radius:50%;width:7px;height:7px"></i>finished since you looked<br>
+  keys: n next ask · r reply · d do it yourself · b block time · x dismiss · o open tab · Esc leaves the reply box, then closes · v layout</div>
 <script src="/proto/common.js"></script>
 <script>
 "use strict";
@@ -109,7 +117,7 @@ function rings(G, R) {
   } else {
     LANES.forEach((l, i) => { if (i % 2) { const ro = laneR(i, R) + R * 0.4 / LANES.length, ri = laneR(i, R) - R * 0.4 / LANES.length;
         S("path", { d: `M ${-ro} 0 A ${ro} ${ro} 0 1 0 ${ro} 0 A ${ro} ${ro} 0 1 0 ${-ro} 0 M ${-ri} 0 A ${ri} ${ri} 0 1 1 ${ri} 0 A ${ri} ${ri} 0 1 1 ${-ri} 0`, class: "laneband", "fill-rule": "evenodd" }, G); } });
-    LANES.forEach((l, i) => { const r = laneR(i, R); S("circle", { r, class: "ring" + (i >= 4 ? " stale" : "") }, G); if (R > 150 || i < 2) S("text", { x: 3, y: -r - 3, class: "rlbl" + (i >= 4 ? " stale" : "") }, G).textContent = l; });
+    LANES.forEach((l, i) => { const r = laneR(i, R); S("circle", { r, class: "ring" + (i >= 4 ? " stale" : "") }, G); if (R > 220 || (R > 150 && i < 2)) S("text", { x: 3, y: -r - 3, class: "rlbl" + (i >= 4 ? " stale" : "") }, G).textContent = l; });
   }
   S("circle", { r: R, class: "ring" }, G);
   G.querySelectorAll(".rlbl").forEach(t => ringLabels.push([G, t]));
@@ -134,11 +142,9 @@ function placeTasks(G, g, color, a0, span, R, selected) {
 }
 
 function render(data, { selected }) {
-  document.querySelectorAll(".mode button[data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === mode));
-  document.querySelectorAll(".mode button[data-d]").forEach(b => b.classList.toggle("on", b.dataset.d === dist));
-  document.querySelector(".mode button[data-burst]").classList.toggle("on", burst);
-  document.getElementById("distnote").textContent = DIST[dist].note + (burst ? " · BURST: 12 made-up asks added" : "");
-  if (burst) data = withBurst(data);
+  document.querySelectorAll(".view button[data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === mode));
+  document.querySelectorAll(".view button[data-d]").forEach(b => b.classList.toggle("on", b.dataset.d === dist));
+  document.getElementById("distnote").textContent = DIST[dist].note;
   const w = svg.clientWidth - (selected ? 440 : 0), h = svg.clientHeight - 56;
   scope.replaceChildren();
   const goals = data.goals.map((g, i) => ({ g, color: hueOf(g, data.goalsOrder ? data.goalsOrder.indexOf(g.id) : i) }));
@@ -149,7 +155,9 @@ function render(data, { selected }) {
 }
 
 function renderOne(goals, w, h, selected, selGoal) {
-  const R = Math.min(w - 520, h - 30) / 2 - 30, cx = w / 2, cy = h / 2 + 8;
+  // room for goal names on both sides: 520px at full width, less on a narrow split pane
+  const reserve = Math.max(260, Math.min(520, w * 0.36));
+  const R = Math.min(w - reserve, h - 30) / 2 - 30, cx = w / 2, cy = h / 2 + 8;
   scope.setAttribute("transform", `translate(${cx},${cy})`);
   const total = goals.reduce((s, x) => s + 1 + x.g.tasks.length * 0.4 + x.g.tasks.reduce((n, t) => n + t.openAsks.length, 0) * 1.2, 0);
   let a0 = -Math.PI / 2;
@@ -171,11 +179,22 @@ function renderOne(goals, w, h, selected, selGoal) {
     const tx = S("text", { x: lx, y: ly + 4, class: "sector", "text-anchor": anchor }, L);
     tx.textContent = s.g.title + " ";
     S("tspan", { class: "n" }, tx).textContent = `${asks} need you`;
+    fitLabel(tx, s.g.title, cx, w);
     const bb = tx.getBBox();
     S("rect", { x: bb.x - 15, y: bb.y + bb.height / 2 - 5, width: 10, height: 10, rx: 2, fill: s.color }, L);
     const G = S("g", { class: selGoal && selGoal !== s.g ? "fade" : "" }, scope);
     placeTasks(G, s.g, s.color, s.a0, s.span, R, selected);
   }
+}
+
+// trim a goal name until the label fits inside the map and clears the View button
+function fitLabel(tx, title, cx, w) {
+  const btn = document.querySelector(".view summary").getBoundingClientRect();
+  const fits = () => { const r = tx.getBoundingClientRect(), v = svg.getBoundingClientRect();
+    const offBtn = r.right < btn.left - 6 || r.left > btn.right + 6 || r.top > btn.bottom + 4 || r.bottom < btn.top - 4;
+    return r.left >= v.left + 6 && r.right <= v.left + w - 6 && offBtn; };
+  for (let n = title.length; n > 6 && !fits(); n -= 2) tx.firstChild.textContent = title.slice(0, n - 2).trimEnd() + "… ";
+  if (!fits()) tx.setAttribute("y", +tx.getAttribute("y") + 22);
 }
 
 function renderSplit(goals, w, h, selected, selGoal) {
@@ -198,7 +217,8 @@ function renderSplit(goals, w, h, selected, selGoal) {
 }
 
 function blip(G, t, x, y, color, selected, ang) {
-  const B = S("g", { transform: `translate(${x},${y})`, class: "blip" + (selected === t.id ? " sel" : "") }, G);
+  const B0 = S("g", { transform: `translate(${x},${y})`, class: "blip" + (selected === t.id ? " sel" : ""), "data-id": t.id }, G);
+  const B = S("g", { class: "bi" }, B0);
   if (t.openAsks.length) {
     const big = t.openAsks.some(a => a.effort === "block"), s = big ? 9 : 6.5, dec = t.openAsks.some(a => a.kind === "decision");
     if (Date.now() - t.oldest > 7 * OW.DAY) S("circle", { r: s + 5, class: "stalering" }, B);
@@ -211,18 +231,24 @@ function blip(G, t, x, y, color, selected, ang) {
     S("text", { x: dx, y: 12, class: "tag age", "text-anchor": anc }, B).textContent = OW.ago(t.oldest) + (who ? ` · ${who.split(" ")[0]}` : "") + (big ? " · work block" : "") + (t.openAsks.length > 1 ? ` · ${t.openAsks.length} asks` : "") + (dist === "score" ? ` · ${Math.round(score(t) * 100)}` : "");
   } else if (t.status === "working") {
     S("circle", { r: 4.5, fill: color, class: "b" }, B);
+  } else if (t.doneNew) {
+    // finished a turn since you last looked, and asks nothing
+    S("circle", { r: 5, stroke: color, class: "done" }, B);
+    const right = Math.cos(ang) >= 0, dx = right ? 13 : -13, anc = right ? "start" : "end";
+    S("text", { x: dx, y: 0, class: "tag", "text-anchor": anc }, B).textContent = t.title.length > 26 ? t.title.slice(0, 25) + "…" : t.title;
+    S("text", { x: dx, y: 12, class: "tag age", "text-anchor": anc }, B).textContent = `finished ${OW.ago(t.lastActive)} ago`;
   } else {
     S("circle", { r: 3.2, fill: "none", stroke: color, "stroke-width": 1.4, opacity: 0.75 }, B);
   }
   S("circle", { r: 12, fill: "transparent" }, B);
-  B.onclick = e => { e.stopPropagation(); OW.open(t.id); };
-  B.onmousemove = e => OW.showTip(e, t.title, t.openAsks.length ? t.openAsks[0].text : t.status === "working" ? "Working" : `Last active ${t.lastActive ? OW.ago(t.lastActive) + " ago" : "?"}`);
-  B.onmouseleave = OW.hideTip;
+  B0.onclick = e => { e.stopPropagation(); OW.open(t.id); };
+  B0.onmousemove = e => OW.showTip(e, t.title, t.openAsks.length ? t.openAsks[0].text : t.status === "working" ? "Working" : (t.doneNew ? "Finished since you looked, " : "Last active ") + (t.lastActive ? OW.ago(t.lastActive) + " ago" : "?"));
+  B0.onmouseleave = OW.hideTip;
 }
 
 // labels that would land on another label (or a goal name) move a line, then hide the name; the age stays
 function declutter() {
-  const kept = [...scope.querySelectorAll(".sector,.stitle,.scount,.rlbl")].map(e => e.getBoundingClientRect());
+  const kept = [...scope.querySelectorAll(".sector,.stitle,.scount,.rlbl"), document.querySelector(".view summary")].map(e => e.getBoundingClientRect());
   const hits = r => kept.some(k => r.left < k.right && r.right > k.left && r.top < k.bottom && r.bottom > k.top);
   const view = svg.getBoundingClientRect(), right = view.right - (OW.selected ? 440 : 0);
   [...scope.querySelectorAll(".blip")].filter(b => b.querySelector(".tag")).forEach(b => {
@@ -244,25 +270,11 @@ function declutter() {
   });
 }
 
-// Burst preview: 12 made-up asks from the last hour, spread over the goals. Display only; their verbs are disabled.
-let burst = false;
-function withBurst(data) {
-  const goals = data.goals.map(g => ({ ...g, tasks: [...g.tasks] }));
-  const kinds = ["decision", "action"];
-  for (let i = 0; i < 12; i++) {
-    const g = goals[i % goals.length], at = Date.now() - (5 + i * 4) * 60e3;
-    const task = { id: "burst" + i, title: `New ask ${i + 1}`, goalTitle: g.title, status: "needs", lastActive: at, live: [], sessions: 1,
-      askedBy: i % 4 === 0 ? ["Someone"] : [], people: [], asks: [], openAsks: [], oldest: at };
-    task.openAsks = [{ id: "burst" + i, task, title: task.title, at, text: "Made-up ask for the burst preview.", kind: kinds[i % 2], options: [], effort: i % 3 ? "quick" : "block", exited: true, session: { workspace: "", id: "" } }];
-    task.asks = task.openAsks;
-    g.tasks.push(task);
-  }
-  return { ...data, goals };
-}
-document.querySelectorAll(".mode button[data-d]").forEach(b => b.onclick = () => { dist = b.dataset.d; localStorage.setItem("ow.rings.dist2", dist); OW.log("distance", dist); OW.data && render(OW.data, { selected: OW.selected }); });
-document.querySelector(".mode button[data-burst]").onclick = () => { burst = !burst; OW.data && render(OW.data, { selected: OW.selected }); };
+const viewMenu = document.querySelector(".view");
+document.querySelectorAll(".view button[data-d]").forEach(b => b.onclick = () => { dist = b.dataset.d; localStorage.setItem("ow.rings.dist2", dist); OW.log("distance", dist); viewMenu.open = false; OW.data && render(OW.data, { selected: OW.selected }); });
+document.addEventListener("click", e => { if (viewMenu.open && !viewMenu.contains(e.target)) viewMenu.open = false; });
 function setMode(m) { mode = m; localStorage.setItem("ow.rings.mode", m); OW.log("layout", m); OW.data && render(OW.data, { selected: OW.selected }); }
-document.querySelectorAll(".mode button[data-m]").forEach(b => b.onclick = () => setMode(b.dataset.m));
+document.querySelectorAll(".view button[data-m]").forEach(b => b.onclick = () => { viewMenu.open = false; setMode(b.dataset.m); });
 addEventListener("keydown", e => { if (e.key === "v" && !(e.target.closest && e.target.closest("textarea,input"))) setMode(mode === "one" ? "split" : "one"); });
 svg.onclick = () => OW.close();
 addEventListener("resize", () => OW.data && render(OW.data, { selected: OW.selected }));
