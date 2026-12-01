@@ -1407,11 +1407,13 @@ Robert sent this with the capture hotkey:
 2. File this tab, always, even when the note says to do nothing else. Groups (Work, Personal) are folders, not workspaces:
    never move a tab into a group itself, only into a workspace listed under it.
    a. A workspace below fits: move there.
-   b. None fits, but the work clearly belongs to a group: create a new workspace in that group, named for the work (2-4 words), and move there:
-      cmux new-workspace --group "<group ref>" --name "<name>" --focus false   (prints the new workspace ref)
+      cmux move-surface --surface "$CMUX_SURFACE_ID" --workspace "<workspace ref>" --focus false
+   b. None fits, but the work clearly belongs to a group: turn this tab into a new workspace named for the work (2-4 words),
+      then add that workspace to the group. Never use `cmux new-workspace` here: it opens an extra blank shell tab.
+      cmux move-tab-to-new-workspace --surface "$CMUX_SURFACE_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
+      cmux workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
    c. Neither: stay in Scratch.
    Then run:
-   cmux move-surface --surface "$CMUX_SURFACE_ID" --workspace "<workspace ref>" --focus false
    cmux rename-tab --surface "$CMUX_SURFACE_ID" "<2-4 word title>"
    Never rename a workspace or group.
    If the tab moved or was renamed, the first line of your reply says so:
