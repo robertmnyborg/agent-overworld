@@ -1481,7 +1481,9 @@ def capture(text, route=True):
     brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
     brief.write_text(CAPTURE_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), workspaces=listing, sender=SENDER_STEP))
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
-               "--command", f'{NEW_SESSION_COMMAND} "Read {brief} and follow it."', "--focus", "false")
+               # The note itself leads the first prompt, so the tab shows what was asked without opening the brief.
+               "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'Capture: {text}{chr(10)*2}Routing rules: read {brief} and follow it.')}",
+               "--focus", "false")
     surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
