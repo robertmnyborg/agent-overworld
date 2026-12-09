@@ -11,6 +11,15 @@ local lastClip = hs.pasteboard.changeCount()
 
 -- Clipboard image (Snagit copy, cmd+ctrl+shift+4, etc.) -> PNG path, or nil.
 function saveClipImage()
+  -- A screenshot on the clipboard is usually PNG already: write those bytes as-is (about 30 ms). Re-encoding it with
+  -- saveToFile took about 4.5 s for a full-screen shot, and the capture box waited for it.
+  local png = hs.pasteboard.readDataForUTI("public.png")
+  if png then
+    hs.fs.mkdir(SHOTS)
+    local path = SHOTS .. os.date("%Y-%m-%d-%H%M%S") .. ".png"
+    local f = io.open(path, "wb")
+    if f then f:write(png); f:close(); return path end
+  end
   local img = hs.pasteboard.readImage()
   if not img then return nil end
   hs.fs.mkdir(SHOTS)
