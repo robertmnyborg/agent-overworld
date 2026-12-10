@@ -8,7 +8,7 @@ This guide sets up the quick-capture hotkey for cmux and tests it in four steps.
 - Claude Code installed at `~/.local/bin/claude`.
 - The Slack connector in Claude Code, if you want a capture to read a Slack thread.
 
-If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near the top of `server.py`.
+If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near the top of `~/Projects/agent-overworld/server.py`.
 
 ## Set up
 
@@ -24,7 +24,7 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
    source ~/Projects/agent-overworld/autostart.zsh
    ```
 
-3. Open a new tab in cmux. The server starts from the first cmux shell, because cmux accepts commands only from inside cmux.
+3. Open a new tab in cmux. This starts the Overworld server.
 
    Expected result: within 15 seconds, a pinned "Overworld" workspace shows in slot 1 and a "Scratch" workspace shows in slot 2.
 
@@ -36,6 +36,10 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
 
 5. If you already have a `~/.hammerspoon/init.lua`, make a backup copy of the file. The next step replaces the file.
 
+   ```sh
+   cp ~/.hammerspoon/init.lua ~/.hammerspoon/init.lua.bak
+   ```
+
 6. Copy the hotkey script into Hammerspoon:
 
    ```sh
@@ -44,7 +48,9 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
 
 7. Open Hammerspoon. In System Settings > Privacy & Security > Accessibility, turn on Hammerspoon.
 
-   Expected result: Hammerspoon runs with no menu bar icon. The hotkey needs Accessibility to copy a Slack link.
+   Expected result: Hammerspoon runs with no menu bar icon. Test 1 confirms that the hotkey works. The hotkey needs Accessibility to copy a Slack link.
+
+8. If Hammerspoon was already open, quit Hammerspoon and open it again so it loads the new file.
 
 ## Test
 
@@ -97,11 +103,11 @@ If the box says "No Slack message under the mouse", move the mouse onto the mess
 
 ## If something fails
 
-- If the alert says "Overworld server is not running", open a new cmux tab. Then look at `~/.overworld/server.log` for the error.
+- If the alert says "Overworld server is not running", open a new cmux tab. A new cmux tab starts the server again. If the alert comes back, read the last lines of `~/.overworld/server.log`.
 - If no new tab opens, look at `~/.overworld/server.log`.
 - If the hotkey does nothing, make sure Hammerspoon is running and has Accessibility. Then look in the Hammerspoon console for an error.
 
 ## Known limits
 
 - The brief that each capture session reads names "Robert". The session still works for you. Change the text in `CAPTURE_RULES` in `server.py` if you want your own name.
-- A capture goes to an existing work item only after you set up work items in the Overworld page. Until then, every new note opens a new tab.
+- Test 3 works without setup: the server remembers which tab owns each Slack thread. A note with no Slack link opens a new tab each time, until you set up work items in the Overworld page.
