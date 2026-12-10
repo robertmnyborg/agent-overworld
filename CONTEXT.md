@@ -401,3 +401,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-11-29: Robert switched the pinned pane to Rings (`/`). Next: read view-log.jsonl in a week for verb use; until now classic did not log verbs.
 
 2026-12-05 (retro sweep): spinoff.sh now finds a moved tab's pane itself: it scans `cmux list-workspaces` / `list-panes` / `list-pane-surfaces --id-format uuids` for CMUX_SURFACE_ID before falling back to the SPINOFF_PANE override. Tested against a stub cmux only (moved tab, not found, override); not yet run in a live cmux tab. If the live list commands print a different format, the scan finds nothing and the old error returns. Ships with the Monday setup-sync.
+- 2026-12-10 (later): CSS colours moved to :root tokens; demo-check walkthrough shots in research/island-{1-open,2-ask-open,3-return}.png. Gap: no island-specific reason to come back; waits on Robert trying it for a day.
