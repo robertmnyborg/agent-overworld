@@ -170,7 +170,7 @@ const label = (html, cls, color, obj, onClick) => {
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function build(data) {
-  dyn.clear(); moreEl = moreObj = null; pickables = []; nodes = new Map(); hubs = [];
+  dyn.clear(); moreEl = moreObj = null; pickables = pickables.filter(o => o.userData.kind === "flower"); nodes = new Map(); hubs = [];
   // asks inside the studio: orbs on two rings around the workbench, oldest first
   const asks = data.asks.slice(0, 16);
   asks.forEach((a, i) => {
@@ -224,6 +224,34 @@ function build(data) {
   paintHud(data);
 }
 
+
+// ---------- garden: every ask that leaves the queue plants a flower, so cleared work stays visible ----------
+const gardenG = new THREE.Group(); scene.add(gardenG);
+let garden = JSON.parse(localStorage.getItem("ow.island.garden") || "[]"), gardenN = -1, gardenEl = null;
+function tendGarden(data) {
+  const now = Object.fromEntries(data.asks.map(a => [a.id + "|" + a.at, a.task.title]));
+  const seen = JSON.parse(localStorage.getItem("ow.island.seen") || "null");
+  if (seen) for (const [k, title] of Object.entries(seen)) if (!(k in now)) garden.push({ k, title, at: Date.now() });
+  localStorage.setItem("ow.island.seen", JSON.stringify(now));
+  localStorage.setItem("ow.island.garden", JSON.stringify(garden));
+  if (garden.length === gardenN) return;
+  gardenN = garden.length; gardenG.clear(); pickables = pickables.filter(o => o.userData.kind !== "flower");
+  garden.forEach((f, i) => {
+    // golden-angle spiral on the island ring, skipping the path to the door
+    let a = i * 2.399963 + 0.9, r = 10.6 + (i % 5) * 0.65;
+    if (Math.abs(Math.cos(a) * r) < 2.5 && Math.sin(a) > 0) a += 0.5;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, fresh = Date.now() - f.at < 7 * OW.DAY;
+    box(0.08, 1.1, 0.08, M("#2e8b42"), x, 0.55, z, gardenG);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 8), new THREE.MeshStandardMaterial({ color: HUES[i % HUES.length], emissive: HUES[i % HUES.length], emissiveIntensity: fresh ? 0.7 : 0.15 }));
+    head.position.set(x, 1.2, z); gardenG.add(head);
+    head.userData = { kind: "flower", title: "Cleared: " + f.title, line: OW.ago(f.at) + " ago" };
+    pickables.push(head);
+  });
+  const week = garden.filter(f => Date.now() - f.at < 7 * OW.DAY).length;
+  if (!gardenEl) { const o = new THREE.Object3D(); o.position.set(-11, 2.2, 6); scene.add(o); gardenEl = label("", "hub", "#34d399", o, () => {}); }
+  gardenEl.innerHTML = `<i></i><b>Garden</b><em>${garden.length} cleared · ${week} this week</em>`;
+}
+
 // ---------- HUD + search ----------
 const hud = document.getElementById("hud");
 function paintHud(data) {
@@ -265,6 +293,7 @@ const overview = () => { follow = false; tween = { t: 0, fromT: controls.target.
 function render(data, { selected: sel }) {
   const s = data.asks.map(a => a.id + a.at).join() + "|" + data.goals.map(g => g.id + ":" + g.tasks.map(t => t.id + t.status + t.openAsks.length).join(".")).join();
   if (s !== sig) { sig = s; build(data); }
+  tendGarden(data);
   for (const [id, n] of nodes) for (const el of [n.el, n.planetEl]) if (el) el.classList.toggle("sel", id === sel);
   if (sel && sel !== selected) { const n = nodes.get(sel); if (n) fly(n.obj.getWorldPosition(new THREE.Vector3()), n.inRoom ? 9 : 16); }
   selected = sel;
@@ -303,7 +332,7 @@ renderer.domElement.addEventListener("pointerup", e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
   if (!hover) { OW.close(); return; }
   if (hover.userData.taskId) OW.open(hover.userData.taskId);
-  else fly(hover.position, 34);
+  else if (hover.userData.kind === "hub") fly(hover.position, 34);
 });
 
 // ---------- loop ----------
