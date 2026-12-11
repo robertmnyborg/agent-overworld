@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
+# Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
+HOST = os.environ.get("OVERWORLD_HOST", "127.0.0.1")
 HERE = Path(__file__).parent
 CMUXTERM = Path.home() / ".cmuxterm"
 EDGES = Path.home() / ".overworld" / "edges.jsonl"
@@ -2447,6 +2449,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in ("/", "/rings"):
             # default view (Robert's pick 2026-11-27): Rings, distance = lanes; the earlier map lives at /classic
             self._send(200, (HERE / "proto" / "rings.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path in ("/m", "/m/"):
+            # phone view: your-turn queue with answer chips, then the other sessions by workspace
+            self._send(200, (HERE / "mobile.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/classic", "/index.html"):
             self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         else:
@@ -2581,9 +2586,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)  # fails fast if another copy already holds the port
+    httpd = ThreadingHTTPServer((HOST, PORT), Handler)  # fails fast if another copy already holds the port
     PIDFILE.write_text(str(os.getpid()))
-    print(f"Overworld on http://127.0.0.1:{PORT} (pid {os.getpid()})", flush=True)
+    print(f"Overworld on http://{HOST}:{PORT} (pid {os.getpid()})", flush=True)
     threading.Thread(target=keep_workspace, daemon=True).start()
     threading.Thread(target=keep_actions, daemon=True).start()
     threading.Thread(target=keep_usage, daemon=True).start()
