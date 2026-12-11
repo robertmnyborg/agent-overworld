@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FAF9F5">
+<title>Overworld phone</title>
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,Menlo,monospace;
+  --bg:#FAF9F5;--head:rgba(250,249,245,.96);--card:#FFFFFF;--line:#E8E6DC;--fg:#141413;--mut:#6F6E68;--chip:#F0EEE6;
+  --hot:#3F6F9F;--onhot:#FFFFFF;--good:#5F7A45;--warn:#A33B4C;--work:#2F7F86}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1A1A18;--head:rgba(26,26,24,.96);--card:#242421;--line:#3A3A36;--fg:#F2F0E8;--mut:#A8A69E;--chip:#2E2E2A;
+  --hot:#8DB4DC;--onhot:#141413;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}}
+:root[data-theme="dark"]{--bg:#1A1A18;--head:rgba(26,26,24,.96);--card:#242421;--line:#3A3A36;--fg:#F2F0E8;--mut:#A8A69E;--chip:#2E2E2A;
+  --hot:#8DB4DC;--onhot:#141413;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--ui);-webkit-text-size-adjust:100%}
+body{padding:0 16px calc(32px + env(safe-area-inset-bottom));overflow-x:hidden}
+header{position:sticky;top:0;z-index:3;margin:0 -16px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--head);
+  border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:10px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+header h1{font-size:17px;margin:0;font-weight:650}
+#count{font-weight:650;color:var(--hot)}
+#fresh{margin-left:auto;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+#err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--chip);color:var(--warn);font-size:13px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:20px 0 8px;font-weight:600}
+.empty{color:var(--mut);margin:4px 0 0}
+.ask{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px 14px;margin:0 0 12px}
+.ask .t{font-weight:650;font-size:16px;line-height:1.3;margin:0;overflow-wrap:anywhere}
+.meta{color:var(--mut);font-size:13px;margin:3px 0 0;overflow-wrap:anywhere}
+.meta .who{color:var(--fg);font-weight:600}
+.kind{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--chip);color:var(--fg);margin-right:6px;vertical-align:1px}
+.kind.decision{background:var(--hot);color:var(--onhot)}
+.q{margin:10px 0 0;font-size:15.5px;overflow-wrap:anywhere}
+.chips{display:flex;flex-direction:column;gap:8px;margin:12px 0 0}
+.chip,.send{appearance:none;width:100%;min-height:44px;border:1px solid var(--line);background:var(--chip);color:var(--fg);border-radius:10px;
+  padding:10px 12px;font:15px/1.3 var(--ui);text-align:left;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere}
+.chip[data-armed]{background:var(--hot);color:var(--onhot);border-color:var(--hot);font-weight:600}
+.chip:disabled,.send:disabled,textarea:disabled{opacity:.4;cursor:not-allowed}
+.reply{display:flex;gap:8px;margin:10px 0 0;align-items:flex-end}
+textarea{flex:1;min-width:0;min-height:44px;max-height:160px;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);
+  padding:10px 12px;font:16px/1.35 var(--ui)}
+.send{width:auto;flex:none;text-align:center;background:var(--hot);color:var(--onhot);border-color:var(--hot);font-weight:600}
+.note{color:var(--warn);font-size:13px;margin:10px 0 0}
+details.full{margin:10px 0 0}
+details.full summary{color:var(--mut);font-size:13px;cursor:pointer;min-height:32px;display:flex;align-items:center}
+details.full pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 var(--mono);color:var(--mut);max-height:50vh;overflow:auto;margin:6px 0 0}
+.ws{margin:0 0 14px}
+.ws h3{font-size:14px;margin:0 0 4px;font-weight:650;display:flex;gap:6px;align-items:baseline}
+.ws h3 .n{color:var(--mut);font-weight:400;font-size:12px}
+.row{padding:8px 0;border-top:1px solid var(--line);min-width:0}
+.row .top{display:flex;gap:8px;align-items:baseline;min-width:0}
+.row .name{font-weight:550;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .age{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.row .recap{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:1px 0 0}
+.st{flex:none;font-size:11.5px;font-weight:600;color:var(--mut)}
+.st::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
+.st.working{color:var(--work)} .st.done{color:var(--good)} .st.waiting{color:var(--hot)} .st.idle,.st.shell{color:var(--mut)}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:5;padding:12px 14px;border-radius:10px;
+  background:var(--fg);color:var(--bg);font-size:14px}
+.toast.err{background:var(--warn);color:#FFFFFF}
+.foot{color:var(--mut);font-size:12px;margin:16px 0 0}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<header><h1>Overworld</h1><span id="count"></span><span id="fresh"></span></header>
+<p id="err" hidden></p>
+<h2>Your turn</h2>
+<div id="queue"></div>
+<h2>Everything else</h2>
+<div id="rest"></div>
+<p class="foot" id="foot"></p>
+<div class="toast" id="toast" hidden></div>
+<script>
+"use strict";
+// Phone view. Reads the same /api/state and /api/triage the desktop pages read, and answers through the same
+// /api/send call as the desktop answer chips. A chip needs two taps (arm, then send), like the desktop chips.
+const POLL = 5000, DAY = 86400e3;
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const ts = x => x == null ? null : typeof x === "number" ? (x > 1e11 ? x : x * 1000) : Date.parse(x);
+const ago = ms => {
+  const d = (Date.now() - ms) / DAY;
+  if (d < 1 / 24) return Math.max(1, Math.round(d * 1440)) + "m";
+  if (d < 1) return Math.round(d * 24) + "h";
+  return (d < 10 ? d.toFixed(1).replace(/\.0$/, "") : Math.round(d)) + "d";
+};
+// same key the desktop uses for dismiss/block records, so an ask hidden there stays hidden here
+const askKey = s => (s.full || s.ask || "").slice(-400);
+const STATUS = { waiting: "Your turn", working: "Working", done: "Finished", idle: "Idle", shell: "Agent exited" };
+
+let sent = {};
+try { sent = JSON.parse(sessionStorage.getItem("ow.m.sent") || "{}"); } catch (e) { console.warn("sent list unreadable", e); }
+const saveSent = () => { try { sessionStorage.setItem("ow.m.sent", JSON.stringify(sent)); } catch (e) { console.warn("sent list not saved", e); } };
+const pending = {}, drafts = {};
+let busy = false, loadedAt = 0, last = null;
+
+function hiddenBy(s, triage) {
+  const k = askKey(s);
+  if (pending[s.id] === k) return "sending";
+  if (sent[s.id] === k) return "sent";
+  const t = triage[s.id];
+  if (!t || t.ask !== k) return null;
+  if (t.verb === "dismiss") return "dismissed";
+  if (t.verb === "block" && t.until && t.until > Date.now()) return "blocked until " + new Date(t.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return null;
+}
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+
+let toastTimer = null;
+function toast(text, err) {
+  const t = $("toast");
+  t.textContent = text; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, err ? 8000 : 4000);
+}
+
+// The card leaves at once; the send runs behind it. A failed send brings the card back with the reason.
+function answer(s, text, label) {
+  const k = askKey(s);
+  pending[s.id] = k; busy = false; render();
+  post("/api/send", { workspace: s.workspace, surface: s.id, text }).then(() => {
+    delete pending[s.id]; delete drafts[s.id];
+    sent[s.id] = k; saveSent();
+    toast(`Sent to ${s.title}: ${label}`);
+    render();
+  }, e => {
+    delete pending[s.id];
+    toast(`Not sent (${s.title}): ${e.message}`, true);
+    render();
+  });
+}
+
+function askCard(s, sender) {
+  const a = s.action || {};
+  const card = el("article", "ask");
+  card.append(el("p", "t", s.title));
+  const meta = el("p", "meta");
+  const at = ts(s.turn_at) || ts(s.since) || ts(s.updated);
+  meta.append(`${s.ws_title}${at ? " · waiting " + ago(at) : ""}`);
+  if (sender) { meta.append(" · asked by "); meta.append(el("span", "who", sender.person)); }
+  card.append(meta);
+  const q = el("p", "q");
+  q.append(el("span", "kind " + (a.kind === "decision" ? "decision" : ""), a.kind === "decision" ? "Decision" : "Action"));
+  q.append(a.action || s.ask || s.recap || "");
+  card.append(q);
+  if (s.exited) card.append(el("p", "note", "This session's agent has exited. Resume it from the Mac before answering."));
+
+  const opts = a.options || [];
+  if (opts.length) {
+    const chips = el("div", "chips");
+    for (const o of opts) {
+      const c = el("button", "chip", o);
+      c.type = "button"; c.disabled = !!s.exited;
+      let timer = null;
+      c.onclick = () => {
+        if (c.dataset.armed) { clearTimeout(timer); answer(s, o, o); return; }
+        chips.querySelectorAll("[data-armed]").forEach(x => { delete x.dataset.armed; x.textContent = x.dataset.label; });
+        c.dataset.label = o; c.dataset.armed = "1"; c.textContent = "Tap again to send: " + o; busy = true;
+        timer = setTimeout(() => { delete c.dataset.armed; c.textContent = o; busy = false; }, 5000);
+      };
+      chips.append(c);
+    }
+    card.append(chips);
+  }
+  const row = el("div", "reply");
+  const ta = el("textarea"); ta.rows = 1; ta.placeholder = opts.length ? "Or write a reply" : "Reply";
+  ta.value = drafts[s.id] || ""; ta.disabled = !!s.exited;
+  ta.setAttribute("aria-label", "Reply to " + s.title);
+  const b = el("button", "send", "Send"); b.type = "button";
+  const sync = () => { b.disabled = !!s.exited || !ta.value.trim(); };
+  const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; };
+  ta.oninput = () => { drafts[s.id] = ta.value; sync(); grow(); };
+  ta.onfocus = () => { busy = true; };
+  ta.onblur = () => { busy = !!ta.value.trim(); };
+  b.onclick = () => { const text = ta.value.trim(); if (text) answer(s, text, text.length > 40 ? text.slice(0, 40) + "…" : text); };
+  sync();
+  row.append(ta, b);
+  card.append(row);
+  if (ta.value) requestAnimationFrame(grow);
+  if (s.full) {
+    const d = el("details", "full");
+    d.append(el("summary", null, "Full last reply"), el("pre", null, s.full.slice(-4000)));
+    d.ontoggle = () => { busy = d.open; };
+    card.append(d);
+  }
+  return card;
+}
+
+function restRow(s, note) {
+  const r = el("div", "row");
+  const top = el("div", "top");
+  const st = note ? "waiting" : s.status;
+  top.append(el("span", "st " + st, note ? "Your turn, " + note : STATUS[s.status] || s.status), el("span", "name", s.title));
+  const at = ts(s.turn_at) || ts(s.since) || ts(s.updated);
+  if (at) top.append(el("span", "age", ago(at)));
+  r.append(top);
+  const line = (s.recap || "").replace(/\s+/g, " ").trim();
+  if (line) r.append(el("p", "recap", line));
+  return r;
+}
+
+function render() {
+  if (!last) return;
+  const { st, triage } = last;
+  const senderOf = {};
+  for (const i of (st.work && st.work.items) || []) {
+    const s = (i.asked_by || []).at(-1);
+    if (s) for (const id of i.tabs) senderOf[id] = s;
+  }
+  const all = st.regions.flatMap(r => r.sessions);
+  const asks = [], hiddenNote = {};
+  for (const s of all) {
+    if (!s.needs) continue;
+    const h = hiddenBy(s, triage);
+    if (h) hiddenNote[s.id] = h; else asks.push(s);
+  }
+  // oldest first, the same order as the desktop queue
+  const age = s => ts(s.turn_at) || ts(s.since) || ts(s.updated) || Date.now();
+  asks.sort((a, b) => age(a) - age(b));
+
+  const q = $("queue");
+  q.replaceChildren(...asks.map(s => askCard(s, senderOf[s.id])));
+  if (!asks.length) q.append(el("p", "empty", "Nothing needs you right now."));
+  $("count").textContent = asks.length ? `${asks.length} your turn` : "";
+
+  const rest = $("rest"), shells = all.filter(s => !s.agent && !s.needs).length;
+  rest.replaceChildren();
+  for (const r of st.regions) {
+    const rows = r.sessions.filter(s => (s.agent || s.needs) && (!s.needs || hiddenNote[s.id]));
+    if (!rows.length) continue;
+    const ws = el("section", "ws");
+    const h = el("h3", null, r.title); h.append(el("span", "n", String(rows.length)));
+    ws.append(h, ...rows.map(s => restRow(s, hiddenNote[s.id])));
+    rest.append(ws);
+  }
+  if (!rest.children.length) rest.append(el("p", "empty", "No other agent sessions."));
+  $("foot").textContent = shells ? `${shells} plain shell tab${shells === 1 ? "" : "s"} with no agent not shown.` : "";
+}
+
+async function load() {
+  try {
+    const [st, triage] = await Promise.all(["/api/state", "/api/triage"].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(u + " HTTP " + r.status); return r.json(); })));
+    if (st.error) throw new Error(st.error);
+    last = { st, triage }; loadedAt = Date.now();
+    $("err").hidden = true;
+    // a sent marker only matters until that session's reply changes
+    for (const id of Object.keys(sent)) {
+      const s = st.regions.flatMap(r => r.sessions).find(x => x.id === id);
+      if (!s || askKey(s) !== sent[id]) delete sent[id];
+    }
+    saveSent();
+    if (!busy) render();
+  } catch (e) {
+    console.error("load failed", e);
+    $("err").textContent = "Server unreachable: " + e.message + (last ? ". Showing the last data." : "");
+    $("err").hidden = false;
+  }
+  paintFresh();
+}
+function paintFresh() { $("fresh").textContent = loadedAt ? "updated " + Math.round((Date.now() - loadedAt) / 1000) + "s ago" : ""; }
+
+load();
+setInterval(load, POLL);
+setInterval(paintFresh, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body></html>
