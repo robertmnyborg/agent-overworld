@@ -414,3 +414,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Finding: worked-out options are not always exclusive (List Building Fixes lists three separate approvals), so A uses pick-then-send, never one-press send.
 - Vorssaint 3.4.6: no way found to add a custom panel (checked its binary and settings, not its source). Planned route is a Hammerspoon webview at the notch, like the capture box, using the existing `/api/send` and `/api/focus`.
 - Waits on: Robert picks a direction.
+
+## 2026-12-11 (Farm concept, prototype only)
+- `/proto/farm.html`: each goal is a fenced field (sized by item count, squarified to fill the viewport), each open work item a plant. Ripe = ask waiting (age tag, click opens the reply panel), wilting = ask over 7 days (brown, drooping, red tag), growing = agent working (sways), seedling = open, nothing needed. Hypothesis: growth states read at a glance, and the barn tally ("N harvested · M this week", localStorage `ow.farm.barn`) is a reward that brings Robert back.
+- Harvest is keyed by session, not by session+ask time: keying by ask time (as the island garden does) counted 7 of 11 "harvests" in 2 minutes that were agents finishing another turn while still asking. An ask back within 60s (Undo, failed send) leaves the barn again. The island garden still has that false-count bug.
+- Verified at 1440x900 and 900x700: 0 console errors besides favicon 404, 0 tag/sign overlaps, no scroll. Shots research/farm-{1-open,2-panel,3-900}.png. Harvest tested with a fake entry in the test browser only, then removed.
+- 2026-12-11: island garden fixed to key by session (same false-count bug Farm found). Waits on: Robert demos island/harbor/farm/city and picks which to keep.

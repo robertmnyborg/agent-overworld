@@ -229,7 +229,7 @@ function build(data) {
 const gardenG = new THREE.Group(); scene.add(gardenG);
 let garden = JSON.parse(localStorage.getItem("ow.island.garden") || "[]"), gardenN = -1, gardenEl = null;
 function tendGarden(data) {
-  const now = Object.fromEntries(data.asks.map(a => [a.id + "|" + a.at, a.task.title]));
+  const now = Object.fromEntries(data.asks.map(a => [a.id, a.task.title]));
   const seen = JSON.parse(localStorage.getItem("ow.island.seen") || "null");
   if (seen) for (const [k, title] of Object.entries(seen)) if (!(k in now)) garden.push({ k, title, at: Date.now() });
   localStorage.setItem("ow.island.seen", JSON.stringify(now));
