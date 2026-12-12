@@ -14,7 +14,10 @@ local function place()
   local screen = hs.screen.primaryScreen()
   local full, usable = screen:fullFrame(), screen:frame()
   local w = size.open and OPEN_W or CLOSED_W
-  island.view:frame({x = full.x + (full.w - w) / 2, y = usable.y, w = w, h = size.visible and size.h or 1})  -- 1 px, not hidden: macOS suspends a hidden page's timers
+  -- Over a full-screen app or video only an island opened with the hotkey shows.
+  local covered = not size.open and hs.spaces.spaceType(hs.spaces.activeSpaceOnScreen(screen)) == "fullscreen"
+  island.view:frame({x = full.x + (full.w - w) / 2, y = usable.y, w = w, h = size.visible and not covered and size.h or 1})  -- 1 px, not hidden: macOS suspends a hidden page's timers
+  island.view:alpha(covered and 0 or 1)
   island.view:show()
 end
 
@@ -68,6 +71,7 @@ place()
 -- The server starts with the first cmux tab, so after a login the page can need a few tries.
 island.retry = hs.timer.doEvery(10, function() if not loaded then island.view:url(URL) end end)
 island.screens = hs.screen.watcher.new(place):start()
+island.spaces = hs.spaces.watcher.new(place):start()  -- entering or leaving full screen switches Space
 island.hotkey = hs.hotkey.bind({"ctrl", "alt", "cmd"}, "I", function()
   if loaded then
     island.view:evaluateJavaScript("islandToggle()")
