@@ -402,3 +402,15 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 
 2026-12-05 (retro sweep): spinoff.sh now finds a moved tab's pane itself: it scans `cmux list-workspaces` / `list-panes` / `list-pane-surfaces --id-format uuids` for CMUX_SURFACE_ID before falling back to the SPINOFF_PANE override. Tested against a stub cmux only (moved tab, not found, override); not yet run in a live cmux tab. If the live list commands print a different format, the scan finds nothing and the old error returns. Ships with the Monday setup-sync.
 - 2026-12-10 (later): CSS colours as :root tokens. Garden: each ask that leaves the queue (seen last load, gone now) plants a flower on the island, bright for 7 days; pill "Garden · N cleared · M this week"; stored in localStorage `ow.island.garden` (per browser, starts empty; a closed session counts as cleared). Walkthrough shots research/island-{1-open,2-ask-open,3-return,4-garden}.png. Waits on Robert trying it for a day.
+
+## 2026-12-11 (capture box: paste and remove screenshots)
+- Cmd+V in the open capture box attaches the clipboard image as a chip (several allowed, the same image is not attached twice); every chip, screenshot or link, has a larger × that drops it. If the clipboard also holds text, Cmd+V pastes the text only. A removed screenshot's file stays in `~/.overworld/captures/`, it is just not sent.
+- Verified in the live box with sending stubbed: paste, no duplicate, second image, remove screenshot and link, sent text lists only what is left, plain text paste same as before.
+- Testing: `hs -c 'dofile(...)'` of the full config hangs the `hs` client (it reloads `hs.ipc`) although the code runs; wrap it in an alarm and read the log with a second `hs -c`.
+
+## 2026-12-11 (notch island directions, prototype only)
+- Robert: the Vorssaint island's agent panel (cost, tokens, running timers) does not help him act. Prototype: `/proto/notch.html` (A Next decision, B Three piles, C Catch-up, D Only when it matters). Reads live `/api/state`; every action is simulated.
+- Measured 2026-12-11: 43 of 75 tabs need him; 16 are decisions, 11 of those with ready-made options.
+- Finding: worked-out options are not always exclusive (List Building Fixes lists three separate approvals), so A uses pick-then-send, never one-press send.
+- Vorssaint 3.4.6: no way found to add a custom panel (checked its binary and settings, not its source). Planned route is a Hammerspoon webview at the notch, like the capture box, using the existing `/api/send` and `/api/focus`.
+- Waits on: Robert picks a direction.

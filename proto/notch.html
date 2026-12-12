@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: agent notch, 4 directions</title>
+<!-- PROTOTYPE, throwaway. Question: what should the notch show so Robert can act on agent sessions from it?
+     Reads live /api/state. Every action is simulated: nothing is sent, opened or stopped. ?v=A|B|C|D, &open=0 for closed. -->
+<style>
+:root{--bg:#26262a;--island:#000;--card:#141416;--hover:#202024;--line:#2c2c31;--fg:#f5f5f7;--mut:#a1a1a8;--acc:#e08763;--on:#1b0d06;--ok:#5fcf93;--warn:#f2c14e}
+*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#island{position:absolute;top:0;left:50%;transform:translateX(-50%);background:var(--island);border-radius:0 0 22px 22px;width:680px;max-width:100vw}
+#pill{display:grid;grid-template-columns:1fr 190px 1fr;width:100%;height:38px;align-items:center;padding:0 16px;font-size:13px}
+#pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pill .r{text-align:right;grid-column:3;color:var(--mut)}
+#pill b{color:var(--acc)}
+#body{padding:8px 16px 16px;max-height:calc(100vh - 220px);overflow:auto}#island.closed #body{display:none}
+.where{color:var(--mut);font-size:12px}.ask{font-size:17px;line-height:1.35;margin:4px 0 12px;font-weight:600;text-wrap:pretty}
+.opts{display:grid;gap:6px}.opt{display:flex;gap:10px;padding:9px 12px;background:var(--card);border-radius:10px;width:100%}.opt[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:-2px}.opt:hover,.row:hover{background:var(--hover)}
+kbd{font:12px ui-monospace,Menlo,monospace;color:var(--mut)}
+.foot{display:flex;gap:6px;align-items:center;margin-top:12px}.foot .sp{flex:1}
+.b{padding:6px 11px;border-radius:8px;background:var(--card);white-space:nowrap;font-size:13px}.b:hover{background:var(--hover)}.b.p{background:var(--acc);color:var(--on);font-weight:600}
+input{flex:1;width:100%;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+input::placeholder{color:var(--mut)}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}h2{font-size:13px;margin:4px 0 8px;font-weight:600}h2 i{font-style:normal;color:var(--mut);font-weight:400}
+.row{display:block;width:100%;padding:8px 10px;border-radius:10px;background:var(--card);margin-bottom:6px}
+.row strong{display:block;font-size:13px;font-weight:600}.row em{font-style:normal;color:var(--mut);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.li>div{flex:1;min-width:0}.li p{margin:0;color:var(--mut);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tag{font-size:12px;width:74px;flex:none}.asked{color:var(--acc)}.finished{color:var(--ok)}.running{color:var(--warn)}
+.none{color:var(--mut);padding:18px 0}
+#note{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:680px;max-width:94vw;color:#c9c9cf}#note b{color:var(--fg)}#note p{margin:4px 0}
+#sw{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:#111;padding:5px;border-radius:12px}
+#sw button{padding:7px 12px;border-radius:8px;white-space:nowrap}#sw button[aria-pressed=true]{background:var(--fg);color:#111}
+#toast{position:absolute;bottom:170px;left:50%;transform:translateX(-50%);background:#111;border:1px solid var(--line);border-radius:10px;padding:9px 14px;max-width:640px}#toast:empty{display:none}
+</style></head><body>
+<div id="island"><button id="pill" aria-label="Open or close the island"></button><div id="body"></div></div>
+<div id="toast" role="status"></div><div id="note"></div><div id="sw"></div>
+<script>
+const V={A:['Next decision','One question at a time. Press numbers to pick one or more answers, Enter to send, and the next one appears.','Clears questions fastest. You see only one at a time.'],
+B:['Three piles','Everything that needs you, split by what it costs you: answer it, go do it, or read it.','Best overview. Most to read, and closest to what Overworld already shows.'],
+C:['Catch-up','What finished or asked since you last looked. Mark seen and it empties.','Best after a meeting. Old unanswered questions drop out of sight once marked seen.'],
+D:['Only when it matters','Stays blank until an agent finishes, or runs past 10 minutes. Then offers one move.','Quietest. Does nothing for the questions already waiting.']};
+const q=new URLSearchParams(location.search);let v=V[q.get('v')]?q.get('v'):'A',open=q.get('open')!=='0',S=[],done=new Set(),skip=[],pick=new Set();
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const plain=s=>esc(String(s??'').replace(/[*`#]/g,''));
+const live=()=>S.filter(t=>!done.has(t.id)),act=t=>t.action||{};
+const asks=()=>live().filter(t=>t.needs&&act(t).action);
+const order=l=>[...l].sort((a,b)=>skip.indexOf(a.id)-skip.indexOf(b.id)||(act(b).options||[]).length-(act(a).options||[]).length);
+const decisions=()=>order(asks().filter(t=>act(t).kind==='decision')),todos=()=>asks().filter(t=>act(t).kind==='action');
+const finished=()=>live().filter(t=>t.status==='done'),working=()=>live().filter(t=>t.status==='working');
+const mins=t=>Math.max(0,Math.round((Date.now()-Date.parse(t.since))/6e4));
+const where=t=>`<div class="where">${esc(t.ws)} / ${esc(t.title)}</div>`;
+const btn=(a,t,l,c='')=>`<button class="b ${c}" data-a="${a}" data-id="${t.id}">${l}</button>`;
+const empty=s=>`<div class="none">${s}</div>`;
+const R={
+A(){const l=decisions(),t=l[0];if(!t)return['Nothing to decide','',empty('No decisions waiting.')];const o=act(t).options||[];
+ return[`<b>${l.length}</b> to decide`,esc(t.title),where(t)+`<div class="ask">${esc(act(t).action)}</div><div class="opts">${o.map((x,i)=>`<button class="opt" aria-pressed="${pick.has(x)}" data-a="pick" data-id="${t.id}" data-x="${esc(x)}"><kbd>${i+1}</kbd>${esc(x)}</button>`).join('')}<input aria-label="Your answer" data-id="${t.id}" placeholder="${o.length?'Or type an answer':'Type an answer'}, Enter to send"></div><div class="foot">${btn('full',t,'Read full reply')}${btn('open',t,'Open tab <kbd>O</kbd>')}<span class="sp"></span>${btn('skip',t,'Later <kbd>S</kbd>')}${pick.size?btn('send',t,'Send '+pick.size+' picked','p'):''}</div>`]},
+B(){const d=decisions(),a=todos(),f=finished(),col=(n,l,x)=>`<section><h2>${n} <i>${l.length}</i></h2>${l.slice(0,5).map(t=>`<button class="row" data-a="open" data-id="${t.id}"><strong>${esc(t.title)}</strong><em>${plain(x(t))}</em></button>`).join('')||empty('Empty')}${l.length>5?`<div class="where">${l.length-5} more in Overworld</div>`:''}</section>`;
+ return[`<b>${d.length}</b> decide, <b>${a.length}</b> do`,`${f.length} to read`,`<div class="cols">${col('Answer',d,t=>act(t).action)}${col('Go do',a,t=>act(t).action)}${col('Read',f,t=>t.recap)}</div>`]},
+C(){const l=[...finished(),...asks()].sort((a,b)=>String(b.turn_at).localeCompare(String(a.turn_at)));
+ return[`<b>${l.length}</b> new`,esc(l[0]?.title||''),(l.slice(0,6).map(t=>{const f=t.status==='done';return`<div class="li"><span class="tag ${f?'finished':'asked'}">${f?'Finished':'Asks you'}</span><div><strong>${esc(t.title)}</strong><p>${plain(f?t.recap:act(t).action)}</p></div>${btn('open',t,'Open')}${btn('seen',t,'Seen')}</div>`}).join('')||empty('You are caught up.'))+(l.length?`<div class="foot"><span class="where">${Math.max(0,l.length-6)} more</span><span class="sp"></span><button class="b p" data-a="allseen">Mark all seen</button></div>`:'')]},
+D(){const l=[...finished().map(t=>[t,'finished','Finished',t.recap]),...working().filter(t=>mins(t)>=10).map(t=>[t,'running',mins(t)+' min',t.recap])];
+ return[l.length?`<b>${esc(l[0][0].title)}</b>`:'',l.length?esc(l[0][2]):'',l.map(([t,c,n,x])=>`<div class="li"><span class="tag ${c}">${n}</span><div><strong>${esc(t.title)}</strong><p>${plain(x)}</p></div>${c==='running'?btn('nudge',t,'Ask for status')+btn('stop',t,'Stop'):btn('seen',t,'Seen')}${btn('open',t,'Open')}</div>`).join('')||empty('Nothing finished or running long right now, so the island stays blank. Sample of what it shows otherwise:')+`<div class="li"><span class="tag running">14 min</span><div><strong>Sample session</strong><p>Still running the same test command since it started.</p></div><span class="b">Ask for status</span><span class="b">Stop</span><span class="b">Open</span></div>`]}};
+function draw(){const[a,b,h]=R[v]();$('pill').innerHTML=`<span>${a}</span><span class="r">${b}</span>`;$('pill').setAttribute('aria-expanded',open);$('body').innerHTML=h;$('island').classList.toggle('closed',!open);
+ $('note').innerHTML=`<b>${v}. ${V[v][0]}</b><p>${V[v][1]}</p><p>${V[v][2]}</p>`;
+ $('sw').innerHTML=Object.keys(V).map(k=>`<button data-v="${k}" aria-pressed="${k===v}">${k} ${V[k][0]}</button>`).join('')}
+function say(s){$('toast').textContent=s;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',5000)}
+function run(a,id,x){const t=S.find(s=>s.id===id);
+ if(a==='pick'){pick.has(x)?pick.delete(x):pick.add(x);draw();return}
+ if(a==='send'){a='answer';x=[...pick].join('; ')}
+ pick.clear();
+ if(a==='answer'){done.add(id);say(`Simulated: would send "${x}" to ${t.title}`)}
+ else if(a==='skip')skip=[...skip.filter(i=>i!==id),id];
+ else if(a==='seen')done.add(id);
+ else if(a==='allseen')[...finished(),...asks()].forEach(s=>done.add(s.id));
+ else if(a==='full'){say(t.full.slice(0,600));return}
+ else{say(`Simulated: would ${{open:'open the tab',nudge:'ask for a status from',stop:'stop'}[a]} ${t.title}`);return}
+ draw()}
+document.addEventListener('click',e=>{const s=e.target.closest('[data-v]'),b=e.target.closest('[data-a]');
+ if(s){v=s.dataset.v;pick.clear();open=true;history.replaceState(0,'','?v='+v);draw()}else if(b)run(b.dataset.a,b.dataset.id,b.dataset.x);else if(e.target.closest('#pill')){open=!open;draw()}});
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'){if(e.key==='Enter'&&e.target.value.trim())run('answer',e.target.dataset.id,e.target.value.trim());return}
+ if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='Escape'){open=false;draw();return}
+ if(v!=='A'||!open)return;const t=decisions()[0];if(!t)return;const o=(act(t).options||[])[+e.key-1];
+ if(o)run('pick',t.id,o);else if(e.key==='Enter'&&pick.size){e.preventDefault();run('send',t.id)}else if(e.key==='s')run('skip',t.id);else if(e.key==='o')run('open',t.id)});
+fetch('/api/state').then(r=>r.json()).then(d=>{S=d.regions.flatMap(r=>r.sessions.map(t=>({...t,ws:r.title})));draw()}).catch(e=>{$('body').textContent='Overworld server not reachable: '+e});
+</script></body></html>
