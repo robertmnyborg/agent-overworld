@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Agent island</title>
+<!-- The live island: hammerspoon/island.lua shows this page under the notch. Answers really are sent (after 5 seconds, with Undo).
+     Closed: one line. Open: alerts (finished, or running past LONG minutes), then one waiting decision at a time.
+     Outside Hammerspoon (a normal browser) it works the same, except opening a tab does not bring cmux forward. -->
+<style>
+:root{--island:#000;--card:#161618;--hover:#232327;--line:#2f2f35;--fg:#f5f5f7;--mut:#a1a1a8;--acc:#e08763;--on:#1b0d06;--ok:#5fcf93;--warn:#f2c14e;--bad:#ff8a80}
+*{box-sizing:border-box}html,body{margin:0;background:transparent;overflow:hidden}
+body{color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;-webkit-user-select:none;cursor:default}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left;padding:0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#island{background:var(--island);border-radius:0 0 14px 14px;overflow:hidden}#island.idle{visibility:hidden}#island.open{border-radius:0 0 20px 20px}
+#pill{display:flex;justify-content:center;gap:8px;align-items:center;width:100%;height:26px;padding:0 14px;font-size:12.5px;white-space:nowrap}
+#pill span{overflow:hidden;text-overflow:ellipsis}#pill b{color:var(--acc)}.open #pill{justify-content:space-between;height:32px;padding:0 16px;color:var(--mut)}
+#body{padding:4px 16px 14px;max-height:620px;overflow-y:auto}#island:not(.open) #body{display:none}
+.where{color:var(--mut);font-size:12px}.ask{font-size:17px;line-height:1.35;margin:4px 0 12px;font-weight:600;text-wrap:pretty}
+.opts{display:grid;gap:6px}.opt{display:flex;gap:10px;align-items:baseline;padding:9px 12px;background:var(--card);border-radius:10px;width:100%}
+.opt:hover,.b:hover{background:var(--hover)}.opt[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:-2px}
+kbd{font:12px ui-monospace,Menlo,monospace;color:var(--mut)}.p kbd{color:var(--on)}
+.foot{display:flex;gap:6px;align-items:center;margin-top:12px}.sp{flex:1}
+.b{padding:6px 11px;border-radius:8px;background:var(--card);white-space:nowrap;font-size:13px}.b.p{background:var(--acc);color:var(--on);font-weight:600}.b.p:hover{background:var(--acc)}
+input{width:100%;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}input::placeholder{color:var(--mut)}
+#full{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto;background:var(--card);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:13px;-webkit-user-select:text}
+.al{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}#als:not(:empty){margin-bottom:12px}.al div{flex:1;min-width:0}
+.al p{margin:0;color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.finished{color:var(--ok)}.running{color:var(--warn)}.tag{width:62px;flex:none;font-size:12px}
+#msg{display:flex;gap:10px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}#msg:empty{display:none}#msg span{flex:1}#msg.bad{color:var(--bad)}
+.none{color:var(--mut);padding:10px 0}
+</style></head><body>
+<div id="island"><button id="pill"></button><div id="body"><div id="main"></div><div id="msg" role="status"></div></div></div>
+<script>
+const LONG=10,HOLD=5000,RECENT=30*6e4;  // minutes before a running turn is called long; undo window; how long a finish stays news
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const host=m=>window.webkit?.messageHandlers?.island?.postMessage(m);
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(async r=>{if(!r.ok)throw new Error((await r.json()).error||r.status)});
+const log=d=>post('/api/log',{event:'island',detail:d}).catch(()=>{});  // usage count only; losing one must not block the island
+let S=[],open=false,cur=null,pick=new Set(),later=[],gone=new Set(),starts={},pending=[],offline=false,misses=0,showFull=false,drawn='';
+const key=t=>t.id+'|'+t.turn_at;  // one ask = one session at one reply
+const decisions=()=>S.filter(t=>t.needs&&!t.exited&&!gone.has(key(t))&&t.action?.kind==='decision')
+ .sort((a,b)=>later.indexOf(key(a))-later.indexOf(key(b))||!!b.action.options?.length-!!a.action.options?.length||String(a.turn_at).localeCompare(String(b.turn_at)));
+const current=()=>{const l=decisions();return l.find(t=>key(t)===cur)||(cur=l[0]?key(l[0]):null,pick.clear(),showFull=false,l[0])};
+const mins=t=>starts[t.id]?Math.floor((Date.now()-starts[t.id].start)/6e4):0;
+// A session is mid-turn only when its newest record is a prompt or a tool call; "working" alone also covers tabs that just ran a local command.
+const running=()=>S.filter(t=>t.status==='working'&&!t.here&&['user','tool_use'].includes(t.turn_role));
+const alerts=()=>[...running().filter(t=>mins(t)>=LONG&&!gone.has('run'+t.id+starts[t.id].start)).map(t=>({t,c:'running',n:mins(t)+' min',k:'run'+t.id+starts[t.id].start})),
+ ...S.filter(t=>t.status==='done'&&!t.here&&Date.now()-Date.parse(t.since)<RECENT&&!gone.has('fin'+key(t))).map(t=>({t,c:'finished',n:'Finished',k:'fin'+key(t)}))];
+const btn=(a,id,l,c='',k='')=>`<button class="b ${c}" data-a="${a}" data-id="${esc(id)}" data-k="${esc(k)}">${l}</button>`;
+function draw(force){
+ const al=alerts(),n=decisions().length,t=current();
+ const pill=offline?'<span>Overworld is offline</span>':pending.length?`<span>Sending to ${esc(pending.at(-1).t.title)}</span>`:
+  (al[0]&&!open?`<span class="${al[0].c}">${al[0].n}: ${esc(al[0].t.title)}</span>`:'')+(n?`<span style="flex:none"><b>${n}</b> to decide</span>`:'');
+ $('pill').innerHTML=pill||(open?'<span>Agents</span>':'');$('pill').setAttribute('aria-expanded',open);$('island').classList.toggle('open',open);$('island').classList.toggle('idle',!pill&&!open);
+ const h='<div id="als">'+al.slice(0,3).map(a=>`<div class="al"><span class="tag ${a.c}">${a.n}</span><div><strong>${esc(a.t.title)}</strong><p title="${esc(a.t.recap)}">${esc(a.t.recap)}</p></div>${a.c==='running'?btn('nudge',a.t.id,'Ask for status','',a.k):''}${btn('open',a.t.id,'Open')}${btn('seen',a.t.id,'Dismiss','',a.k)}</div>`).join('')
+ +(al.length>3?`<div class="where">${al.length-3} more finished or running long</div>`:'')+'</div>'
+ +(t?`<div class="where">${esc(t.ws_title)} / ${esc(t.title)}</div><div class="ask">${esc(t.action.action)}</div>${showFull?`<div id="full">${esc(t.full)}</div>`:''}<div class="opts">${(t.action.options||[]).map((x,i)=>`<button class="opt" data-a="pick" data-x="${esc(x)}" aria-pressed="${pick.has(x)}"><kbd>${i+1}</kbd>${esc(x)}</button>`).join('')}<input id="in" aria-label="Your answer" placeholder="${t.action.options?.length?'Or type an answer':'Type an answer'}, Enter to send"></div>
+ <div class="foot">${btn('full',t.id,(showFull?'Hide':'Read')+' full reply <kbd>R</kbd>')}${btn('open',t.id,'Open tab <kbd>O</kbd>')}<span class="sp"></span>${btn('later',t.id,'Later <kbd>S</kbd>')}${pick.size?btn('send',t.id,`Send ${pick.size} picked <kbd>↵</kbd>`,'p'):''}</div>`
+ :`<div class="none">${offline?'Cannot reach the Overworld server. Opening any cmux tab starts it.':'No decisions waiting.'}</div>`);
+ // Never rebuild under a half-typed answer: the poll redraws only when the content changed and the box is empty.
+ if(h!==drawn&&(force||!$('in')?.value)){$('main').innerHTML=h;drawn=h}
+ fit(!!pill)}
+function fit(visible){requestAnimationFrame(()=>host({a:'size',open,visible:visible||open,h:Math.ceil($('island').getBoundingClientRect().height)}))}
+let msgTimer;function say(s,o={}){const m=$('msg');m.className=o.bad?'bad':'';m.innerHTML=`<span>${esc(s)}</span>${o.undo?btn('undo','','Undo <kbd>Z</kbd>'):''}`;clearTimeout(msgTimer);msgTimer=setTimeout(()=>{m.innerHTML='';fit(true)},o.bad?15000:HOLD);fit(true)}
+const getState=async()=>{const d=await(await fetch('/api/state',{signal:AbortSignal.timeout(15000)})).json();if(d.error)throw new Error(d.error);return d.regions.flatMap(r=>r.sessions)};
+async function poll(){
+ try{S=await getState();offline=false;misses=0;
+  const ids=new Set(running().map(t=>t.id));for(const id in starts)if(!ids.has(id))delete starts[id];
+  for(const id of ids)if(!starts[id]||Date.now()-starts[id].at>6e4){const r=await fetch('/api/timeline?surface='+id);if(r.ok)starts[id]={start:(await r.json()).start*1000,at:Date.now()}}
+ }catch(e){if(++misses>=3){offline=true;S=[]}}  // one slow answer (a busy Mac) keeps the last reading on screen
+ draw();setTimeout(poll,open?4000:8000)}
+function queue(t,text){const p={t,text,k:key(t)};gone.add(p.k);pending.push(p);p.timer=setTimeout(()=>send(p),HOLD);pick.clear();cur=null;draw(true);say(`Sending "${text}" to ${t.title}`,{undo:true})}
+async function send(p){
+ try{const t=(await getState()).find(s=>s.id===p.t.id);  // the ask must still be the one answered: the tab may have moved on during the hold
+  if(!t)throw new Error('its tab is closed');if(key(t)!==p.k||!t.needs)throw new Error('that session has moved on since the question');
+  await post('/api/send',{workspace:t.workspace,surface:t.id,text:p.text});log('answer sent')}
+ catch(e){gone.delete(p.k);log('answer failed');say(`Not sent to ${p.t.title}: ${e.message}`,{bad:true})}
+ pending=pending.filter(x=>x!==p);draw()}
+function undo(){const p=pending.pop();if(!p)return;clearTimeout(p.timer);gone.delete(p.k);cur=p.k;pick.clear();draw(true);say('Not sent. The question is back.');log('undo')}
+function toggle(v){if(open===v)return;open=v;if(!v)$('in')?.blur();draw(true);host({a:v?'opened':'closed'});if(v)log('opened')}
+async function run(a,id,x,k){const t=S.find(s=>s.id===id);
+ if(a==='pick'){pick.has(x)?pick.delete(x):pick.add(x);draw(true)}
+ else if(a==='send')queue(t,[...pick].join('; '));
+ else if(a==='undo')undo();
+ else if(a==='later'){later=[...later.filter(i=>i!==key(t)),key(t)];cur=null;pick.clear();draw(true);log('later')}
+ else if(a==='full'){showFull=!showFull;draw(true)}
+ else if(a==='seen'){gone.add(k);draw(true);log('dismiss')}
+ else if(a==='nudge'){gone.add(k);draw(true);try{await post('/api/send',{workspace:t.workspace,surface:t.id,text:'Status check: what are you doing now, and is anything stuck? Answer in two lines, then keep going.'});say(`Asked ${t.title} for a status`);log('nudge')}catch(e){gone.delete(k);say(`Could not ask ${t.title}: ${e.message}`,{bad:true})}}
+ else if(a==='open'){try{await post('/api/focus',{workspace:t.workspace,surface:t.id});log('open tab');open=false;draw(true);host({a:'cmux'})}catch(e){say(`Could not open the tab: ${e.message}`,{bad:true})}}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)run(b.dataset.a,b.dataset.id,b.dataset.x,b.dataset.k);else if(e.target.closest('#pill'))toggle(!open)});
+document.addEventListener('keydown',e=>{const t=current(),typing=e.target.id==='in';
+ if(e.key==='Escape'){e.preventDefault();toggle(false);return}
+ if(typing){if(e.key==='Enter'&&!e.isComposing&&e.target.value.trim()){e.preventDefault();const v=e.target.value.trim();e.target.value='';queue(t,[...pick,v].join('; '))}return}
+ if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
+ if(e.key==='z'&&pending.length){undo();return}
+ if(!t)return;const o=(t.action.options||[])[+e.key-1];
+ if(o){run('pick',t.id,o)}else if(e.key==='Enter'&&pick.size){e.preventDefault();run('send',t.id)}
+ else{const a={s:'later',o:'open',r:'full'}[e.key];if(a)run(a,t.id)}});
+window.islandToggle=()=>toggle(!open);window.islandClose=()=>toggle(false);
+new ResizeObserver(()=>fit(!$('island').classList.contains('idle'))).observe($('island'));  // opening widens the window, which rewraps the text
+poll();
+</script></body></html>

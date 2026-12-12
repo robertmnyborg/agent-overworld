@@ -251,3 +251,6 @@ hs.hotkey.bind({"ctrl", "alt", "cmd"}, "N", function()
   end
   prompt(prefill, shot, hint)
 end)
+
+-- Agent island under the notch: waiting decisions, finished and long-running agents (ctrl+alt+cmd+I).
+dofile(os.getenv("HOME") .. "/Projects/agent-overworld/hammerspoon/island.lua")

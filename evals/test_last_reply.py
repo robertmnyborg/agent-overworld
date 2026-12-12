@@ -39,6 +39,11 @@ def main():
             ([prompt, text, rec("user", "thanks, go on", origin={"kind": "human"})], "user"),
         "a prompt with no origin (older transcripts) is Robert's turn":
             ([prompt, text, rec("user", "go on")], "user"),
+        "a local command (/reload-plugins) after a reply is not Robert's turn":
+            ([prompt, text, rec("user", "<command-name>/reload-plugins</command-name>", uuid="c1"),
+              {"type": "system", "subtype": "local_command", "parentUuid": "c1", "content": "Reloaded"}], "assistant"),
+        "a slash command that starts a turn is Robert's turn":
+            ([prompt, text, rec("user", "<command-name>/spinoff</command-name>", uuid="c2")], "user"),
         "a tool result means the turn is still going":
             ([prompt, text, tool, result], "user"),
     }

@@ -355,7 +355,14 @@ def last_reply(transcript):
         f.seek(max(0, path.stat().st_size - 400_000))
         lines = f.read().splitlines()
     text, turn_at, turn_role, full = "", None, None, ""
+    local = set()  # ids of commands Claude Code ran itself (/reload-plugins, /model): their output record points back at them
     for raw in reversed(lines):
+        if b'"local_command"' in raw:
+            try:
+                local.add(json.loads(raw).get("parentUuid"))
+            except json.JSONDecodeError:
+                pass  # first line of the tail can be cut mid-record
+            continue
         if b'"assistant"' not in raw and b'"user"' not in raw:
             continue
         try:
@@ -366,6 +373,8 @@ def last_reply(transcript):
             continue  # a compaction summary or injected meta record is not a turn: the reply before it is still unanswered
         if e["type"] == "user" and (e.get("origin") or {}).get("kind") not in (None, "human", "peer"):
             continue  # harness-injected text (a background task's notification) is not Robert answering
+        if e.get("uuid") in local:
+            continue  # a local command starts no turn: the reply before it is still unanswered
         if turn_at is None:
             turn_at, turn_role = e.get("timestamp"), e["type"]
             if turn_role == "assistant" and any(isinstance(c, dict) and c.get("type") == "tool_use" for c in e.get("message", {}).get("content", [])):

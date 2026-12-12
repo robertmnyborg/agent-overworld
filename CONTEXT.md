@@ -420,3 +420,13 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Harvest is keyed by session, not by session+ask time: keying by ask time (as the island garden does) counted 7 of 11 "harvests" in 2 minutes that were agents finishing another turn while still asking. An ask back within 60s (Undo, failed send) leaves the barn again. The island garden still has that false-count bug.
 - Verified at 1440x900 and 900x700: 0 console errors besides favicon 404, 0 tag/sign overlaps, no scroll. Shots research/farm-{1-open,2-panel,3-900}.png. Harvest tested with a fake entry in the test browser only, then removed.
 - 2026-12-11: island garden fixed to key by session (same false-count bug Farm found). Waits on: Robert demos island/harbor/farm/city and picks which to keep.
+
+## 2026-12-11 (agent island, live trial of A + D)
+- Robert picked A + D. Live: `hammerspoon/island.lua` (window, hotkey ctrl+alt+cmd+I, focus return) shows `/proto/notch-live.html` under the notch, or top centre on a monitor without one. `hammerspoon/init.lua` loads it; `~/.hammerspoon/init.lua` is a copy of that file (backup `init.lua.bak-2026-12-11`).
+- Closed: first alert + decisions left. Open: alerts (finished in the last 30 min, or a turn past 10 min), then one decision. Numbers pick, Enter sends after 5 s, Z undoes. Before sending it re-reads the session and refuses if that question is no longer the latest reply.
+- Left out: Stop (the server has no route for it; Open tab + Esc does it), weekly limit, asks of kind "action" and exited agents (both stay in Overworld).
+- Server fix: a local command such as /reload-plugins counted as Robert's reply in `last_reply`, which hid the tab's open ask. Two new cases in `evals/test_last_reply.py`. Such tabs can still read "working" on the map; the island ignores them because their newest turn is the assistant's.
+- Verified on a throwaway Haiku tab: pick, undo (never arrived), answer (arrived), stale answer refused, click / Esc / hotkey, focus returns to cmux. Not tested: the notch itself (Robert plugged in a monitor mid-test), "Ask for status" on a running agent, full-screen apps.
+- The window stays 1 px tall when empty, because macOS suspends a hidden page's timers.
+- Vorssaint: `notchAgentsEnabled` set to false, rest untouched. Settings backup `~/.overworld/vorssaint-settings-2026-12-11.plist`. Undo: `defaults write com.vorssaint.utils notchAgentsEnabled -bool true`, then restart Vorssaint.
+- Trial: on 2026-12-18 count `island` / `answer sent` rows in `~/.overworld/view-log.jsonl` (the first two on 2026-12-11 are tests). Almost none = drop it.
