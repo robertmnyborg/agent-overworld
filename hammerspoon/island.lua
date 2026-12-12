@@ -25,6 +25,12 @@ island.apps = hs.application.watcher.new(function(_, event, app)
   if event == hs.application.watcher.activated and app and app:bundleID() ~= hs.processInfo.bundleID then lastApp = app end
 end):start()
 
+-- Give the keyboard back to the app Robert was in. Does nothing if he already moved to another app or is writing a capture.
+function island.giveBack()
+  local front = hs.application.frontmostApplication()
+  if not captureView and front and front:bundleID() == hs.processInfo.bundleID and lastApp and lastApp:isRunning() then lastApp:activate() end
+end
+
 local uc = hs.webview.usercontent.new("island")
 uc:setCallback(function(msg)
   local m = msg.body
@@ -38,8 +44,7 @@ uc:setCallback(function(msg)
       if win then win:focus() end
     end)
   elseif m.a == "closed" then
-    local front = hs.application.frontmostApplication()
-    if front and front:bundleID() == hs.processInfo.bundleID and lastApp and lastApp:isRunning() then lastApp:activate() end
+    island.giveBack()
   elseif m.a == "cmux" then
     hs.application.launchOrFocusByBundleID(CMUX)
   end

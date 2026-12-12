@@ -431,3 +431,11 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Vorssaint: `notchAgentsEnabled` set to false, rest untouched. Settings backup `~/.overworld/vorssaint-settings-2026-12-11.plist`. Undo: `defaults write com.vorssaint.utils notchAgentsEnabled -bool true`, then restart Vorssaint.
 - 2026-12-12: both islands hide over a full-screen app or video. Agent island: `place()` sets alpha 0 and 1 px when the main screen's Space is full screen; the hotkey should still open it there (not tested). Vorssaint: `notchHideInFullscreen` set to true (backup `~/.overworld/vorssaint-settings-2026-12-12.plist`). Verified with a full-screen web video in Chrome, on the built-in display only. A player that covers the screen without macOS full screen is not detected by the agent island.
 - Trial: on 2026-12-18 count `island` / `answer sent` rows in `~/.overworld/view-log.jsonl` (the first two on 2026-12-11 are tests). Almost none = drop it.
+
+## 2026-12-12 (captures no longer pull cmux forward)
+- Cause, from the macOS log (`log show`, SETFRONT lines) and `view-log.jsonl`: after Send, Hammerspoon stayed the front app, so the next keys typed went to the closed island. Its key handler ran anyway: "o" = Open tab, which focused cmux (08:41:14). "s", digits and Enter could also have acted on a decision.
+- Fix: the island ignores keys unless it is open (`proto/notch-live.html`); closing the capture box gives the keyboard back to the app used before (`island.giveBack` in `hammerspoon/island.lua`), and does nothing if Robert already switched apps or a new box is open.
+- White Hammerspoon Console window: opens when `open -a Hammerspoon` runs while it is already running. `hs.openConsoleOnDockClick(false)` stops that. Restart it in the background with `open -g -a Hammerspoon`.
+- New tabs from a capture did not change the front app (08:41:09 capture, same log).
+- Verified: stubbed page test (closed: 1, Enter, s, o send nothing; open: o opens the tab), hand-back in 4 simulated cases, console stays closed on reopen. Not verified: a real capture followed by typing in another app.
+- Open: Vorssaint has "Focus follows mouse" on, so moving the pointer over a window can also move the keyboard. It made 2 of the switches on 12-12 (08:41:04 Chrome, 08:42:17 cmux); its app switcher could also be the source.

@@ -4,6 +4,7 @@
 require("hs.ipc")  -- lets `hs -c` call capture functions from a shell, for testing
 hs.autoLaunch(true)
 hs.menuIcon(false)
+hs.openConsoleOnDockClick(false)  -- `open -a Hammerspoon` while it runs counts as a Dock click and left the log window on screen
 
 local CAPTURE_URL = "http://127.0.0.1:7717/api/capture"
 local SHOTS = os.getenv("HOME") .. "/.overworld/captures/"
@@ -193,6 +194,7 @@ local function prompt(prefill, shot, hint)
     end
     rememberFrame()
     if captureView then captureView:delete(); captureView = nil end
+    if island then island.giveBack() end  -- or Hammerspoon keeps the keyboard and the next words typed go to the island
     lastClip = hs.pasteboard.changeCount()
     if button ~= "Send" then return end
     for _, s in ipairs(shots) do text = text .. "\nScreenshot: " .. s.path end
@@ -208,7 +210,7 @@ local function prompt(prefill, shot, hint)
     :level(hs.drawing.windowLevels.modalPanel)
     :closeOnEscape(false)
     :deleteOnClose(true)
-    :windowCallback(function(action) if action == "closing" then captureView = nil end end)
+    :windowCallback(function(action) if action == "closing" then captureView = nil; if island then island.giveBack() end end end)
     :html((CAPTURE_HTML:gsub("__INIT__", function() return init end)))
   if frame.saved then captureView:frame(frame) end  -- saved = window frame (title bar included); new() took it as content size
   hs.focus()

@@ -86,7 +86,8 @@ async function run(a,id,x,k){const t=S.find(s=>s.id===id);
  else if(a==='nudge'){gone.add(k);draw(true);try{await post('/api/send',{workspace:t.workspace,surface:t.id,text:'Status check: what are you doing now, and is anything stuck? Answer in two lines, then keep going.'});say(`Asked ${t.title} for a status`);log('nudge')}catch(e){gone.delete(k);say(`Could not ask ${t.title}: ${e.message}`,{bad:true})}}
  else if(a==='open'){try{await post('/api/focus',{workspace:t.workspace,surface:t.id});log('open tab');open=false;draw(true);host({a:'cmux'})}catch(e){say(`Could not open the tab: ${e.message}`,{bad:true})}}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)run(b.dataset.a,b.dataset.id,b.dataset.x,b.dataset.k);else if(e.target.closest('#pill'))toggle(!open)});
-document.addEventListener('keydown',e=>{const t=current(),typing=e.target.id==='in';
+document.addEventListener('keydown',e=>{if(!open)return;  // a closed island can still be handed the keyboard; typing must never open a tab or answer
+ const t=current(),typing=e.target.id==='in';
  if(e.key==='Escape'){e.preventDefault();toggle(false);return}
  if(typing){if(e.key==='Enter'&&!e.isComposing&&e.target.value.trim()){e.preventDefault();const v=e.target.value.trim();e.target.value='';queue(t,[...pick,v].join('; '))}return}
  if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
