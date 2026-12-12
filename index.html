@@ -663,6 +663,8 @@
   details.fold > summary::before { content: "▸"; color: var(--ink-3); font-size: 12px; }
   details.fold[open] > summary::before { content: "▾"; }
   details.fold .fold-body { margin-top: 10px; }
+  .done-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+  .done-txt { min-width: 0; } .done-txt p { margin: 4px 0 0; font-size: 12px; }
 
   .cap-row {
     display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
@@ -3277,6 +3279,23 @@ function buildGoalBoard(state) {
     sec.ondrop = e => { e.preventDefault(); sec.classList.remove("drop"); if (draggingItem) { const it = draggingItem; draggingItem = null; editWork({ op: "group-set", id: it.id, group: g.id }, `Moved "${it.title}" to ${g.title}`); } };
     wrap.append(sec);
   });
+
+  const week = Date.now() / 1000 - 7 * 86400;
+  const autoDone = w.items.filter(i => i.state === "done" && i.auto_done && i.done_at > week).sort((a, b) => b.done_at - a.done_at);
+  if (autoDone.length && !spotlight) {
+    const fold = el("details", "fold");
+    fold.append(el("summary", "", `Marked done by Overworld this week (${autoDone.length})`));
+    const body = el("div", "fold-body");
+    autoDone.forEach(it => {
+      const row = el("div", "done-row");
+      const txt = el("div", "done-txt");
+      txt.append(el("strong", "", it.title), el("span", "muted", ` · ${gAgo(it.done_at)}`), el("p", "muted", it.note || ""));
+      const back = el("button", "btn sm", "Reopen");
+      back.onclick = () => editWork({ op: "update", id: it.id, state: "active" }, `Reopened "${it.title}"`, { op: "update", id: it.id, state: "done" });
+      row.append(txt, back); body.append(row);
+    });
+    fold.append(body); wrap.append(fold);
+  }
 
   if (inactiveItems.length && !spotlight) {
     const fold = el("details", "fold");

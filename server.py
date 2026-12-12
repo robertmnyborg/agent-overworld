@@ -1540,6 +1540,24 @@ From the item and the end of each tab's conversation, write what he needs to pic
 - waits_on: "Robert" if the next step is his, a person's name if it waits on them, or "nobody" if the work is finished.
 Plain words, no markdown, no quotes. Input:
 """
+JUDGE_SCHEMA = {"type": "object", "required": ["state", "note", "next", "waits_on"], "properties": {
+    "state": {"type": "string", "enum": ["done", "robert", "waiting", "agent"]},
+    "note": {"type": "string"}, "next": {"type": "string"}, "waits_on": {"type": "string"}}}
+JUDGE_RULES = """Robert runs many AI agent sessions. Each work item below has a goal and the last exchange of its most recent session.
+Decide where the work stands. state:
+- "done": the goal is met or the work was finished, handed over, sent, merged, published, or answered, and nothing is left for
+  anyone to do on it. Optional offers to do more ("I can also make a page") do not make it unfinished. A final verdict or
+  report that answers what Robert asked is done.
+- "robert": the next step is Robert's: a decision, an approval, a reply to a question, or something only he can do.
+- "waiting": the next step belongs to another named person (a reviewer, a teammate, a customer).
+- "agent": the agent stopped with its own work unfinished (said it would continue, left work uncommitted, ran out of context).
+When unsure between "done" and anything else, pick the other state: removing live work from Robert's board costs more
+than leaving a finished item on it.
+- note: where it stands, max 2 sentences, naming artifacts (PR numbers, docs, branches) and numbers from the conversation.
+- next: the next step as one imperative sentence, max 20 words, naming who does it; "" when done.
+- waits_on: "Robert", a person's name, "agent", or "nobody" when done.
+Plain words, no markdown, no quotes. Input:
+"""
 ROUTE_SCHEMA = {"type": "object", "required": ["item", "confident", "reason"], "properties": {
     "item": {"type": "string"}, "confident": {"type": "boolean"}, "reason": {"type": "string"}}}
 ROUTE_RULES = """Robert captured a note (often a Slack link plus a few words). Pick the work item it belongs to.
@@ -1741,6 +1759,7 @@ def work_view(st):
             a = asking[0].get("action")
             nxt = (a and a.get("action")) or asking[0].get("ask") or nxt
         items.append({k: i[k] for k in ("id", "title", "goal", "people", "state", "note", "waits_on", "updated")} |
+                     {"auto_done": i.get("auto_done", False), "done_at": i.get("done_at"), "stands": i.get("stands", "")} |
                      {"group": i.get("group", ""), "asked_by": i.get("asked_by", [])[-3:]} |
                      {"next": nxt, "needs": needs, "tabs": [t["id"] for t in tabs], "status": roll, "new": i.get("new", False),
                       "sessions": len(i["sessions"]), "resumable": any(m["agent"] == "claude" for m in i.get("meta", {}).values()),
@@ -1789,6 +1808,89 @@ def park(item_id):
     return {"note": out["note"], "next": out["next"], "closed": closed}
 
 
+JUDGE_EVERY = 300  # seconds between passes that work out where idle items stand
+JUDGE_IDLE = 30 * 60  # an item's newest session must be quiet this long before it is judged
+
+
+def item_last_exchange(item):
+    """(newest Claude transcript, Robert's last prompt, the agent's last reply) for an item, or None when it has no readable reply."""
+    trs = [tr for tr in item["sessions"] if Path(tr).is_file()]
+    if not trs:
+        return None
+    tr = max(trs, key=lambda p: Path(p).stat().st_mtime)
+    _, _, role, full = last_reply(tr)
+    if not full or role == "tool_use":
+        return None
+    return tr, (recent_prompts(tr, 1) or [""])[-1], full
+
+
+def judge_item(item):
+    """One Haiku call: where an item stands (done / robert / waiting / agent) plus note, next and waits_on. Returns (row, transcript, cost) or None."""
+    ex = item_last_exchange(item)
+    if not ex:
+        return None
+    tr, prompt, full = ex
+    payload = {"item": {"title": item["title"], "goal": item["goal"], "people": item["people"]},
+               "robert_last_prompt": prompt[-2000:], "agent_last_reply": full[-FULL_CHARS:]}
+    with ThreadPoolExecutor(ACTION_VOTES) as pool:
+        votes = list(pool.map(lambda _: model_call(JUDGE_RULES, payload, JUDGE_SCHEMA), range(ACTION_VOTES)))
+    cost = sum(c for _, c in votes)
+    rows = [r for r, _ in votes]
+    if all(r["state"] == "done" for r in rows):
+        return rows[0], tr, cost  # removal needs every vote: a wrong removal hides live work, a missed one costs a glance
+    kept = [r for r in rows if r["state"] != "done"]
+    state = max(("robert", "waiting", "agent"), key=lambda k: sum(r["state"] == k for r in kept))
+    return next(r for r in kept if r["state"] == state), tr, cost
+
+
+def judged_key(tr):
+    return f"{tr}:{Path(tr).stat().st_mtime:.0f}"
+
+
+def judge_pass(only=None):
+    """One pass: for each active item whose newest session went quiet and changed since last judged, fill note/next/waits_on
+    and mark it done when the model says it is finished. Items with a tab asking Robert or still working are left alone.
+    `only` limits the pass to those item ids (tests). Returns {item id: state} for the items judged."""
+    live = live_tabs(state())
+    busy = {tr for tr, t in live.items() if t["needs"] or t["status"] == "working"}
+    with _work_lock:
+        todo = [dict(i) for i in load_work()["items"].values()
+                if i["state"] == "active" and not busy.intersection(i["sessions"]) and (only is None or i["id"] in only)]
+    judged = {}
+    for item in todo:
+        ex = item_last_exchange(item)
+        if not ex or time.time() - Path(ex[0]).stat().st_mtime < JUDGE_IDLE or item.get("judged") == judged_key(ex[0]):
+            continue
+        got = judge_item(item)
+        if not got:
+            continue
+        row, tr, cost = got
+        with _work_lock:
+            w = load_work()
+            it = w["items"].get(item["id"])
+            if not it or it["state"] != "active":
+                continue  # edited by hand while the call ran
+            it.update(note=row["note"], next=row["next"], waits_on=row["waits_on"], judged=judged_key(tr), stands=row["state"])
+            if row["state"] == "done":
+                it.update(state="done", done_at=time.time(), auto_done=True)
+                it.pop("new", None)
+            save_work(w)
+        judged[item["id"]] = row["state"]
+        print(f"{time.strftime('%H:%M:%S')} work judge: {item['title']} -> {row['state']} | ${cost:.4f}", flush=True)
+    return judged
+
+
+def keep_done():
+    """Background: run judge_pass every JUDGE_EVERY seconds once work items are seeded."""
+    while True:
+        time.sleep(JUDGE_EVERY)
+        try:
+            if load_work()["seeded"]:
+                judge_pass()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} work judge failed: {e!r}"[:400], flush=True)
+
+
 def resume(item_id, prompt="", transcript=None):
     """Reopen one of the item's Claude sessions (the most recent unless `transcript` names one) in its last workspace (Scratch if that's gone), in its own cwd."""
     with _work_lock:
@@ -1828,6 +1930,8 @@ def work_edit(body):
             for k in ("title", "goal", "people", "state"):
                 if k in body:
                     it[k] = body[k]
+            if body.get("state") == "active":
+                it.pop("auto_done", None)  # reopened by hand: keep it on the board until its session changes again
             it.pop("new", None)
             it["updated"] = time.time()
         elif op == "merge":  # from -> into
@@ -2598,6 +2702,7 @@ if __name__ == "__main__":
     threading.Thread(target=keep_actions, daemon=True).start()
     threading.Thread(target=keep_usage, daemon=True).start()
     threading.Thread(target=keep_work, daemon=True).start()
+    threading.Thread(target=keep_done, daemon=True).start()
     threading.Thread(target=keep_came_from, daemon=True).start()
     threading.Thread(target=keep_asks, daemon=True).start()
     httpd.serve_forever()

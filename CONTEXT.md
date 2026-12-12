@@ -439,3 +439,11 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - New tabs from a capture did not change the front app (08:41:09 capture, same log).
 - Verified: stubbed page test (closed: 1, Enter, s, o send nothing; open: o opens the tab), hand-back in 4 simulated cases, console stays closed on reopen. Not verified: a real capture followed by typing in another app.
 - Open: Vorssaint has "Focus follows mouse" on, so moving the pointer over a window can also move the keyboard. It made 2 of the switches on 12-12 (08:41:04 Chrome, 08:42:17 cmux); its app switcher could also be the source.
+
+## 2026-12-12 (auto-done work items)
+- Robert picked: items the model judges finished drop off the board automatically, with Reopen.
+- New background pass `keep_done` (every 5 min): for each active item with no tab asking or working and a newest session quiet 30+ min and changed since last judged, 3 Haiku votes fill note / next / waits_on and a `stands` state (done / robert / waiting / agent). Removal needs all 3 votes to say done.
+- Classic page: fold "Marked done by Overworld this week (N)" with Reopen. A reopened item is not re-judged until its session changes.
+- Dry run (single vote, plans/judge-dryrun.json): 328 active items -> 51 done, 150 Robert's move, 80 agent unfinished, 28 waiting, 19 no reply; $0.23. All 51 read as finished. Unanimous re-check of 6 of them: 4 stay done, 2 borderline stay on the board.
+- Tests: `evals/test_judge.py` (fake model, temp work.json).
+- Follow-up: memory says Jev beat Haiku for routing (2026-11-30); a dev/test bench for this judge was not run.
