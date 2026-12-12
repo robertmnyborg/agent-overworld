@@ -9,6 +9,14 @@ local CAPTURE_URL = "http://127.0.0.1:7717/api/capture"
 local SHOTS = os.getenv("HOME") .. "/.overworld/captures/"
 local lastClip = hs.pasteboard.changeCount()
 
+-- Unused path for a new screenshot; two pastes in the same second get -2, -3.
+local function shotPath()
+  local base, n = SHOTS .. os.date("%Y-%m-%d-%H%M%S"), 1
+  local path = base .. ".png"
+  while hs.fs.attributes(path) do n = n + 1; path = base .. "-" .. n .. ".png" end
+  return path
+end
+
 -- Clipboard image (Snagit copy, cmd+ctrl+shift+4, etc.) -> PNG path, or nil.
 function saveClipImage()
   -- A screenshot on the clipboard is usually PNG already: write those bytes as-is (about 30 ms). Re-encoding it with
@@ -16,14 +24,14 @@ function saveClipImage()
   local png = hs.pasteboard.readDataForUTI("public.png")
   if png then
     hs.fs.mkdir(SHOTS)
-    local path = SHOTS .. os.date("%Y-%m-%d-%H%M%S") .. ".png"
+    local path = shotPath()
     local f = io.open(path, "wb")
     if f then f:write(png); f:close(); return path end
   end
   local img = hs.pasteboard.readImage()
   if not img then return nil end
   hs.fs.mkdir(SHOTS)
-  local path = SHOTS .. os.date("%Y-%m-%d-%H%M%S") .. ".png"
+  local path = shotPath()
   if not img:saveToFile(path) then return nil end
   return path
 end
@@ -68,7 +76,7 @@ function hoverCopyLink(done)
 end
 
 -- Capture box (a webview, because hs.dialog.textPrompt is one line). A link from the clipboard or Slack shows as a chip above
--- the note (× drops it). Enter sends, Shift+Enter adds a line, Esc cancels. Drag the header to move, the corner grip to resize.
+-- the note, and so does each screenshot (from the clipboard at open, or pasted with Cmd+V). × drops a chip. Enter sends, Shift+Enter adds a line, Esc cancels. Drag the header to move, the corner grip to resize.
 local CAPTURE_HTML = [[<!doctype html><meta charset="utf-8"><style>
 :root{--bg:#f7f7f8;--panel:#fff;--text:#1d1d1f;--muted:#86868b;--line:#d9d9de;--chip:#eef0f4;--accent:#0a66d8}
 @media(prefers-color-scheme:dark){:root{--bg:#232326;--panel:#1b1b1d;--text:#f2f2f4;--muted:#8e8e93;--line:#3a3a3e;--chip:#2e2f34;--accent:#4a9bff}}
@@ -79,7 +87,7 @@ body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;backgro
 #chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px}#chips:empty{display:none}
 .chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;background:var(--chip);border-radius:6px;padding:3px 4px 3px 8px;font-size:12px}
 .chip b{font-weight:600}.chip span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.chip button{border:0;background:none;color:var(--muted);font-size:14px;line-height:1;padding:0 4px;cursor:pointer}.chip button:hover{color:var(--text)}
+.chip button{flex:none;width:20px;height:20px;border:0;border-radius:4px;background:none;color:var(--text);font-size:16px;line-height:1;padding:0;cursor:pointer}.chip button:hover{background:var(--line)}
 #wrap{flex:1;display:flex;padding:8px 14px 0;min-height:0}
 textarea{flex:1;width:100%;font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--text);background:var(--panel);padding:10px 12px;
  border:1px solid var(--line);border-radius:8px;resize:none;outline:none;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
@@ -96,7 +104,7 @@ button.b.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 <div id="head"><span class="dots">⋮⋮</span><span id="hint"></span></div>
 <div id="chips"></div>
 <div id="wrap"><textarea id="t" spellcheck="true" placeholder="What should happen? (optional when a link is attached)"></textarea></div>
-<div id="bar"><span class="keys"><kbd>↵</kbd> send · <kbd>⇧↵</kbd> new line · <kbd>esc</kbd> cancel</span>
+<div id="bar"><span class="keys"><kbd>↵</kbd> send · <kbd>⇧↵</kbd> new line · <kbd>⌘V</kbd> screenshot · <kbd>esc</kbd> cancel</span>
 <button class="b" id="c">Cancel</button><button class="b primary" id="s">Send</button></div>
 <div id="grip" title="Drag to resize"></div>
 <script>
@@ -105,9 +113,11 @@ const init=__INIT__;document.getElementById('hint').textContent=init.hint;t.valu
 let link=init.link;const chips=document.getElementById('chips');
 function chip(label,detail,onX){const c=document.createElement('div');c.className='chip';const b=document.createElement('b');b.textContent=label;
  const d=document.createElement('span');d.textContent=detail;d.title=detail;c.append(b,d);
- if(onX){const x=document.createElement('button');x.textContent='×';x.title='Remove';x.onclick=()=>{onX();c.remove();t.focus()};c.append(x)}chips.append(c)}
+ if(onX){const x=document.createElement('button');x.textContent='×';x.title='Remove '+label.toLowerCase();x.setAttribute('aria-label',x.title);x.onclick=()=>{onX();c.remove();t.focus()};c.append(x)}chips.append(c)}
 if(link){const m=link.match(/slack\.com\/archives\/([^/]+)/);chip(m?'Slack message':'Link',m?m[1]:link.replace(/^https?:\/\//,''),()=>{link=''})}
-if(init.shot)chip('Screenshot','attached',null);
+// Lua owns the screenshot files; the page only shows a chip per path and reports which one was removed.
+function addShot(path){chip('Screenshot',path.split('/').pop().replace(/\.png$/,''),()=>msg({button:'unshot',path}))}
+if(init.shot)addShot(init.shot);
 const text=()=>[link,t.value.trim()].filter(Boolean).join(' ');
 t.focus();t.setSelectionRange(t.value.length,t.value.length);
 document.getElementById('s').onclick=()=>post('Send',text());document.getElementById('c').onclick=()=>post('Cancel','');
@@ -118,7 +128,8 @@ document.getElementById('head').addEventListener('mousedown',start('move'));
 document.getElementById('grip').addEventListener('mousedown',start('size'));
 addEventListener('mousemove',e=>{if(!drag||raf)return;const dx=e.screenX-drag.x,dy=e.screenY-drag.y,k=drag.kind;raf=requestAnimationFrame(()=>{raf=0;msg({button:k,dx,dy})})});
 addEventListener('mouseup',()=>{if(drag){drag=null;post('drop','')}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();post('Cancel','')}
+document.addEventListener('keydown',e=>{if(e.metaKey&&e.key==='v'&&!e.repeat)post('paste','');  // an image-only clipboard fires no paste event in a textarea
+ if(e.key==='Escape'){e.preventDefault();post('Cancel','')}
  else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();post('Send',text())}});
 </script>]]
 
@@ -148,6 +159,8 @@ local function prompt(prefill, shot, hint)
   if captureView then captureView:delete(); captureView = nil end
   local frame = savedFrame()
   local grabAt = nil
+  local shots = {}  -- attached screenshots in order; clip = clipboard change it came from, so one image is not attached twice
+  if shot then shots[1] = {path = shot, clip = hs.pasteboard.changeCount()} end
   local uc = hs.webview.usercontent.new("capture")
   uc:setCallback(function(msg)
     local button, text = msg.body.button, msg.body.text or ""
@@ -163,16 +176,31 @@ local function prompt(prefill, shot, hint)
       return
     end
     if button == "drop" then grabAt = nil; rememberFrame(); return end
+    if button == "paste" then
+      if hs.pasteboard.getContents() then return end  -- text pastes into the note as usual
+      local clip = hs.pasteboard.changeCount()
+      for _, s in ipairs(shots) do if s.clip == clip then return end end
+      local path = saveClipImage()
+      if path and captureView then
+        table.insert(shots, {path = path, clip = clip})
+        captureView:evaluateJavaScript("addShot(" .. hs.json.encode({path}):sub(2, -2) .. ")")
+      end
+      return
+    end
+    if button == "unshot" then
+      for i, s in ipairs(shots) do if s.path == msg.body.path then table.remove(shots, i); break end end
+      return
+    end
     rememberFrame()
     if captureView then captureView:delete(); captureView = nil end
     lastClip = hs.pasteboard.changeCount()
     if button ~= "Send" then return end
-    if shot then text = text .. "\nScreenshot: " .. shot end
+    for _, s in ipairs(shots) do text = text .. "\nScreenshot: " .. s.path end
     if text:match("^%s*$") then return end
     sendCapture(text)
   end)
   local link, note = (prefill or ""):match("^%s*(https?://%S+)%s*(.-)%s*$")
-  local init = hs.json.encode({link = link or "", note = link and note or (prefill or ""), shot = shot ~= nil, hint = hint or ""})
+  local init = hs.json.encode({link = link or "", note = link and note or (prefill or ""), shot = shot or "", hint = hint or ""})
   captureView = hs.webview.new(frame, {developerExtrasEnabled = false}, uc)
     :windowStyle({"titled", "closable", "resizable", "fullSizeContentView"})  -- page draws under the title bar: one solid header
     :windowTitle("")
