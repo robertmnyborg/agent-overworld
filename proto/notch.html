@@ -4,7 +4,7 @@
 <!-- PROTOTYPE, throwaway. Question: what should the notch show so Robert can act on agent sessions from it?
      Reads live /api/state. Every action is simulated: nothing is sent, opened or stopped. ?v=A|B|C|D, &open=0 for closed. -->
 <style>
-:root{--bg:#26262a;--island:#000;--card:#141416;--hover:#202024;--line:#2c2c31;--fg:#f5f5f7;--mut:#a1a1a8;--acc:#e08763;--on:#1b0d06;--ok:#5fcf93;--warn:#f2c14e}
+:root{--bg:#26262a;--island:#000;--card:#141416;--hover:#202024;--line:#2c2c31;--fg:#f5f5f7;--mut:#a1a1a8;--acc:#e08763;--on:#1b0d06;--ok:#5fcf93;--warn:#f2c14e;--note:#c9c9cf;--bar:#111}
 *{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -26,10 +26,10 @@ input::placeholder{color:var(--mut)}
 .li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.li>div{flex:1;min-width:0}.li p{margin:0;color:var(--mut);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tag{font-size:12px;width:74px;flex:none}.asked{color:var(--acc)}.finished{color:var(--ok)}.running{color:var(--warn)}
 .none{color:var(--mut);padding:18px 0}
-#note{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:680px;max-width:94vw;color:#c9c9cf}#note b{color:var(--fg)}#note p{margin:4px 0}
-#sw{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:#111;padding:5px;border-radius:12px}
-#sw button{padding:7px 12px;border-radius:8px;white-space:nowrap}#sw button[aria-pressed=true]{background:var(--fg);color:#111}
-#toast{position:absolute;bottom:170px;left:50%;transform:translateX(-50%);background:#111;border:1px solid var(--line);border-radius:10px;padding:9px 14px;max-width:640px}#toast:empty{display:none}
+#note{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:680px;max-width:94vw;color:var(--note)}#note b{color:var(--fg)}#note p{margin:4px 0}
+#sw{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:var(--bar);padding:5px;border-radius:12px}
+#sw button{padding:7px 12px;border-radius:8px;white-space:nowrap}#sw button[aria-pressed=true]{background:var(--fg);color:var(--bar)}
+#toast{position:absolute;bottom:170px;left:50%;transform:translateX(-50%);background:var(--bar);border:1px solid var(--line);border-radius:10px;padding:9px 14px;max-width:640px}#toast:empty{display:none}
 </style></head><body>
 <div id="island"><button id="pill" aria-label="Open or close the island"></button><div id="body"></div></div>
 <div id="toast" role="status"></div><div id="note"></div><div id="sw"></div>
@@ -38,12 +38,12 @@ const V={A:['Next decision','One question at a time. Press numbers to pick one o
 B:['Three piles','Everything that needs you, split by what it costs you: answer it, go do it, or read it.','Best overview. Most to read, and closest to what Overworld already shows.'],
 C:['Catch-up','What finished or asked since you last looked. Mark seen and it empties.','Best after a meeting. Old unanswered questions drop out of sight once marked seen.'],
 D:['Only when it matters','Stays blank until an agent finishes, or runs past 10 minutes. Then offers one move.','Quietest. Does nothing for the questions already waiting.']};
-const q=new URLSearchParams(location.search);let v=V[q.get('v')]?q.get('v'):'A',open=q.get('open')!=='0',S=[],done=new Set(),skip=[],pick=new Set();
+const q=new URLSearchParams(location.search);let v=V[q.get('v')]?q.get('v'):'A',open=q.get('open')!=='0',S=[],done=new Set(),skip=[],pick=new Set(),front=null;
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const plain=s=>esc(String(s??'').replace(/[*`#]/g,''));
 const live=()=>S.filter(t=>!done.has(t.id)),act=t=>t.action||{};
 const asks=()=>live().filter(t=>t.needs&&act(t).action);
-const order=l=>[...l].sort((a,b)=>skip.indexOf(a.id)-skip.indexOf(b.id)||(act(b).options||[]).length-(act(a).options||[]).length);
+const order=l=>[...l].sort((a,b)=>(b.id===front)-(a.id===front)||skip.indexOf(a.id)-skip.indexOf(b.id)||(act(b).options||[]).length-(act(a).options||[]).length);
 const decisions=()=>order(asks().filter(t=>act(t).kind==='decision')),todos=()=>asks().filter(t=>act(t).kind==='action');
 const finished=()=>live().filter(t=>t.status==='done'),working=()=>live().filter(t=>t.status==='working');
 const mins=t=>Math.max(0,Math.round((Date.now()-Date.parse(t.since))/6e4));
@@ -62,13 +62,14 @@ D(){const l=[...finished().map(t=>[t,'finished','Finished',t.recap]),...working(
 function draw(){const[a,b,h]=R[v]();$('pill').innerHTML=`<span>${a}</span><span class="r">${b}</span>`;$('pill').setAttribute('aria-expanded',open);$('body').innerHTML=h;$('island').classList.toggle('closed',!open);
  $('note').innerHTML=`<b>${v}. ${V[v][0]}</b><p>${V[v][1]}</p><p>${V[v][2]}</p>`;
  $('sw').innerHTML=Object.keys(V).map(k=>`<button data-v="${k}" aria-pressed="${k===v}">${k} ${V[k][0]}</button>`).join('')}
-function say(s){$('toast').textContent=s;clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',5000)}
+function say(s,undo){$('toast').textContent=s;if(undo){const b=document.createElement('button');b.className='b';b.dataset.a='undo';b.dataset.id=undo;b.innerHTML='Undo <kbd>Z</kbd>';$('toast').append(' ',b)}clearTimeout(say.t);say.t=setTimeout(()=>$('toast').textContent='',5000)}
 function run(a,id,x){const t=S.find(s=>s.id===id);
  if(a==='pick'){pick.has(x)?pick.delete(x):pick.add(x);draw();return}
  if(a==='send'){a='answer';x=[...pick].join('; ')}
  pick.clear();
- if(a==='answer'){done.add(id);say(`Simulated: would send "${x}" to ${t.title}`)}
- else if(a==='skip')skip=[...skip.filter(i=>i!==id),id];
+ if(a==='answer'){done.add(id);say(`Simulated: sending "${x}" to ${t.title} in 5 seconds.`,id)}
+ else if(a==='undo'){done.delete(id);skip=skip.filter(i=>i!==id);skip.unshift(id);front=id;say('Not sent. The question is back.')}
+ else if(a==='skip'){if(front===id)front=null;skip=[...skip.filter(i=>i!==id),id]}
  else if(a==='seen')done.add(id);
  else if(a==='allseen')[...finished(),...asks()].forEach(s=>done.add(s.id));
  else if(a==='full'){say(t.full.slice(0,600));return}
@@ -78,7 +79,8 @@ document.addEventListener('click',e=>{const s=e.target.closest('[data-v]'),b=e.t
  if(s){v=s.dataset.v;pick.clear();open=true;history.replaceState(0,'','?v='+v);draw()}else if(b)run(b.dataset.a,b.dataset.id,b.dataset.x);else if(e.target.closest('#pill')){open=!open;draw()}});
 document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'){if(e.key==='Enter'&&e.target.value.trim())run('answer',e.target.dataset.id,e.target.value.trim());return}
  if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='Escape'){open=false;draw();return}
- if(v!=='A'||!open)return;const t=decisions()[0];if(!t)return;const o=(act(t).options||[])[+e.key-1];
+ if(v!=='A'||!open)return;const u=document.querySelector('[data-a=undo]');if(e.key==='z'&&u){run('undo',u.dataset.id);return}
+ const t=decisions()[0];if(!t)return;const o=(act(t).options||[])[+e.key-1];
  if(o)run('pick',t.id,o);else if(e.key==='Enter'&&pick.size){e.preventDefault();run('send',t.id)}else if(e.key==='s')run('skip',t.id);else if(e.key==='o')run('open',t.id)});
 fetch('/api/state').then(r=>r.json()).then(d=>{S=d.regions.flatMap(r=>r.sessions.map(t=>({...t,ws:r.title})));draw()}).catch(e=>{$('body').textContent='Overworld server not reachable: '+e});
 </script></body></html>
