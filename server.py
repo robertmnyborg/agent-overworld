@@ -1429,7 +1429,8 @@ Robert sent this with the capture hotkey:
    "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation."
 3. {sender}
 4. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
-   Never post to Slack, email, or Jira without Robert's yes for that post.
+   Never post to Slack, email, or Jira without Robert's yes for that post. A note that says to send something to a named person is that yes:
+   send it and show him what went out, unless the text needs facts or commitments he didn't give.
 
 Workspaces by group (ref | title | tabs):
 {workspaces}
