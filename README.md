@@ -6,6 +6,7 @@ A live map of every cmux workspace (region) and tab (session), with each Claude/
 - `index.html`: the map. Click a session to jump to it, drag a session onto another region to move it, `+` starts a new Claude session in a region, `×` twice closes one.
 - `autostart.zsh`: source it from `~/.zshrc`. It starts the server from the first cmux shell, because cmux's socket only accepts processes launched inside cmux.
 - `spinoff.sh`: backs the `/spinoff` skill. It opens a child session from a handoff brief and records the parent link.
+- `steps.py`: runs an approved plan. Each step opens its own tab when the steps before it finish (`steps.py -h`). The map draws waiting steps as dashed dots.
 
 - `hammerspoon/init.lua`: copy to `~/.hammerspoon/init.lua`. ctrl+alt+cmd+N opens the quick-capture box; the note (plus any Slack link or clipboard screenshot) goes to the server, which routes it to the matching work item or opens a new session.
 

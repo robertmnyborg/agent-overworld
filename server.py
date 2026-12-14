@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import steps
+
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 HERE = Path(__file__).parent
 CMUXTERM = Path.home() / ".cmuxterm"
@@ -2411,6 +2413,7 @@ class Handler(BaseHTTPRequestHandler):
             st = state()
             st["work"] = work_view(st) if st["regions"] else {"seeded": False, "items": [], "unsorted": [], "proposal": None}
             st["captures"] = recent_captures()
+            st["steps"] = steps.waiting()
             st["page"] = (HERE / "index.html").stat().st_mtime  # the page reloads itself when this changes
             self._send(200, st)
         elif self.path.startswith("/api/action?surface="):

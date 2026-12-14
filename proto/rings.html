@@ -30,6 +30,7 @@ svg#map{position:fixed;top:44px;left:0;width:100%;height:calc(100% - 44px);font-
 .stitle{fill:var(--fg);font-size:14px;font-weight:650;text-anchor:middle} .scount{fill:var(--mut);font-size:11.5px;text-anchor:middle}
 .bi{transform-box:fill-box;transform-origin:center;transition:transform .18s ease-in,opacity .18s ease-in} .bi.out{transform:scale(.2);opacity:0}
 .done{fill:none;stroke-width:2}
+.wait{stroke:var(--mut);stroke-width:1.2;stroke-dasharray:3 3;fill:none} .waitdot{fill:var(--bg);stroke:var(--mut);stroke-width:1.4;stroke-dasharray:2 2}
 .view{position:fixed;top:54px;right:14px;z-index:3;font:12.5px var(--ui);color:var(--fg)}
 .view summary{list-style:none;cursor:pointer;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:5px 10px;color:var(--mut)}
 .view summary::-webkit-details-marker{display:none} .view[open] summary{color:var(--fg)}
@@ -49,7 +50,7 @@ svg#map{position:fixed;top:44px;left:0;width:100%;height:calc(100% - 44px);font-
 </div></details>
 <div class="legend"><span id="distnote"></span><br>
   colour = goal · <i style="border-radius:50%"></i>action <i style="transform:rotate(45deg)"></i>decision · big = work block ·
-  <i style="background:none;border:2px solid var(--fg);border-radius:50%"></i>someone else involved · <i style="background:none;border:1px solid var(--mut);border-radius:50%"></i>nothing needed · <i style="background:none;border:2px solid var(--mut);border-radius:50%;width:7px;height:7px"></i>finished since you looked<br>
+  <i style="background:none;border:2px solid var(--fg);border-radius:50%"></i>someone else involved · <i style="background:none;border:1px solid var(--mut);border-radius:50%"></i>nothing needed · <i style="background:none;border:2px solid var(--mut);border-radius:50%;width:7px;height:7px"></i>finished since you looked · <i style="background:none;border:1px dashed var(--mut);border-radius:50%"></i>next step, waiting on the session its line points to<br>
   keys: n next ask · r reply · d do it yourself · b block time · x dismiss · o open tab · Esc leaves the reply box, then closes · v layout</div>
 <script src="/proto/common.js"></script>
 <script>
@@ -151,7 +152,51 @@ function render(data, { selected }) {
   const selGoal = selected && data.goals.find(g => g.tasks.some(t => t.id === selected));
   if (mode === "one") renderOne(goals, w, h, selected, selGoal); else renderSplit(goals, w, h, selected, selGoal);
   raiseRingLabels();
-  declutter();
+  drawWaiting(data, declutter());
+}
+
+// queued steps of an approved plan (steps.py): a dashed dot near the session it waits on, one line per session it waits on
+function drawWaiting(data, kept) {
+  if (!data.steps.length) return;
+  const at = new Map(), inv = scope.getCTM().inverse();
+  const taken = [...scope.querySelectorAll(".blip")].map(b => { const m = inv.multiply(b.getCTM()); return { x: m.e, y: m.f, id: b.dataset.id }; });
+  for (const g of data.goals) for (const t of g.tasks) {
+    const p = taken.find(b => b.id === t.id);
+    if (p) for (const s of t.live) at.set(s.id, { ...p, task: t });
+  }
+  const free = r => !kept.some(k => r.left < k.right && r.right > k.left && r.top < k.bottom && r.bottom > k.top);
+  for (const st of data.steps) {
+    const on = st.on.map(id => at.get(id)).filter(Boolean);
+    if (!on.length) continue;
+    const G = S("g", {}, scope), dot = S("circle", { r: 5, class: "waitdot" }, G), tx = S("text", { class: "tag age" }, G);
+    tx.textContent = "next: " + (st.title.length > 26 ? st.title.slice(0, 25) + "…" : st.title);
+    // nearest spot around the first session that is clear of every marker, with room for the name; else the nearest clear spot without it
+    let spot = null, bare = null;
+    for (let d = 34; d <= 190 && !spot; d += 13) for (let i = 0; i < 16 && !spot; i++) {
+      const x = on[0].x + d * Math.cos(i * Math.PI / 8), y = on[0].y + d * Math.sin(i * Math.PI / 8);
+      if (taken.some(p => Math.hypot(p.x - x, p.y - y) < 20)) continue;
+      for (const side of [1, -1]) {
+        dot.setAttribute("cx", x); dot.setAttribute("cy", y);
+        if (!free(dot.getBoundingClientRect())) break;
+        bare = bare || { x, y };
+        tx.setAttribute("x", x + side * 10); tx.setAttribute("y", y + 4); tx.setAttribute("text-anchor", side < 0 ? "end" : "start");
+        const r = tx.getBoundingClientRect();
+        const onMarker = taken.some(p => p.y > y - 14 && p.y < y + 14 && (side > 0 ? p.x > x && p.x < x + r.width + 20 : p.x < x && p.x > x - r.width - 20));
+        if (free(r) && !onMarker) { spot = { x, y }; kept.push(r); break; }
+      }
+    }
+    const { x, y } = spot || bare || { x: on[0].x + 34, y: on[0].y };
+    if (!spot) tx.remove();
+    dot.setAttribute("cx", x); dot.setAttribute("cy", y);
+    taken.push({ x, y }); kept.push(dot.getBoundingClientRect());
+    for (const o of on) {
+      const d = Math.hypot(o.x - x, o.y - y), k = 12 / d;
+      G.prepend(S("line", { x1: x, y1: y, x2: o.x - (o.x - x) * k, y2: o.y - (o.y - y) * k, class: "wait" }));
+    }
+    const hit = S("circle", { cx: x, cy: y, r: 12, fill: "transparent" }, G);
+    hit.onmousemove = e => OW.showTip(e, st.title, "Starts when finished: " + on.map(o => o.task.title).join(", "));
+    hit.onmouseleave = OW.hideTip;
+  }
 }
 
 function renderOne(goals, w, h, selected, selGoal) {
@@ -268,6 +313,7 @@ function declutter() {
     const ra = age.getBoundingClientRect(), ab = { left: ra.left, right: ra.right, top: ra.top - 1, bottom: ra.bottom + 1 };
     if (hits(ab)) age.setAttribute("display", "none"); else kept.push(ab);
   });
+  return kept;
 }
 
 const viewMenu = document.querySelector(".view");
