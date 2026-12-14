@@ -446,4 +446,5 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Arrivals since the last visit walk in on load (`localStorage ow.village.seen`). The page polls `/api/state` itself every 3s, because common.js leaves out working sessions whose item is dormant.
 - Verified at 1440x900 and 900x700: arrival, answer, dismiss and close staged on the live feed with sends blocked; held verb key does nothing; 60 fps; still under prefers-reduced-motion; 0 console errors. Screenshot and screencast in `.shots/` (gitignored: they show session names and this repo is public).
 - Found, not fixed (common.js, all views): after the panel has been open through one 5s refresh with the reply box focused, a verb acts on a stale copy of the ask, so it clears but the panel does not move on to the next ask.
+- Return visits open with "Since you last looked: N new at your door, M left the line"; a first visit says which key to press.
 - Waits on: Robert demos it. Then ask whether to delete the four older concepts. Kill check: `village` opens in `~/.overworld/view-log.jsonl` near zero after a week = drop it.

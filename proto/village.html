@@ -41,7 +41,7 @@ const TAU = Math.PI * 2, PANEL = 440, FONT = '-apple-system,BlinkMacSystemFont,"
 // ---------- what is true right now ----------
 let sessions = new Map(), itemOf = new Map(), huts = new Map(), yards = [], L = null, selected = null;
 const actors = new Map(), bits = [], news = [];
-let seenAsks = JSON.parse(localStorage.getItem("ow.village.seen") || "null"), placed = false;
+let away = "", seenAsks = JSON.parse(localStorage.getItem("ow.village.seen") || "null"), placed = false;
 
 async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); }
 // faster than the shared 5s poll, and it includes working sessions whose item is dormant (the shared feed drops those)
@@ -66,7 +66,8 @@ const every = (fn, ms) => { const go = () => fn().catch(e => console.warn("poll 
 function say(title, what) { news.unshift({ title, what, at: Date.now() }); news.length = Math.min(news.length, 5); paintNews(); }
 function paintNews() {
   const n = $("news"); n.replaceChildren();
-  if (!news.length) { n.textContent = "Watching. Arrivals and departures show up here."; return; }
+  if (away) { const e = document.createElement("em"); e.style.marginLeft = 0; e.textContent = away; n.append(e); }
+  else if (!news.length) n.textContent = "Press N to call the oldest person in line to your door.";
   for (const x of news) { const b = document.createElement("b"), e = document.createElement("em"); b.textContent = x.title; const s = Date.now() - x.at;
     e.textContent = `${x.what}, ${s < 60e3 ? "just now" : OW.ago(x.at) + " ago"}`; n.append(b, e); }
 }
@@ -168,6 +169,10 @@ function sync() {
   for (const a of actors.values()) if (!a.leaving && sessions.size && !sessions.has(a.id)) {
     a.leaving = true; a.role = "gone"; a.key = "gone"; say(a.s.title, "closed and left the village");
     walk(a, [{ x: a.x, y: a.home.yard.road }, { x: a.x < L.W / 2 ? -40 : L.W + 40, y: a.home.yard.road }], 150);
+  }
+  if (!started && seenAsks) { // first paint of a return visit: what changed at the door since the last one
+    const now = data.asks.map(a => a.id), came = now.filter(id => !seenAsks.includes(id)).length, left = seenAsks.filter(id => !now.includes(id)).length;
+    away = `Since you last looked: ${came} new at your door, ${left} left the line.`; paintNews();
   }
   placed = true;
   seenAsks = data.asks.map(a => a.id); localStorage.setItem("ow.village.seen", JSON.stringify(seenAsks));
@@ -367,7 +372,7 @@ function captions(g) {
     } else if (a.role === "ask" && !a.arriving) {
       const s = OW.ago(a.ask.at), d = ageDays(a); g.font = `700 11px ${FONT}`; const w = g.measureText(s).width + 10, y = a.y - 66;
       rr(g, a.x - w / 2, y, w, 16, 8); g.fillStyle = ageCol(d); g.fill(); text(g, s, a.x, y + 12, C.onage, 11, 700);
-      if ((a.gap > 62 || a.talking || hover === a) && !a.path.length) two(g, a.s.title, a.talking ? 130 : a.gap - 6).forEach((l, i) => text(g, l, a.x + (a.talking ? 34 : 0), a.y + (a.talking ? 28 : 15) + i * 12, C.fg, 11, 550));
+      if (a.gap > 62 && !a.talking && !a.path.length) two(g, a.s.title, a.gap - 6).forEach((l, i) => text(g, l, a.x, a.y + 15 + i * 12, C.fg, 11, 550)); // the panel names the one at your desk
     }
   }
 }
