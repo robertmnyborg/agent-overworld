@@ -3,7 +3,8 @@
 <title>Overworld I: Village</title><link rel="icon" href="data:,">
 <!-- Every moving thing is a session. Working = labouring at its hut (the motion follows its last tool call, and each new
      tool call throws one brick). Needs you = walks to your door and queues. Answered = takes a letter and goes back.
-     Nothing moves for decoration: smoke = touched in the last 24h, small runners = subagents. -->
+     Nothing moves for decoration: smoke = touched in the last 24h, small runners = subagents.
+     Dotted arc = spun off (dots run parent to child); a letter in the air = one session messaging another. -->
 <style>
 :root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--mono:ui-monospace,Menlo,monospace;
   --bg:#16302f;--head:rgba(13,28,29,.95);--panel:#122526;--line:#2c4a49;--fg:#f0efe6;--mut:#a3b8b2;--chip:#1f3b3b;--input:#0c1b1c;
@@ -13,10 +14,15 @@
   --wood:#a9794a;--brick:#e0855a;--smoke:rgba(220,230,225,.30);--dust:rgba(225,220,195,.45);--spark:#fff0b0;--steel:#cfd8d8;
   --cast:rgba(0,0,0,.28);--boot:#20191a;--paper:#fffdf2;--ink:#2a2420;--me:#f7f4ea;--myroof:#c4553b;
   --age0:#ffe08a;--age1:#ffb057;--age2:#ff7a5c;--onage:#2a1508;
+  --sky:#1b3340;--earth:#5a4536;--grass:#4f8a5b;--stone:#b7ab92;--step:#9c917b;--path:#d3c6a6;--sun:#ffdfae;--skylight:#a9cfe6;--under:#2b2f26;
+  --wall3:#eadbbd;--wall3off:#b9ad97;--thread:#ffe9a8;--outline:rgba(10,24,26,.82);--pill:rgba(13,28,29,.86);
   --g0:#5fc9a8;--g1:#b79cf2;--g2:#f3c34f;--g3:#6fb2f5;--g4:#f08fb6;--g5:#b5bdb4;--g6:#f29b5e;--g7:#a8d45f;
-  --s0:#f3cfae;--s1:#d9a377;--s2:#a8714a;--s3:#6f4a33;--h0:#2b1d17;--h1:#6b3f22;--h2:#c9923f;--h3:#8c8f93}
+  --s0:#f3cfae;--s1:#d9a377;--s2:#a8714a;--s3:#6f4a33;--h0:#2b1d17;--h1:#6b3f22;--h2:#c9923f;--h3:#5a5d61}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui)}
-#c{position:fixed;top:44px;left:0;display:block}
+#gl,#c{position:fixed;top:44px;left:0;display:block} #c{pointer-events:none}
+#kin{position:fixed;left:16px;bottom:50px;width:300px;max-height:38vh;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;z-index:3;padding:12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font:13px/1.4 var(--ui)}
+#kin h3{margin:0 0 6px;font-size:13px} #kin p{margin:2px 0 8px;color:var(--mut);font-size:12px}
+#kin button{display:block;width:100%;text-align:left;background:var(--chip);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font:600 13px var(--ui);cursor:pointer} #kin button:hover{border-color:var(--fg)} #kin button:disabled{cursor:default;opacity:.6}
 #bar{position:fixed;left:0;right:0;bottom:0;height:34px;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:3;
   background:var(--head);border-top:1px solid var(--line);font:12px/1 var(--ui);color:var(--mut);white-space:nowrap}
 #news{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:34px;color:var(--fg)} #news em{font-style:normal;color:var(--mut);margin:0 14px 0 5px}
@@ -24,12 +30,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #line{position:fixed;left:0;top:44px;margin:0;padding:0;list-style:none;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (max-width:1100px){#key{display:none}}
 </style></head><body>
+<canvas id="gl" aria-hidden="true"></canvas>
 <canvas id="c" role="img" aria-label="Village map of agent sessions. The list that follows holds the sessions waiting for you."></canvas>
 <ol id="line" aria-label="Sessions waiting for you, oldest first"></ol>
-<div id="bar"><span id="news" role="status"></span><span id="key">hammering = working &nbsp;·&nbsp; waving = waiting on you, wilder = longer &nbsp;·&nbsp; sitting = idle &nbsp;·&nbsp; smoke = touched in 24h</span><span><kbd>N</kbd> next in line &nbsp;<kbd>Esc</kbd> close</span></div>
+<aside id="kin" aria-label="Sessions linked to the open one" hidden></aside>
+<div id="bar"><span id="news" role="status"></span><span id="key">waving = waiting on you &nbsp;·&nbsp; dotted arc = spun off &nbsp;·&nbsp; flying letter = message &nbsp;·&nbsp; smoke = touched in 24h</span><span><kbd>N</kbd> next in line &nbsp;<kbd>Esc</kbd> close &nbsp;<kbd>0</kbd> reset view</span></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script src="/proto/common.js"></script>
-<script>
-"use strict";
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const $ = id => document.getElementById(id), cv = $("c"), ctx = cv.getContext("2d");
 const css = getComputedStyle(document.documentElement);
 const C = new Proxy({}, { get: (m, k) => m[k] || (m[k] = css.getPropertyValue("--" + k).trim()) });
@@ -41,6 +52,7 @@ const TAU = Math.PI * 2, PANEL = 440, FONT = '-apple-system,BlinkMacSystemFont,"
 // ---------- what is true right now ----------
 let sessions = new Map(), itemOf = new Map(), huts = new Map(), yards = [], L = null, selected = null;
 const actors = new Map(), bits = [], news = [];
+let edges = [];
 let away = "", seenAsks = JSON.parse(localStorage.getItem("ow.village.seen") || "null"), placed = false;
 
 async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); }
@@ -48,15 +60,27 @@ async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error
 async function pollState() {
   const st = await getJSON("/api/state");
   sessions = new Map(st.regions.flatMap(r => r.sessions).filter(s => s.agent).map(s => [s.id, s]));
+  edges = st.edges || [];
   sync();
   await Promise.all([...sessions.values()].filter(s => s.status === "working").map(async s => {
     const { steps } = await getJSON("/api/steps?surface=" + s.id), a = actors.get(s.id);
     if (!a || !steps.length) return;
-    const fresh = a.stepAt ? steps.filter(x => x.kind === "tool" && x.at > a.stepAt).length : 0;
+    const since = a.stepAt ? steps.filter(x => x.kind === "tool" && x.at > a.stepAt) : [], fresh = since.length;
+    for (const x of since) if (x.label.startsWith("SendMessage:")) {
+      const to = addressee(x.label.slice(12).trim(), a); if (!to) continue;
+      say(a.s.title, "messaged " + to.s.title);
+      if (!motion.matches) bits.push({ kind: "mail", from: a, a: to, t: 0, life: 2.4 });
+    }
     a.stepAt = steps[0].at; a.step = steps[0];
     for (let i = 0; i < fresh; i++) a.throws.push(i * 0.45);
   }));
 }
+// messages are addressed by the tab's name at the time, so match on the start of the name; no match = no letter drawn
+const plainName = t => t.toLowerCase().replace(/\[[^\]]*\]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+function addressee(to, from) { const n = plainName(to); return n.length > 5 ? [...actors.values()].find(b => b !== from && (n.startsWith(plainName(b.s.title)) || plainName(b.s.title).startsWith(n))) : null; }
+// spin-off links of one session: the session it came from and the ones it started
+const kinOf = id => ({ up: edges.filter(e => e.child === id), down: edges.filter(e => e.parent === id) });
+function family(id) { const out = new Set([id]), todo = [id]; while (todo.length) { const x = todo.pop(); for (const e of edges) for (const y of e.parent === x ? [e.child] : e.child === x ? [e.parent] : []) if (!out.has(y)) { out.add(y); todo.push(y); } } return out; }
 async function pollItems() {
   const gx = await getJSON("/api/galaxy");
   itemOf = new Map(gx.planets.flatMap(p => (p.tabs || []).map(t => [t, { id: p.id, title: p.title, group: p.group }])));
@@ -73,8 +97,9 @@ function paintNews() {
 }
 
 // ---------- layout: your door and the line across the middle, one yard per goal above and below ----------
+const seat = new Map(); // a yard keeps its place for the whole visit, even as items come and go
 function layout() {
-  const W = innerWidth, H = innerHeight - 44 - 34, data = OW.data;
+  const W = 1440, H = 1300, data = OW.data;
   const goals = data.goals.map(g => ({ id: g.id, title: g.title, tasks: g.tasks }));
   const ids = new Set(goals.map(g => g.id)), want = new Map(goals.map(g => [g.id, new Map(g.tasks.map(t => [t.id, t]))]));
   for (const s of sessions.values()) {
@@ -87,20 +112,22 @@ function layout() {
   const sig = W + "x" + H + "|" + [...want].map(([g, m]) => g + ":" + [...m.keys()].sort().join()).join("|");
   for (const [g, m] of want) for (const [id, t] of m) if (huts.has(id)) huts.get(id).task = t;
   if (L && L.sig === sig) return false;
-  const ph = clamp(H * 0.42, 250, 360), rowH = (H - ph) / 2;
+  const ph = 640, rowH = (H - ph) / 2;
   L = { sig, W, H, top: rowH, bottom: rowH + ph, ph };
   // biggest yards first, each into the emptier row, then widths by item count
   const rows = [[], []], load = [0, 0];
   goals.map((g, i) => ({ ...g, n: want.get(g.id).size, col: C["g" + i % 8] })).sort((a, b) => b.n - a.n)
-    .forEach(g => { const r = load[0] <= load[1] ? 0 : 1; rows[r].push(g); load[r] += Math.sqrt(g.n) + 1.5; });
+    
+    .forEach(g => { if (!seat.has(g.id)) seat.set(g.id, { r: load[0] <= load[1] ? 0 : 1, i: seat.size }); const { r } = seat.get(g.id); rows[r].push(g); load[r] += Math.sqrt(g.n) + 1.5; });
+  for (const row of rows) row.sort((a, b) => seat.get(a.id).i - seat.get(b.id).i);
   yards = []; const old = huts; huts = new Map();
   rows.forEach((row, r) => {
     let x = 12; const sum = row.reduce((s, g) => s + Math.sqrt(g.n) + 1.5, 0), room = W - 24 - 10 * (row.length - 1);
     for (const g of row) {
-      const w = room * (Math.sqrt(g.n) + 1.5) / sum, y = r ? L.bottom + 16 : 8, h = rowH - 24;
-      const yard = { ...g, x, y, w, h, road: r ? L.bottom + 6 : L.top - 6 }; yards.push(yard);
+      const w = room * (Math.sqrt(g.n) + 1.5) / sum, y = r ? L.bottom + 36 : 0, h = rowH - 40;
+      const yard = { ...g, x, y, w, h, road: r ? L.bottom - 22 : L.top + 22 }; yards.push(yard);
       const iw = w - 20, ih = h - 38, cols = Math.max(1, Math.round(Math.sqrt(g.n * iw / ih * 1.1))), rn = Math.ceil(g.n / cols);
-      const cw = iw / cols, ch = ih / rn, size = Math.min(cw * 0.56, ch * 0.5, 44);
+      const cw = iw / cols, ch = ih / rn, size = Math.min(cw * 0.6, ch * 0.5, 62);
       [...want.get(g.id)].sort((a, b) => hash(a[0]) - hash(b[0])).forEach(([id, t], i) => {
         const j = hash(id), hx = x + 10 + cw * (i % cols + 0.42 + (j % 100) / 900), hy = y + 32 + ch * (Math.floor(i / cols) + 0.72 + (j % 70) / 900);
         huts.set(id, { id, task: t, x: hx, y: hy, size, yard, hue: j, bricks: old.get(id)?.bricks || 0, hit: 0 });
@@ -108,15 +135,13 @@ function layout() {
       x += w + 10;
     }
   });
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
-  L.dpr = dpr; L.me = { x: Math.min(212, W * 0.17), y: L.top + ph * 0.46 }; L.q0 = L.me.x + 96; L.ground = ground();
+  L.me = { x: 236, y: L.top + ph * 0.46 }; L.q0 = L.me.x + 104; buildGround();
   return true;
 }
 // the line snakes away from your door in three rows; slot 0 is the oldest ask
 function slot(i, n) {
   const per = Math.max(Math.ceil(n / 3), 6), r = Math.min(2, Math.floor(i / per)), k = i - r * per, span = L.W - 62 - L.q0, gap = Math.min(112, span / (per - 1));
-  return { x: L.q0 + (r % 2 ? per - 1 - k : k) * gap, y: L.top + L.ph * (0.25 + r * 0.31), gap };
+  return { x: L.q0 + (r % 2 ? per - 1 - k : k) * gap, y: L.top + L.ph * [0.15, 0.5, 0.87][r], gap };
 }
 
 // ---------- sync: turn state changes into walks ----------
@@ -137,8 +162,10 @@ function sync() {
     if (!a) {
       if (!home || s.exited && !place.has(s.id)) continue;
       const p = spotAt(home), h = hash(s.id);
-      a = { id: s.id, x: p.x, y: p.y, path: [], wait: 0, step: null, throws: [], phase: h % 628 / 100, step0: 0, face: 1, skin: C["s" + h % 4], hair: C["h" + (h >> 3) % 4], hat: (h >> 5) % 3, role: null, fade: 1 };
+      a = { id: s.id, x: p.x, y: p.y, path: [], wait: 0, step: null, throws: [], phase: h % 628 / 100, step0: 0, yaw: 0, skin: C["s" + h % 4], hair: C["h" + (h >> 3) % 4], hat: (h >> 5) % 3, role: null, fade: 1 };
       actors.set(s.id, a);
+      const e = placed && edges.find(e => e.child === s.id && Date.now() / 1000 - e.at < 600), mum = e && actors.get(e.parent);
+      if (mum) { a.x = mum.x; a.y = mum.y; a.born = true; say(mum.s.title, "spun off " + s.title); }
     }
     a.s = s; a.home = home || a.home; a.col = a.home.yard.col; a.ask = byTask.get(s.id) || null;
     a.helpers = (s.subagents || []).filter(x => x.status === "running").length;
@@ -158,10 +185,11 @@ function sync() {
     } else if (was === "ask" && role !== "ask") {
       const back = [{ x: a.x, y: road }, { x: to.x, y: road }, to];
       a.arriving = false;
-      if (role === "work") { if (!motion.matches) bits.push({ kind: "letter", from: { x: L.me.x, y: L.me.y - 24 }, a, t: 0, life: 0.8 }); a.letter = true; say(s.title, "got its answer and went back to work"); }
+      if (role === "work") { if (!motion.matches) bits.push({ kind: "letter", from: L.me, a, t: 0, life: 0.8 }); a.letter = true; say(s.title, "got its answer and went back to work"); }
       else say(s.title, "left the line");
       walk(a, back, 150, role === "work" ? 0.85 : 0.2);
-    } else if (moved || !before) { a.x = to.x; a.y = to.y; a.path = []; }
+    } else if (!before && a.born) walk(a, [{ x: a.x, y: road }, { x: to.x, y: road }, to], 130, 0.4);
+    else if (moved || !before) { a.x = to.x; a.y = to.y; a.path = []; }
     else walk(a, [to], talking || (was === "ask" && Math.hypot(to.x - a.x, to.y - a.y) > 200) ? Math.max(260, Math.hypot(to.x - a.x, to.y - a.y) / 1.2) : 62, talking ? 0 : (i || 0) * 0.05);
     if (was === "idle" && role === "work") say(s.title, "started working");
     if (was === "work" && role === "idle") say(s.title, "finished");
@@ -184,14 +212,94 @@ function sync() {
       b.textContent = `${a.title}, waiting ${OW.ago(a.at)}: ${a.text}`; b.onclick = () => OW.open(a.task.id); li.append(b); return li; }));
     if (held) $("line").querySelector(`[data-ask="${held}"]`)?.focus();
   }
+  paintKin();
   if (motion.matches) draw(0);
 }
 
-// ---------- drawing ----------
+// ---------- 3D stage ----------
+// the layout works in flat map units (x, y); U of them make one world unit, and the land steps down toward you
+const U = 40, wx = x => (x - 720) / U, wz = y => (y - 650) / U, BACK = 1.9, FRONT = -1.3, glc = $("gl");
+const gy = y => { const a = L.top, b = L.bottom; return y < a - 30 ? BACK : y < a + 10 ? BACK * (a + 10 - y) / 40 : y < b - 10 ? 0 : y < b + 30 ? FRONT * (y - b + 10) / 40 : FRONT; };
+const K = new Map(), col = k => K.get(k) || (K.set(k, new THREE.Color(k)), K.get(k));
+const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.98;
+const scene = new THREE.Scene(); scene.background = col(C.sky).clone(); scene.fog = new THREE.Fog(scene.background, 70, 190);
+const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 200), controls = new OrbitControls(camera, glc);
+Object.assign(controls, { enableDamping: true, minPolarAngle: 0.35, maxPolarAngle: 1.25, minAzimuthAngle: -1, maxAzimuthAngle: 1, minDistance: 9, maxDistance: 130 });
+scene.add(new THREE.HemisphereLight(col(C.skylight), col(C.under), 1.25));
+const sun = new THREE.DirectionalLight(col(C.sun), 3.1); sun.position.set(-17, 19, 9); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
+Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 21, bottom: -21, near: 1, far: 60 }); scene.add(sun);
+const doorLight = new THREE.PointLight(col(C.lit), 14, 9); scene.add(doorLight);
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: col(c), roughness: 0.9, ...o });
+
+const land = new THREE.Group(); scene.add(land);
+function slab(x0, y0, x1, y1, top, depth, m, r = 0) { // a block of land from map corner to map corner
+  const w = (x1 - x0) / U, d = (y1 - y0) / U, sh = new THREE.Shape(), q = Math.min(r, w / 2, d / 2);
+  sh.moveTo(q, 0); sh.lineTo(w - q, 0); sh.quadraticCurveTo(w, 0, w, q); sh.lineTo(w, d - q); sh.quadraticCurveTo(w, d, w - q, d); sh.lineTo(q, d); sh.quadraticCurveTo(0, d, 0, d - q); sh.lineTo(0, q); sh.quadraticCurveTo(0, 0, q, 0);
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 8 }); g.rotateX(Math.PI / 2);
+  const o = new THREE.Mesh(g, m); o.position.set(wx(x0), top, wz(y0)); o.receiveShadow = o.castShadow = true; land.add(o); return o;
+}
+function buildGround() {
+  land.traverse(o => o.geometry && o.geometry.dispose()); land.clear();
+  const grass = mat(C.grass), earth = mat(C.earth), stone = mat(C.stone), path = mat(C.path), X0 = -34, X1 = L.W + 34, t = L.top, b = L.bottom;
+  const tier = (y0, y1, top, m) => { slab(X0, y0, X1, y1, top, 0.35, m, 0); slab(X0, y0, X1, y1, top - 0.35, top + 3.6, earth, 0); };
+  tier(-44, t - 30, BACK, grass); tier(t - 30, b + 30, 0, stone); tier(b + 30, L.H + 40, FRONT, grass);
+  for (let i = 0; i < 5; i++) { slab(X0, t - 30, X1, t + 10 - i * 8, BACK * (i + 0.5) / 5, BACK * (i + 0.5) / 5, mat(C.step)); }
+  for (let i = 0; i < 4; i++) slab(X0, b + 30, X1, b + 62 - i * 8, FRONT * (3.4 - i) / 4 * -1 + FRONT, 0.3, mat(C.step));
+  for (const y of yards) slab(y.x, y.y, y.x + y.w, y.y + y.h, (y.road > t + 30 ? FRONT : BACK) + 0.07, 0.07, mat(C.grass, { color: col(C.grass).clone().lerp(col(y.col), 0.1) }), 0.5);
+  const s0 = slot(0, 45), s1 = slot(15, 45), s2 = slot(30, 45), R = L.W - 18, Q = L.q0 - 34;
+  for (const s of [s0, s1, s2]) slab(s === s0 ? L.me.x + 6 : Q, s.y - 24, R, s.y + 24, 0.05, 0.05, path, 0.4);
+  slab(R - 46, s0.y, R, s1.y, 0.051, 0.05, path); slab(Q, s1.y, Q + 46, s2.y, 0.051, 0.05, path);
+  doorLight.position.set(wx(L.me.x) - 0.4, 1.7, wz(L.me.y) + 0.9);
+}
+
+// everything that can change is drawn fresh each frame into instanced parts: one draw call per part
+class Part {
+  constructor(geo, m, cap, shadow = true) { this.m = new THREE.InstancedMesh(geo, m, cap); this.cap = cap; this.m.castShadow = shadow; this.m.receiveShadow = shadow; this.m.frustumCulled = false; this.n = 0; this.m.setColorAt(0, col(C.fg)); scene.add(this.m); }
+  put(M, c) { if (this.n >= this.cap) return; this.m.setMatrixAt(this.n, M); this.m.setColorAt(this.n++, col(c)); }
+  flush() { this.m.count = this.n; this.n = 0; this.m.instanceMatrix.needsUpdate = this.m.instanceColor.needsUpdate = true; }
+}
+const white = (o = {}) => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, ...o }), glow = (o = {}) => new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, ...o });
+const cap = (r, len, y) => new THREE.CapsuleGeometry(r, len, 4, 10).translate(0, y, 0), ball = r => new THREE.SphereGeometry(r, 18, 12), block = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const gable = () => { const s = new THREE.Shape(); s.moveTo(-0.64, 0); s.lineTo(0, 0.52); s.lineTo(0.64, 0); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: 1.1, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }).translate(0, 0, -0.55); };
+const discTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, C.glowin); f.addColorStop(1, C.glowout); g.fillStyle = f; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const P = {
+  leg: new Part(cap(0.085, 0.26, -0.2), white(), 300), arm: new Part(cap(0.062, 0.28, -0.19), white(), 300), hand: new Part(ball(0.075).translate(0, -0.4, 0), white(), 300),
+  torso: new Part(cap(0.2, 0.24, 0.22), white(), 150), head: new Part(ball(0.235), white(), 150), hair: new Part(new THREE.SphereGeometry(0.25, 18, 10, 0, TAU, 0, Math.PI * 0.52), white(), 150), eye: new Part(ball(0.032), white({ roughness: 0.3 }), 300, false),
+  cone: new Part(new THREE.ConeGeometry(0.25, 0.4, 18).translate(0, 0.34, 0), white(), 150), brim: new Part(new THREE.CylinderGeometry(0.36, 0.36, 0.035, 20).translate(0, 0.14, 0), white(), 150), crown: new Part(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 18).translate(0, 0.25, 0), white(), 150),
+  body: new Part(block(1, 0.72, 0.9, 0, 0.36), white(), 220), roof: new Part(gable(), white(), 220), chimney: new Part(block(0.15, 0.4, 0.15), white(), 220), door: new Part(block(0.24, 0.46, 0.05), white(), 220), pane: new Part(block(0.22, 0.2, 0.05), white({ roughness: 0.3 }), 220), lit: new Part(block(0.22, 0.2, 0.06), glow(), 60, false),
+  brick: new Part(block(0.2, 0.11, 0.13), white(), 700), wood: new Part(block(0.05, 0.4, 0.05), white(), 60), steel: new Part(block(0.13, 0.13, 0.3), white({ metalness: 0.6, roughness: 0.35 }), 60), lens: new Part(new THREE.TorusGeometry(0.12, 0.022, 8, 20), white({ metalness: 0.5, roughness: 0.3 }), 60), paper: new Part(block(0.34, 0.24, 0.025), glow(), 60),
+  halo: new Part(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), glow({ map: discTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 60, false), ring: new Part(new THREE.TorusGeometry(0.42, 0.03, 8, 36).rotateX(Math.PI / 2), glow(), 80, false),
+  bead: new Part(new THREE.SphereGeometry(1, 8, 6), glow(), 3000, false), puff: new Part(ball(1), white({ transparent: true, opacity: 0.35, depthWrite: false }), 500, false),
+};
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
+const mx = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, "YXZ")), _s.set(sx, sy, sz));
+const on = (M, N) => new THREE.Matrix4().multiplyMatrices(M, N);
+
+function house(x, h, z, w, wall, roof, lit, turn = 0) {
+  const M = mx(x, h, z, 0, turn, 0, w); P.body.put(M, wall); P.roof.put(on(M, mx(0, 0.72, 0)), roof); P.chimney.put(on(M, mx(0.3, 1.14, -0.1)), C["wall-dark"]);
+  P.door.put(on(M, mx(0.12, 0.23, 0.45)), C.door); (lit ? P.lit : P.pane).put(on(M, mx(-0.25, 0.42, 0.45)), lit ? C.lit : C.window); if (lit) P.lit.put(on(M, mx(0.5, 0.42, 0.05, 0, Math.PI / 2)), C.lit);
+}
+// p: arms in radians (0 = hanging, PI = straight up) raised sideways, or forward when p.fwd; legs = walk phase
+function person(x, h, z, k, yaw, p) {
+  const M = on(mx(x, h + (p.sit ? -0.2 : 0) * k + (p.lift || 0) * k / 22, z, 0, yaw, 0, k), mx(0, 0, 0, p.lean || 0)), sw = p.legs == null ? 0 : Math.sin(p.legs) * 0.75;
+  for (const sd of [-1, 1]) {
+    P.leg.put(on(M, mx(sd * 0.1, 0.42, 0, p.sit ? -1.45 : sd * sw)), C.boot);
+    const t = sd < 0 ? p.armL || 0.15 : p.armR || 0.15, A = on(M, mx(sd * 0.25, 0.86, 0, p.fwd ? -t : 0, 0, p.fwd ? sd * 0.12 : sd * t));
+    P.arm.put(A, p.col); P.hand.put(A, p.skin); if (sd > 0 && p.held) p.held(A);
+    P.eye.put(on(M, mx(sd * 0.085, 1.18, 0.215)), C.ink);
+  }
+  P.torso.put(on(M, mx(0, 0.42, 0)), p.col); const H = on(M, mx(0, 1.17, 0)); P.head.put(H, p.skin); P.hair.put(on(H, mx(0, 0.015, -0.02, -0.35)), p.hair);
+  if (p.hat === 1) P.cone.put(H, p.col); if (p.hat === 2) { P.brim.put(H, C.wood); P.crown.put(H, C.wood); }
+}
+const tools = {
+  hammer: A => { const T = on(A, mx(0, -0.42, 0.16, Math.PI / 2)); P.wood.put(T, C.wood); P.steel.put(on(T, mx(0, 0.2, 0, 0, 0, 0)), C.steel); },
+  trowel: A => P.brick.put(on(A, mx(0, -0.5, 0.05)), C.brick),
+  lens: A => { const T = on(A, mx(0, -0.5, 0.12, 0.5)); P.lens.put(T, C.steel); },
+  letter: A => P.paper.put(on(A, mx(0, -0.48, 0.1, 0.4)), C.paper),
+};
+function text(g, s, x, y, f, size = 11, weight = 500, align = "center", edge = false) { g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; if (edge) { g.lineJoin = "round"; g.lineWidth = 3.5; g.strokeStyle = C.outline; g.strokeText(s, x, y); } g.fillStyle = f; g.fillText(s, x, y); }
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
-function oval(g, x, y, a, b, f) { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); g.fill(); }
-function halo(g, x, y, r) { const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, C.glowin); f.addColorStop(1, C.glowout); oval(g, x, y, r, r, f); }
-function text(g, s, x, y, f, size = 11, weight = 500, align = "center") { g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.fillStyle = f; g.fillText(s, x, y); }
 const fits = new Map();
 function fit(g, s, w, size, weight) {
   const k = s + "|" + Math.round(w) + "|" + size + weight; if (fits.has(k)) return fits.get(k);
@@ -200,60 +308,16 @@ function fit(g, s, w, size, weight) {
 }
 // a name on up to two lines, the second one cut to fit
 function two(g, s, w) {
-  g.font = `550 11px ${FONT}`; const words = s.split(" "); let a = words.shift();
+  g.font = `600 11px ${FONT}`; const words = s.split(" "); let a = words.shift();
   while (words.length && g.measureText(a + " " + words[0]).width <= w) a += " " + words.shift();
-  return [fit(g, a, w, 11, 550), ...(words.length ? [fit(g, words.join(" "), w, 11, 550)] : [])];
+  return [fit(g, a, w, 11, 600), ...(words.length ? [fit(g, words.join(" "), w, 11, 600)] : [])];
 }
-function ground() {
-  const o = document.createElement("canvas"); o.width = cv.width; o.height = cv.height; const g = o.getContext("2d"); g.scale(L.dpr, L.dpr);
-  g.fillStyle = C.bg; g.fillRect(0, 0, L.W, L.H);
-  g.strokeStyle = C.tuft; g.lineWidth = 1.5; g.lineCap = "round";
-  for (let i = 0; i < 420; i++) { const x = hash("x" + i) % L.W, y = hash("y" + i) % Math.round(L.H); g.beginPath(); g.moveTo(x - 3, y - 4); g.lineTo(x, y); g.lineTo(x + 3, y - 5); g.stroke(); }
-  for (const y of yards) { rr(g, y.x, y.y, y.w, y.h, 14); g.fillStyle = C.yard; g.fill(); g.strokeStyle = C["yard-edge"]; g.lineWidth = 1; g.stroke(); }
-  g.fillStyle = C.plaza; g.fillRect(0, L.top - 14, L.W, L.ph + 28); g.fillStyle = C.road; g.fillRect(0, L.top - 14, L.W, 16); g.fillRect(0, L.bottom - 2, L.W, 16);
-  const a = slot(0, 18), z = slot(5, 18), b = slot(6, 18), c = slot(12, 18), right = L.W - 50;
-  for (const [w, col] of [[44, C["lane-edge"]], [40, C.lane]]) { g.strokeStyle = col; g.lineWidth = w; g.lineJoin = g.lineCap = "round"; g.beginPath(); g.moveTo(L.me.x + 30, a.y - 4); g.lineTo(right, a.y - 4); g.lineTo(right, b.y - 4); g.lineTo(L.q0, b.y - 4); g.lineTo(L.q0, c.y - 4); g.lineTo(right, c.y - 4); g.stroke(); }
-  return o;
-}
-function house(g, x, y, w, wall, roof, lit) { // x,y = middle of the base
-  const h = w * 0.62;
-  g.fillStyle = C.cast; g.beginPath(); g.ellipse(x + 3, y, w * 0.62, w * 0.14, 0, 0, TAU); g.fill();
-  g.fillStyle = wall; g.fillRect(x - w / 2, y - h, w, h);
-  g.fillStyle = C["wall-dark"]; g.fillRect(x + w * 0.22, y - h, w * 0.28, h);
-  g.fillStyle = roof; g.beginPath(); g.moveTo(x - w * 0.62, y - h); g.lineTo(x - w * 0.3, y - h - w * 0.42); g.lineTo(x + w * 0.3, y - h - w * 0.42); g.lineTo(x + w * 0.62, y - h); g.closePath(); g.fill();
-  g.fillStyle = C.door; g.fillRect(x - w * 0.08, y - h * 0.66, w * 0.22, h * 0.66);
-  g.fillStyle = lit ? C.lit : C.window; g.fillRect(x - w * 0.38, y - h * 0.66, w * 0.2, h * 0.32);
-}
-// a person, feet at x,y. p: arms in radians (0 = hanging, PI = straight up), legs = walk phase, lift = jump height
-function person(g, x, y, k, p) {
-  const f = p.face || 1; g.save(); g.globalAlpha = p.alpha ?? 1;
-  oval(g, x, y, 9 * k * (1 - Math.min(0.5, (p.lift || 0) / 40)), 3 * k, C.cast);
-  g.translate(x, y - (p.lift || 0) * k); g.scale(k * f, k); g.rotate(p.lean || 0); g.lineCap = "round";
-  const hip = p.sit ? -5 : -11, sw = p.legs == null ? 0 : Math.sin(p.legs) * 5;
-  g.strokeStyle = C.boot; g.lineWidth = 4.2; g.beginPath();
-  if (p.sit) { g.moveTo(-2, hip); g.lineTo(8, -2); g.moveTo(1, hip); g.lineTo(10, -1); }
-  else { g.moveTo(-2.4, hip); g.lineTo(-2.4 + sw, -1 - Math.max(0, -Math.cos(p.legs || 0)) * (sw ? 2.5 : 0)); g.moveTo(2.4, hip); g.lineTo(2.4 - sw, -1 - Math.max(0, Math.cos(p.legs || 0)) * (sw ? 2.5 : 0)); } g.stroke();
-  const arm = (side, t, held) => { g.save(); g.translate(side * 5, hip - 11); g.rotate(-side * t); g.strokeStyle = p.col; g.lineWidth = 3.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 10); g.stroke(); oval(g, 0, 11.5, 2.2, 2.2, p.skin); if (held) held(g); g.restore(); };
-  arm(-1, p.armL || 0.15);
-  g.fillStyle = p.col; rr(g, -6.5, hip - 14, 13, 16, 5); g.fill();
-  oval(g, 0, hip - 20, 7, 7.2, p.skin);
-  g.fillStyle = p.hair; g.beginPath(); g.arc(0, hip - 21, 7.4, Math.PI * 0.95, Math.PI * 2.05); g.fill();
-  if (p.hat === 1) { g.fillStyle = p.col; g.beginPath(); g.moveTo(-8, hip - 23); g.lineTo(0, hip - 35); g.lineTo(8, hip - 23); g.fill(); }
-  if (p.hat === 2) { g.fillStyle = C.wood; g.fillRect(-10, hip - 25, 20, 2.6); g.fillRect(-5.5, hip - 31, 11, 7); }
-  oval(g, 2, hip - 19, 1.05, 1.3, C.ink); oval(g, 5.2, hip - 19, 1.05, 1.3, C.ink);
-  arm(1, p.armR || 0.15, p.held); g.restore();
-}
-const tools = {
-  hammer: g => { g.strokeStyle = C.wood; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, 11); g.lineTo(9, 14); g.stroke(); g.fillStyle = C.steel; g.fillRect(8, 9, 5, 10); },
-  trowel: g => { g.fillStyle = C.brick; g.fillRect(-4, 11, 10, 6); },
-  lens: g => { g.strokeStyle = C.steel; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 11); g.lineTo(3, 15); g.stroke(); g.beginPath(); g.arc(6, 19, 4.6, 0, TAU); g.stroke(); },
-  letter: g => { g.fillStyle = C.paper; g.fillRect(-5, 10, 11, 8); g.strokeStyle = C.hot; g.lineWidth = 1; g.strokeRect(-5, 10, 11, 8); },
-};
 // a session's last recorded step decides how it moves and what its caption says
 function doing(a) {
   const s = a.step; if (!s) return ["hammer", "working"];
   if (s.kind !== "tool") return ["think", "thinking"];
   const [tool, rest = ""] = s.label.split(/:\s*(.*)/s), file = rest.split("/").pop().slice(0, 22);
+  if (tool === "SendMessage") return ["letter", "messaging " + rest.replace(/\s*\[.*/, "").slice(0, 22)];
   if (/^Bash|Monitor/.test(tool)) return ["hammer", "running a command"];
   if (/Edit|Write/.test(tool)) return ["trowel", "editing " + file];
   if (/^(Read|Grep|Glob|LS)/.test(tool)) return ["lens", "reading " + file];
@@ -264,34 +328,35 @@ function doing(a) {
 const ageDays = a => a.ask && a.ask.at ? (Date.now() - a.ask.at) / OW.DAY : 0;
 const ageCol = d => d >= 3 ? C.age2 : d >= 1 ? C.age1 : C.age0;
 
+const toward = (a, o) => Math.atan2(o.x - a.x, o.y - a.y);
 function pose(a, t) {
-  const p = { col: a.col, skin: a.skin, hair: a.hair, hat: a.hat, face: a.face }, w = t + a.phase, still = motion.matches;
+  const p = { col: a.col, skin: a.skin, hair: a.hair, hat: a.hat }, w = t + a.phase, still = motion.matches;
   if (a.path.length && a.wait <= 0) {
-    p.legs = a.step0; p.armL = Math.sin(a.step0) * 0.6; p.armR = -p.armL; p.lift = Math.abs(Math.sin(a.step0)) * 1.6;
-    if (a.letter) { p.armR = 1.5; p.held = tools.letter; } else if (a.arriving) p.armR = 2.5 + Math.sin(w * 9) * 0.4;
+    p.yaw = a.yaw; p.fwd = true; p.legs = a.step0; p.armL = Math.sin(a.step0) * 0.8; p.armR = -p.armL; p.lift = Math.abs(Math.sin(a.step0)) * 1.4; p.lean = 0.08;
+    if (a.letter) { p.armR = 1.5; p.held = tools.letter; } else if (a.arriving) { p.armR = 2.7 + Math.sin(w * 9) * 0.35; }
     return p;
   }
   if (a.role === "work") {
-    const [k] = doing(a); p.face = -1;
-    if (k === "hammer") { const c = still ? 0.6 : (w * 1.7) % 1, up = c < 0.65 ? c / 0.65 : 1 - (c - 0.65) / 0.35; p.armR = 0.7 + up * 1.9; p.lean = 0.16 - up * 0.22; p.held = tools.hammer;
+    const [k] = doing(a), face = toward(a, { x: a.home.x, y: a.home.y + 6 }); p.fwd = true; p.yaw = face + 0.5;
+    if (k === "hammer") { const c = still ? 0.6 : (w * 1.7) % 1, up = c < 0.65 ? c / 0.65 : 1 - (c - 0.65) / 0.35; p.armR = 0.7 + up * 2; p.lean = 0.28 - up * 0.34; p.held = tools.hammer;
       if (a.up > 0.5 && c < 0.1) spark(a); a.up = c; }
-    else if (k === "trowel") { const c = still ? 0 : Math.sin(w * 4); p.armR = 1.3 + c * 0.6; p.armL = 0.9 - c * 0.3; p.lean = 0.1 + c * 0.08; p.held = tools.trowel; }
-    else if (k === "lens") { p.dx = still ? 0 : Math.sin(w * 0.9) * 11; p.face = Math.cos(w * 0.9) > 0 ? 1 : -1; p.legs = still ? null : w * 7; p.armR = 1.5; p.lean = 0.14; p.held = tools.lens; }
-    else { p.dx = still ? 0 : Math.sin(w * 1.1) * 8; p.face = Math.cos(w * 1.1) > 0 ? 1 : -1; p.legs = still ? null : w * 5; p.armR = 2.3; p.think = true; }
+    else if (k === "trowel") { const c = still ? 0 : Math.sin(w * 4); p.armR = 1.3 + c * 0.6; p.armL = 1.1 - c * 0.4; p.lean = 0.18 + c * 0.1; p.held = tools.trowel; }
+    else if (k === "letter") { p.armR = 2.2 + (still ? 0 : Math.sin(w * 5) * 0.3); p.held = tools.letter; p.yaw = 0.2; }
+    else { const q = w * (k === "lens" ? 0.9 : 1.1); p.dx = still ? 0 : Math.sin(q) * 13; p.yaw = still ? 0.3 : Math.cos(q) > 0 ? 1.2 : -1.2; p.legs = still ? null : w * 6; p.armR = k === "lens" ? 1.5 : 2.4; p.lean = k === "lens" ? 0.2 : 0; if (k === "lens") p.held = tools.lens; else p.think = true; }
     return p;
   }
   if (a.role === "ask") {
-    const d = ageDays(a); p.face = a.talking || a.slot == null ? -1 : Math.floor(a.slot / Math.max(Math.ceil(OW.data.asks.length / 3), 6)) % 2 ? 1 : -1;
-    if (a.talking) { p.armR = still ? 1.2 : 1.1 + Math.sin(w * 5) * 0.5; p.armL = still ? 0.4 : 0.6 + Math.sin(w * 3.3) * 0.4; }
-    else if (d >= 3) { const j = still ? 0 : Math.max(0, Math.sin(w * 5.2)); p.lift = j * 9; p.armL = 2.6 + (still ? 0 : Math.sin(w * 13) * 0.45); p.armR = 2.6 + (still ? 0 : Math.cos(w * 13) * 0.45); }
-    else if (d >= 1) { p.armR = 2.6 + (still ? 0 : Math.sin(w * 7) * 0.5); p.lean = still ? 0 : Math.sin(w * 3.5) * 0.07; }
-    else if (d >= 1 / 24) { p.lean = still ? 0 : Math.sin(w * 1.6) * 0.06; p.armR = 1.1; p.armL = 0.9; p.lift = still ? 0 : Math.max(0, Math.sin(w * 6)) * 1.2; }
-    else p.lean = still ? 0 : Math.sin(w * 1.3) * 0.04;
+    const d = ageDays(a); p.yaw = a.talking ? toward(a, L.me) : clamp(toward(a, L.me), -0.75, 0.75); // half turned to you, half to the camera
+    if (a.talking) { p.fwd = true; p.armR = still ? 1.2 : 1.1 + Math.sin(w * 5) * 0.5; p.armL = still ? 0.4 : 0.6 + Math.sin(w * 3.3) * 0.4; }
+    else if (d >= 3) { const j = still ? 0 : Math.max(0, Math.sin(w * 5.2)); p.lift = j * 9; p.armL = 2.6 + (still ? 0 : Math.sin(w * 13) * 0.4); p.armR = 2.6 + (still ? 0 : Math.cos(w * 13) * 0.4); }
+    else if (d >= 1) { p.armR = 2.6 + (still ? 0 : Math.sin(w * 7) * 0.45); p.yaw += still ? 0 : Math.sin(w * 1.7) * 0.2; }
+    else if (d >= 1 / 24) { p.armR = 0.9; p.armL = 0.9; p.yaw += still ? 0 : Math.sin(w * 1.2) * 0.4; p.lift = still ? 0 : Math.max(0, Math.sin(w * 6)) * 1.2; }
+    else p.yaw += still ? 0 : Math.sin(w) * 0.25;
     return p;
   }
-  p.sit = true; p.lean = still ? 0 : Math.sin(w * 0.8) * 0.05; p.alpha = 0.72; return p;
+  p.sit = true; p.yaw = 0.35; p.fwd = true; p.armL = p.armR = 0.7; p.lean = still ? 0 : Math.sin(w * 0.8) * 0.06; return p;
 }
-function spark(a) { for (let i = 0; i < 5; i++) bits.push({ kind: "spark", x: a.x - 14, y: a.y - 10, vx: -20 - Math.random() * 45, vy: -50 * Math.random() - 15, t: 0, life: 0.35 }); }
+function spark(a) { for (let i = 0; i < 6; i++) bits.push({ kind: "spark", x: a.x - 16, y: a.y + 2, h: gy(a.y) + 0.45, vx: (Math.random() - 0.7) * 60, vy: (Math.random() - 0.3) * 50, vh: 1 + Math.random() * 1.6, t: 0, life: 0.4 }); }
 
 function step(dt, t) {
   for (const a of actors.values()) {
@@ -299,81 +364,159 @@ function step(dt, t) {
     let go = a.speed * dt;
     while (a.path.length && go > 0) {
       const p = a.path[0], dx = p.x - a.x, dy = p.y - a.y, d = Math.hypot(dx, dy);
-      if (Math.abs(dx) > 1) a.face = dx > 0 ? 1 : -1;
-      const m = Math.min(go, d); if (d) { a.x += dx / d * m; a.y += dy / d * m; } a.step0 += m * 0.16; go -= m;
+      const m = Math.min(go, d); if (d) { a.x += dx / d * m; a.y += dy / d * m; } a.step0 += m * 0.16; if (d > 1) a.yaw = Math.atan2(dx, dy); go -= m;
       if (d - m < 0.5) a.path.shift();
-      if (a.speed > 100 && Math.random() < dt * 9) bits.push({ kind: "dust", x: a.x, y: a.y, vx: 0, vy: -8, t: 0, life: 0.6 });
+      if (a.speed > 100 && Math.random() < dt * 9) bits.push({ kind: "dust", x: a.x, y: a.y, h: gy(a.y) + 0.08, vh: 0.3, t: 0, life: 0.6 });
     }
     if (!a.path.length) { a.arriving = a.letter = false; if (a.leaving) { actors.delete(a.id); continue; } }
     if (a.role === "work" && !a.path.length) {
       a.throws = a.throws.map(x => x - dt);
-      if (a.throws.length && a.throws[0] <= 0) { a.throws.shift(); bits.push({ kind: "brick", from: { x: a.x, y: a.y - 26 }, h: a.home, t: 0, life: 0.65 }); }
+      if (a.throws.length && a.throws[0] <= 0) { a.throws.shift(); bits.push({ kind: "brick", from: a, h: a.home, t: 0, life: 0.65 }); }
     }
   }
-  for (const h of huts.values()) { h.hit = Math.max(0, h.hit - dt * 4); if (h.task.lastActive && Date.now() - h.task.lastActive < OW.DAY && Math.random() < dt * 0.9) bits.push({ kind: "smoke", x: h.x + h.size * 0.2, y: h.y - h.size * 1.05, vx: 3, vy: -11, t: 0, life: 2.6 }); }
-  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; if (b.vx != null) { b.x += b.vx * dt; b.y += b.vy * dt; if (b.kind === "spark") b.vy += 260 * dt; }
+  for (const h of huts.values()) { h.hit = Math.max(0, h.hit - dt * 4); if (h.task.lastActive && Date.now() - h.task.lastActive < OW.DAY && Math.random() < dt * 1.4) bits.push({ kind: "smoke", x: h.x + h.size * 0.22, y: h.y, h: gy(h.y) + h.size / U * 1.35, vh: 0.55, t: 0, life: 2.6 }); }
+  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; if (b.vx) b.x += b.vx * dt; if (b.vy) b.y += b.vy * dt; if (b.vh != null) { b.h += b.vh * dt; if (b.kind === "spark") b.vh -= 7 * dt; }
     if (b.t >= b.life) { if (b.kind === "brick") { b.h.bricks++; b.h.hit = 1; } bits.splice(i, 1); } }
 }
-let cam = 0, hover = null, clock = 0;
-function draw(dt) {
-  if (!L) return;
-  const g = ctx, t = clock, open = !document.querySelector(".ow-panel").hidden;
-  // slide the village left only when the thing you opened would sit under the panel
-  const sel = selected && ([...actors.values()].find(a => a.talking) || huts.get(selected)), want = open && sel ? clamp(sel.x + 90 - (L.W - PANEL), 0, PANEL) : 0;
-  cam = motion.matches ? want : cam + (want - cam) * Math.min(1, dt * 7);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, cv.width, cv.height); g.setTransform(L.dpr, 0, 0, L.dpr, -cam * L.dpr, 0);
-  g.drawImage(L.ground, 0, 0, L.W, L.H);
-  const busy = new Set([...actors.values()].filter(a => a.role === "work").map(a => a.home));
-  for (const y of yards) { // counts come from the same actors you can see
-    const mine = [...actors.values()].filter(a => a.home.yard.id === y.id), w = mine.filter(a => a.role === "work").length, q = mine.filter(a => a.role === "ask").length;
-    oval(g, y.x + 16, y.y + 17, 4.5, 4.5, y.col); const sub = `${w ? w + " working · " : ""}${q ? q + " at your door · " : ""}${y.n} open`;
-    const name = fit(g, y.title, y.w - 44 - sub.length * 5.8, 13, 650); text(g, name, y.x + 27, y.y + 21.5, C.fg, 13, 650, "left"); text(g, sub, y.x + y.w - 12, y.y + 21.5, C.mut, 11, 500, "right");
-  }
-  const things = [];
-  for (const h of huts.values()) things.push([h.y, () => {
-    const on = busy.has(h), k = h.size * (on ? 1.4 : 1) * (1 + h.hit * 0.07);
-    if (on) halo(g, h.x, h.y - k * 0.3, k * 1.9);
-    if (h.task.id === selected) { g.strokeStyle = C.focus; g.lineWidth = 2; g.beginPath(); g.ellipse(h.x, h.y, k * 0.85, k * 0.28, 0, 0, TAU); g.stroke(); }
-    house(g, h.x, h.y, k, on ? C["wall-live"] : C.wall, h.yard.col, on);
-    for (let i = 0; i < Math.min(h.bricks, 24); i++) { g.fillStyle = C.brick; g.fillRect(h.x - k * 0.95 + (i % 3) * 6, h.y - 4 - Math.floor(i / 3) * 4.5, 5, 3.5); }
-  }]);
-  things.push([L.me.y - 14, () => house(g, L.me.x - 92, L.me.y + 18, 128, C["wall-live"], C.myroof, true)]);
-  things.push([L.me.y, () => { const talk = [...actors.values()].some(a => a.talking && !a.path.length); person(g, L.me.x, L.me.y + 8, 1.35, { col: C.me, skin: C.s0, hair: C.h1, armR: bits.some(b => b.kind === "letter") ? 2 : talk && !motion.matches ? 0.8 + Math.sin(t * 4) * 0.3 : 0.15 }); text(g, "You", L.me.x, L.me.y + 24, C.fg, 12, 700); }]);
-  for (const a of actors.values()) things.push([a.y, () => {
-    const inLine = a.role === "ask", k = inLine || a.path.length || a.role === "work" ? 1.15 : clamp(a.home.size / 38, 0.68, 0.95), p = pose(a, t), x = a.x + (p.dx || 0);
-    a.px = x; a.k = k;
-    if (hover === a || a.talking) { g.strokeStyle = C.focus; g.lineWidth = 2; g.beginPath(); g.ellipse(x, a.y, 14 * k, 5 * k, 0, 0, TAU); g.stroke(); }
-    if (a.arriving) halo(g, x, a.y - 18, 46);
-    person(g, x, a.y, k, p);
-    for (let i = 0; i < Math.min(a.role === "work" ? a.helpers : 0, 5); i++) { const q = (motion.matches ? 0 : t * 1.5) + i * TAU / Math.min(a.helpers, 5); person(g, a.home.x + Math.cos(q) * a.home.size * 1.25, a.home.y + 6 + Math.sin(q) * 10, k * 0.6, { col: a.col, skin: a.skin, hair: a.hair, legs: q * 8, face: Math.sin(q) > 0 ? -1 : 1, armL: 2.8, armR: 2.8 }); }
-    if (p.think) for (let i = 0; i < 3; i++) oval(g, x + 8 + i * 5, a.y - 42 * k - (motion.matches ? 0 : Math.max(0, Math.sin(t * 5 - i)) * 4), 1.8, 1.8, C.fg);
-    if (a.role === "idle" && !a.path.length && a.s.since && Date.now() - Date.parse(a.s.since) > OW.DAY) { const z = motion.matches ? 0.5 : (t * 0.35 + a.phase) % 1; g.globalAlpha = 1 - z; text(g, "z", x + 8 + z * 5, a.y - 26 * k - z * 12, C.mut, 10, 700); g.globalAlpha = 1; }
-  }]);
-  things.sort((a, b) => a[0] - b[0]).forEach(x => x[1]());
-  for (const b of bits) { const q = b.t / b.life;
-    if (b.kind === "spark") { g.globalAlpha = 1 - q; g.fillStyle = C.spark; g.fillRect(b.x, b.y, 2.2, 2.2); }
-    else if (b.kind === "dust") oval(g, b.x, b.y, 2 + q * 5, 1.5 + q * 3, (g.globalAlpha = 1 - q, C.dust));
-    else if (b.kind === "smoke") oval(g, b.x, b.y, 2 + q * 5, 2 + q * 5, (g.globalAlpha = 1 - q, C.smoke));
-    else { const to = b.kind === "brick" ? { x: b.h.x - b.h.size * 0.8, y: b.h.y - 6 } : { x: b.a.x, y: b.a.y - 28 }, x = b.from.x + (to.x - b.from.x) * q, y = b.from.y + (to.y - b.from.y) * q - Math.sin(q * Math.PI) * (b.kind === "brick" ? 30 : 70);
-      g.save(); g.translate(x, y); g.rotate(q * (b.kind === "brick" ? 6 : 12)); g.fillStyle = b.kind === "brick" ? C.brick : C.paper; g.fillRect(-6, -4, 12, 8); g.restore(); }
-    g.globalAlpha = 1; }
-  captions(g);
+let hover = null, clock = 0, shift = 0, tween = null, rest = null, vw = 0, vh = 0, dpr = 1;
+const screen = (x, h, z) => { _p.set(x, h, z).project(camera); return { x: (_p.x + 1) / 2 * vw, y: (1 - _p.y) / 2 * vh }; };
+function resize() {
+  vw = innerWidth; vh = innerHeight - 44 - 34; dpr = Math.min(devicePixelRatio || 1, 2); renderer.setPixelRatio(dpr); renderer.setSize(vw, vh);
+  cv.width = vw * dpr; cv.height = vh * dpr; cv.style.width = vw + "px"; cv.style.height = vh + "px"; camera.aspect = vw / vh; camera.updateProjectionMatrix(); if (!selected) resetView(true);
 }
-function captions(g) {
-  const taken = yards.map(y => [y.x, y.y, y.x + y.w, y.y + 28]), free = r => taken.every(o => r[0] > o[2] || r[2] < o[0] || r[1] > o[3] || r[3] < o[1]);
-  // line labels first, so a caption walking past covers them and not the reverse
-  for (const a of [...actors.values()].sort((a, b) => (a.role !== "ask" || a.arriving) - (b.role !== "ask" || b.arriving))) {
-    if (a.role === "work" || a.path.length && (a.arriving || a.letter)) {
-      const what = a.arriving ? "needs you" : a.letter ? "has its answer" : doing(a)[1], name = fit(g, a.s.title, 170, 12, 650); g.font = `650 12px ${FONT}`; let w = g.measureText(name).width; g.font = `500 11px ${FONT}`; w = Math.max(w, g.measureText(what).width) + 16;
-      const x = clamp(a.x, w / 2 + 6, L.W - w / 2 - 6), box = y => [x - w / 2, y, x + w / 2, y + 34], up = a.y - 92, ys = [up, a.y + 12, up - 37, a.y + 49, up - 74].filter(y => y > 2);
-      const y = ys.find(y => free(box(y))) ?? ys[0], r = box(y);
-      taken.push(r); rr(g, x - w / 2, y, w, 34, 8); g.fillStyle = C.panel; g.fill(); g.strokeStyle = a.arriving ? C.hot : a.col; g.lineWidth = 1.5; g.stroke();
-      text(g, name, x, y + 14, C.fg, 12, 650); text(g, what, x, y + 28, a.arriving ? C.hot : C.mut, 11);
-    } else if (a.role === "ask" && !a.arriving) {
-      const s = OW.ago(a.ask.at), d = ageDays(a); g.font = `700 11px ${FONT}`; const w = g.measureText(s).width + 10, y = a.y - 66;
-      rr(g, a.x - w / 2, y, w, 16, 8); g.fillStyle = ageCol(d); g.fill(); text(g, s, a.x, y + 12, C.onage, 11, 700);
-      if (a.gap > 62 && !a.talking && !a.path.length) two(g, a.s.title, a.gap - 6).forEach((l, i) => text(g, l, a.x, a.y + 15 + i * 12, C.fg, 11, 550)); // the panel names the one at your desk
+const PITCH = new THREE.Vector3(0, Math.sin(0.76), Math.cos(0.76)), probe = new THREE.PerspectiveCamera();
+let seen = null;
+function overview() { // the closest view that still holds every yard, whatever the window shape
+  const key = vw + "x" + vh + (L ? L.sig.length : ""); if (seen && seen.key === key) return { T: seen.T.clone(), P: seen.P.clone() };
+  probe.copy(camera); probe.clearViewOffset(); const W = 1440, H = 1300, pts = [[0, 0, BACK + 1], [W, 0, BACK + 1], [0, H - 34, FRONT], [W, H - 34, FRONT], [0, H * 0.6, FRONT], [W, H * 0.6, FRONT]].map(([x, y, h]) => new THREE.Vector3(wx(x), h, wz(y)));
+  let best = null;
+  for (let z = -2; z <= 5; z += 0.25) for (let d = 24; d < (best ? best.d : 130); d += 0.5) {
+    const T = new THREE.Vector3(0, 0, z); probe.position.copy(T).addScaledVector(PITCH, d); probe.lookAt(T); probe.updateMatrixWorld();
+    if (pts.every(p => { const q = p.clone().project(probe); return Math.abs(q.x) < 0.985 && q.y < 0.95 && q.y > -0.985; })) { best = { key, d, T, P: probe.position.clone() }; break; }
+  }
+  seen = best; return { T: best.T.clone(), P: best.P.clone() };
+}
+function go(T, P, now) { if (now || motion.matches) { controls.target.copy(T); camera.position.copy(P); controls.update(); tween = null; if (L) draw(0); } else tween = { k: 0, T0: controls.target.clone(), P0: camera.position.clone(), T, P }; }
+function resetView(now) { const o = overview(); rest = null; go(o.T, o.P, now); }
+// opening someone moves the camera in on them; closing puts it back where you had it
+function aim(id) {
+  if (!id) { if (rest) go(rest.T, rest.P); rest = null; return; }
+  if (!rest) rest = { T: controls.target.clone(), P: camera.position.clone() };
+  const o = OW.data.asks.some(a => a.task.id === id) ? { x: L.me.x + 110, y: L.me.y + 60 } : huts.get(id); if (!o) return;
+  const base = overview(), T = new THREE.Vector3(wx(o.x), gy(o.y) + 0.6, wz(o.y)); go(T, T.clone().add(base.P.sub(base.T).multiplyScalar(briefs.kin ? 0.72 : 0.56)));
+}
+controls.addEventListener("start", () => { tween = null; });
+controls.addEventListener("change", () => { if (motion.matches && L && !drawing) draw(0); });
+let drawing = false;
+
+const headOf = a => new THREE.Vector3(wx(a.x), gy(a.y) + 1.35 * (a.k || 1), wz(a.y));
+// spin-off links: dots run from the session that did the spinning off to the one it started
+function arcs(t) {
+  const star = focusId(), kin = star ? family(star) : null;
+  for (const e of edges) {
+    const a = actors.get(e.parent), b = actors.get(e.child); if (!a || !b) continue;
+    const A = headOf(a), B = headOf(b), d = A.distanceTo(B), top = Math.max(A.y, B.y) + 0.9 + d * 0.1, near = kin && kin.has(a.id), n = Math.round(clamp(d * 4.2, 14, 140));
+    for (let i = 0; i < n; i++) {
+      const u = (i / n + (motion.matches ? 0 : t * 1.3 / d)) % 1, v = 1 - u, y = v * v * A.y + 2 * u * v * (top * 2 - (A.y + B.y) / 2) + u * u * B.y;
+      const r = (near ? 0.085 : kin && kin.size > 1 ? 0.022 : 0.05) * (0.45 + u * 0.75); P.bead.put(mx(A.x * v + B.x * u, y, A.z * v + B.z * u, 0, 0, 0, r), near || !kin || kin.size < 2 ? C.thread : C.mut);
     }
+  }
+  return kin;
+}
+const focusId = () => hover && hover.s ? hover.id : selected ? ([...actors.values()].find(a => a.talking) || [...actors.values()].find(a => a.home.id === selected) || {}).id : null;
+
+function draw(dt) {
+  if (!L || !vw) return; drawing = true;
+  const t = clock, open = !document.querySelector(".ow-panel").hidden;
+  if (tween) { tween.k = Math.min(1, tween.k + dt / 0.9); const k = 1 - Math.pow(1 - tween.k, 3); controls.target.lerpVectors(tween.T0, tween.T, k); camera.position.lerpVectors(tween.P0, tween.P, k); if (tween.k >= 1) tween = null; }
+  controls.update();
+  const want = open ? Math.min(PANEL, vw * 0.6) / 2 : 0; shift = motion.matches ? want : shift + (want - shift) * Math.min(1, dt * 7);
+  if (shift > 0.5) camera.setViewOffset(vw, vh, shift, 0, vw, vh); else camera.clearViewOffset();
+  camera.updateMatrixWorld();
+
+  const all = [...actors.values()], busy = new Set(all.filter(a => a.role === "work").map(a => a.home)), kin = arcs(t);
+  for (const h of huts.values()) {
+    const live = busy.has(h), w = h.size / U * (live ? 1.3 : 1) * (1 + h.hit * 0.06), x = wx(h.x), z = wz(h.y), g = gy(h.y) + 0.07;
+    house(x, g, z, w, live ? C.wall3 : C.wall3off, h.yard.col, live, (h.hue % 100 - 50) / 260);
+    if (live) P.halo.put(mx(x, g + 0.03, z + 0.2, 0, 0, 0, w * 1.9), C.fg); if (h.task.id === selected) P.ring.put(mx(x, g + 0.05, z, 0, 0, 0, w * 2), C.focus);
+    for (let i = 0; i < Math.min(h.bricks, 24); i++) P.brick.put(mx(x - w * 0.82 + (i % 3) * 0.21, g + 0.06 + Math.floor(i / 3) % 4 * 0.115, z + 0.3 + Math.floor(i / 12) * 0.16, 0, (i * 37 % 10 - 5) / 40), C.brick);
+    const q = screen(x, g, z + w * 0.4), q2 = screen(x + w * 0.6, g, z + w * 0.4); h.s2 = { x: q.x, y: q.y, w: q2.x - q.x };
+  }
+  const mz = wz(L.me.y), talk = all.some(a => a.talking && !a.path.length);
+  house(wx(L.me.x - 128), 0, mz - 1.1, 4, C.wall3, C.myroof, true, 0.22); P.halo.put(mx(wx(L.me.x), 0.09, mz, 0, 0, 0, 1.7), C.fg);
+  person(wx(L.me.x), 0.05, mz, 1.3, talk ? Math.PI / 2 - 0.3 : 0.5, { col: C.me, skin: C.s0, hair: C.h1, fwd: true, armR: bits.some(b => b.kind === "letter") ? 2 : talk && !motion.matches ? 0.8 + Math.sin(t * 4) * 0.3 : 0.15 });
+  for (const a of all) {
+    const p = pose(a, t), x = wx(a.x + (p.dx || 0)), z = wz(a.y), g = gy(a.y) + 0.06, k = a.k = a.role === "ask" || a.path.length || a.role === "work" ? 1 : 0.8;
+    a.turn = a.turn == null || motion.matches ? p.yaw : a.turn + Math.atan2(Math.sin(p.yaw - a.turn), Math.cos(p.yaw - a.turn)) * Math.min(1, dt * 10);
+    person(x, g, z, k, a.turn, p); a.think = p.think; a.lift = (p.lift || 0) * k / 22;
+    if (hover === a || a.talking || kin && kin.size > 1 && kin.has(a.id)) P.ring.put(mx(x, g + 0.03, z), hover === a || a.talking ? C.focus : C.thread);
+    if (a.arriving) P.halo.put(mx(x, g + 0.03, z, 0, 0, 0, 1.3), C.fg);
+    const n = a.role === "work" ? Math.min(a.helpers, 5) : 0, r = a.home.size / U * 1.25;
+    for (let i = 0; i < n; i++) { const q = (motion.matches ? 0 : t * 1.4) + i * TAU / n; person(wx(a.home.x) + Math.cos(q) * r, g, wz(a.home.y) + Math.sin(q) * r, 0.5, -q, { col: a.col, skin: a.skin, hair: a.hair, fwd: true, legs: q * 9, armL: 2.8, armR: 2.8 }); }
+    const f = screen(x, g, z), tp = screen(x, g + 1.5 * k, z); a.s2 = { x: f.x, y: f.y, top: tp.y, k: Math.max(18, f.y - tp.y) };
+  }
+  for (const b of bits) { const q = b.t / b.life;
+    if (b.kind === "spark") P.bead.put(mx(wx(b.x), b.h, wz(b.y), 0, 0, 0, 0.035 * (1 - q)), C.spark);
+    else if (b.kind === "dust" || b.kind === "smoke") P.puff.put(mx(wx(b.x), b.h, wz(b.y), 0, 0, 0, (b.kind === "dust" ? 0.05 : 0.07) + Math.sin(q * Math.PI) * (b.kind === "dust" ? 0.1 : 0.17)), C.fg);
+    else { const brick = b.kind === "brick", to = brick ? { x: b.h.x - b.h.size * 0.8, y: b.h.y + 10 } : b.a, far = Math.hypot(to.x - b.from.x, to.y - b.from.y) / U;
+      const x = wx(b.from.x + (to.x - b.from.x) * q), z = wz(b.from.y + (to.y - b.from.y) * q), h0 = gy(b.from.y) + 1.1, h1 = gy(to.y) + (brick ? 0.2 : 1.1), M = mx(x, h0 + (h1 - h0) * q + Math.sin(q * Math.PI) * (brick ? 1 : 1.2 + far * 0.14), z, q * (brick ? 7 : 9), q * 4, 0, b.kind === "mail" ? 1.7 : 1);
+      if (brick) P.brick.put(M, C.brick); else P.paper.put(M, C.paper); } }
+  for (const k in P) P[k].flush();
+  renderer.render(scene, camera); overlay(all, kin); drawing = false;
+}
+
+// names, ages and captions: flat text over the 3D scene so it stays sharp at any zoom
+function overlay(all, kin) {
+  const g = ctx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, vw, vh);
+  const taken = [], free = r => taken.every(o => r[0] > o[2] || r[2] < o[0] || r[1] > o[3] || r[3] < o[1]);
+  for (const y of yards) { // counts come from the same actors you can see
+    const mine = all.filter(a => a.home.yard.id === y.id), w = mine.filter(a => a.role === "work").length, q = mine.filter(a => a.role === "ask").length, z = wz(y.y) , h = (y.road > L.top + 30 ? FRONT : BACK) + 0.1;
+    const a = screen(wx(y.x), h, z), b = screen(wx(y.x + y.w), h, z), sub = `${w ? w + " working · " : ""}${q ? q + " at your door · " : ""}${y.n} open`, room = b.x - a.x - 34;
+    const name = fit(g, y.title, room, 12.5, 700); g.font = `700 12.5px ${FONT}`; const nw = g.measureText(name).width; g.font = `500 11px ${FONT}`; const sw = g.measureText(sub).width, both = nw + sw + 12 < room, W = (both ? nw + sw + 12 : nw) + 32, py = a.y - 12;
+    rr(g, a.x, py, W, 22, 11); g.fillStyle = C.pill; g.fill(); g.fillStyle = y.col; g.beginPath(); g.arc(a.x + 12, py + 11, 4, 0, TAU); g.fill();
+    text(g, name, a.x + 22, py + 15.5, C.fg, 12.5, 700, "left"); if (both) text(g, sub, a.x + 34 + nw, py + 15, C.mut, 11, 500, "left"); taken.push([a.x, py, a.x + W, py + 22]);
+  }
+  const me = screen(wx(L.me.x), 0, wz(L.me.y) + 0.35); text(g, "You", me.x, me.y + 12, C.fg, 13, 750, "center", true);
+  const loud = a => a.role === "work" || a.path.length && (a.arriving || a.letter || a.born) || hover === a || kin && kin.size > 1 && kin.has(a.id) && !a.talking;
+  for (const a of all) {
+    if (a.role === "ask" && !a.arriving) {
+      const s = OW.ago(a.ask.at), d = ageDays(a), y = a.s2.top - 20 - a.lift * a.s2.k / 1.5; g.font = `700 11px ${FONT}`; const w = g.measureText(s).width + 10;
+      rr(g, a.s2.x - w / 2, y, w, 16, 8); g.fillStyle = ageCol(d); g.fill(); text(g, s, a.s2.x, y + 12, C.onage, 11, 700);
+      const gap = a.gap / U * a.s2.k / 1.5 / 0.75; if (gap > 46 && !a.talking && !a.path.length && !loud(a)) two(g, a.s.title, gap - 4).forEach((l, i) => text(g, l, a.s2.x, a.s2.y + 14 + i * 12, C.fg, 11, 600, "center", true));
+    }
+    if (a.think) text(g, ". ".repeat(1 + Math.floor(clock * 3) % 3), a.s2.x, a.s2.top - 4, C.fg, 18, 800, "center", true);
+    if (a.role === "idle" && !a.path.length && a.s.since && Date.now() - Date.parse(a.s.since) > OW.DAY) { const z = motion.matches ? 0.3 : (clock * 0.35 + a.phase) % 1; g.globalAlpha = 1 - z; text(g, "z", a.s2.x + 8 + z * 5, a.s2.top + 4 - z * 14, C.fg, 11, 700); g.globalAlpha = 1; }
+  }
+  for (const a of all.filter(loud).sort((x, y) => (y.role === "work") - (x.role === "work"))) { // boxes last, so they cover the line's names and not the reverse
+    const what = a.arriving ? "needs you" : a.letter ? "has its answer" : a.role === "work" ? doing(a)[1] : a.role === "ask" ? "waiting " + OW.ago(a.ask.at) : "idle";
+    const name = fit(g, a.s.title, 170, 12, 650); g.font = `650 12px ${FONT}`; let w = g.measureText(name).width; g.font = `500 11px ${FONT}`; w = Math.max(w, g.measureText(what).width) + 16;
+    const x = clamp(a.s2.x, w / 2 + 6, vw - w / 2 - 6), box = y => [x - w / 2, y, x + w / 2, y + 34], up = a.s2.top - (a.role === "ask" ? 58 : 42), ys = [up, a.s2.y + 8, up - 37, a.s2.y + 45, up - 74].filter(y => y > 2), y = ys.find(y => free(box(y))) ?? ys[0];
+    taken.push(box(y)); rr(g, x - w / 2, y, w, 34, 8); g.fillStyle = C.panel; g.fill(); g.strokeStyle = a.arriving ? C.hot : kin && kin.has(a.id) ? C.thread : a.col; g.lineWidth = 1.5; g.stroke();
+    text(g, name, x, y + 14, C.fg, 12, 650); text(g, what, x, y + 28, a.arriving ? C.hot : C.mut, 11);
+  }
+}
+
+// ---------- who spun off whom, for the session you opened ----------
+let briefs = { id: null, list: [] };
+const nameOf = id => (sessions.get(id) || {}).title || (edges.find(e => e.child === id) || {}).title;
+const kinLine = id => { const k = kinOf(id), up = k.up.map(e => nameOf(e.parent) || "a closed session"), dn = k.down.map(e => nameOf(e.child)); return (up.length ? ` · Spun off from ${up.join(", ")}` : "") + (dn.length ? ` · Spun off ${dn.join(", ")}` : ""); };
+const goalOf = b => { const g = ((b || "").match(/## Goal\s+([^\n]+)/) || [])[1] || ""; return g.length > 110 ? g.slice(0, 109).replace(/\s+\S*$/, "") + "…" : g; };
+async function askBrief(sel) {
+  const a = sel && [...actors.values()].find(a => (a.ask ? a.ask.task.id : a.home.id) === sel); briefs = { id: a ? a.id : null, list: [], kin: !!a && [...family(a.id)].filter(id => actors.has(id)).length > 1 }; kinSig = "";
+  if (!a || !kinOf(a.id).up.length && !kinOf(a.id).down.length) return;
+  try { const d = await getJSON("/api/handoffs?surface=" + a.id); if (briefs.id === a.id) { briefs.list = d.handoffs.filter(h => h.kind === "spinoff"); paintKin(); } } catch (e) { console.warn("briefs failed", e.message); }
+}
+let kinSig = "";
+function paintKin() {
+  const box = $("kin"), id = selected && briefs.id, k = id ? kinOf(id) : { up: [], down: [] }, rows = [...k.up.map(e => ["Spun off from", e.parent, e]), ...k.down.map(e => ["Spun off", e.child, e])];
+  box.hidden = !rows.length; if (!rows.length) return;
+  const sig = id + rows.map(r => r[1] + (sessions.get(r[1]) || {}).status + nameOf(r[1])).join() + briefs.list.length; if (sig === kinSig) return; kinSig = sig;
+  box.replaceChildren(Object.assign(document.createElement("h3"), { textContent: "Linked sessions" }));
+  for (const [how, other, e] of rows) {
+    const a = actors.get(other), to = a && taskOf(a), b = document.createElement("button"), p = document.createElement("p"), h = briefs.list.find(h => h.from === e.parent && h.to === e.child);
+    b.textContent = `${how} ${nameOf(other) || "a session that has closed"}`; b.disabled = !to; if (to) b.onclick = () => OW.open(to);
+    const state = !sessions.has(other) ? "closed" : !a ? "open, not on the map" : a.role === "ask" ? "waiting on you" : a.role === "work" ? "working now" : "idle";
+    p.textContent = `${OW.ago(e.at * 1000)} ago, ${state}.${h && goalOf(h.given) ? " Handed over: " + goalOf(h.given) : ""}`; box.append(b, p);
   }
 }
 
@@ -385,36 +528,42 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 const hit = e => {
-  const x = e.offsetX + cam, y = e.offsetY; let best = null, bd = 1;
-  for (const a of actors.values()) { const d = Math.hypot((x - (a.px ?? a.x)) / 20, (y - a.y + 20) / 32); if (d < bd) { bd = d; best = a; } }
+  const x = e.offsetX, y = e.offsetY; let best = null, bd = 1;
+  for (const a of actors.values()) if (a.s2) { const d = Math.hypot((x - a.s2.x) / (a.s2.k * 0.5), (y - (a.s2.y + a.s2.top) / 2) / (a.s2.k * 0.75)); if (d < bd) { bd = d; best = a; } }
   if (best) return best;
-  for (const h of huts.values()) if (Math.abs(x - h.x) < h.size * 0.6 && y < h.y + 4 && y > h.y - h.size * 1.1) return h;
+  for (const h of huts.values()) if (h.s2 && Math.abs(x - h.s2.x) < h.s2.w && y < h.s2.y + 4 && y > h.s2.y - h.s2.w * 2.1) return h;
   return null;
 };
 const taskOf = o => { const id = o.ask ? o.ask.task.id : (o.home || o).id; return OW.data.goals.some(g => g.tasks.some(t => t.id === id)) ? id : null; };
-cv.addEventListener("pointermove", e => {
-  const o = hit(e), was = hover; hover = o; cv.style.cursor = o && taskOf(o) ? "pointer" : "default";
+glc.addEventListener("pointermove", e => {
+  const o = hit(e), was = hover; hover = o; glc.style.cursor = o && taskOf(o) ? "pointer" : "grab";
   if (motion.matches && was !== o) draw(0);
   if (!o) return OW.hideTip();
   if (!o.s) return OW.showTip(e, o.task.title, o.task.off ? "Quiet item, a session is open on it" : o.task.lastActive ? `Open item, last active ${OW.ago(o.task.lastActive)} ago` : "Open item");
-  OW.showTip(e, o.s.title, o.role === "ask" ? `Waiting ${OW.ago(o.ask.at)}: ${o.ask.text}` : o.role === "work" ? `${doing(o)[1]}${o.helpers ? ` · ${o.helpers} helpers` : ""}` : "Idle, nothing needed");
+  OW.showTip(e, o.s.title, (o.role === "ask" ? `Waiting ${OW.ago(o.ask.at)}: ${o.ask.text}` : o.role === "work" ? `${doing(o)[1]}${o.helpers ? ` · ${o.helpers} helpers` : ""}` : "Idle, nothing needed") + kinLine(o.id));
 });
-cv.addEventListener("pointerleave", () => { hover = null; OW.hideTip(); });
-cv.addEventListener("click", e => { const o = hit(e), id = o && taskOf(o); if (id) OW.open(id); else OW.close(); });
+glc.addEventListener("pointerleave", () => { hover = null; OW.hideTip(); });
+let downAt = null; glc.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY]; });
+glc.addEventListener("click", e => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return; const o = hit(e), id = o && taskOf(o); if (id) OW.open(id); else OW.close(); });
 // a held key must not fire a verb on ask after ask
 addEventListener("keydown", e => { if (e.repeat && !e.target.closest?.("textarea,input")) e.stopImmediatePropagation(); }, true);
 let acted = 0; // when you last answered from the panel
 addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && e.target.matches?.(".ow-reply") && e.target.value.trim()) acted = Date.now(); }, true);
 addEventListener("click", e => { if (e.target.closest?.(".ow-ask .ow-btn, .ow-ask .ow-chip")) acted = Date.now(); }, true);
-addEventListener("resize", () => sync());
+addEventListener("resize", () => { resize(); draw(0); });
+addEventListener("keydown", e => { if (e.key === "0" && !e.metaKey && !e.ctrlKey && !e.target.closest?.("textarea,input")) resetView(); });
 motion.addEventListener("change", () => { for (const a of actors.values()) if (a.path.length) { const p = a.path.pop(); a.x = p.x; a.y = p.y; a.path = []; } bits.length = 0; sync(); });
 
+resize();
+window.village = { actors, news, huts: () => huts, edges: () => edges, renderer, camera, aim, frameCost: () => { const t = performance.now(); for (let i = 0; i < 30; i++) draw(0.016); return (performance.now() - t) / 30; } }; // for checks from the console
 paintNews(); setInterval(paintNews, 20e3);
 (async () => {
   await pollItems().catch(e => console.warn("items failed", e.message));
-  sessions = new Map((await getJSON("/api/state")).regions.flatMap(r => r.sessions).filter(s => s.agent).map(s => [s.id, s]));
+  const st0 = await getJSON("/api/state"); edges = st0.edges || [];
+  sessions = new Map(st0.regions.flatMap(r => r.sessions).filter(s => s.agent).map(s => [s.id, s]));
   OW.start("Overworld · Village", "village", (data, { selected: sel }) => {
-    selected = sel; sync();
+    if (sel !== selected) { selected = sel; askBrief(sel); aim(sel); }
+    sync();
     // common.js stays on a cleared ask when the panel outlived a refresh; after your own answer, call the next one up.
     // Deferred, so when common.js does advance by itself nobody is skipped.
     if (sel && Date.now() - acted < 10e3) setTimeout(() => {

@@ -456,3 +456,11 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Verified: `evals/test_steps.py`; a real two-step run in live tabs (step 2 opened 0.3 s after step 1 reported done and used its result); map drawn at 900 px in both layouts with staged steps.
 - Known limit: a step whose tab is closed before it reports done holds up its plan. `steps.py list` shows it as running. The other views (classic, village, island) do not draw waiting steps.
 - Check on 2026-12-28: no plans queued in `steps.json` by then = drop it.
+
+## 2026-12-14 (Village in 3D, with links between sessions)
+- Robert: how do we see sessions interact, above all spin-offs; and the page was "still too 2D". `/proto/village.html` is now a three.js scene (same page, same state logic): stepped land, shadows, drag to turn, scroll to zoom, `0` resets. Names and ages stay flat text on top. Needs the jsdelivr CDN, like Island.
+- Spin-offs: a dotted arc runs parent to child for every pair with both tabs open; hover or open one and its family lights up. Opening shows a "Linked sessions" card: who it came from or started, state, and the Goal line of the brief handed over. A new spin-off walks out of its parent. Source: `edges` in `/api/state`.
+- Messages: a letter flies when a working session's newest tool call is SendMessage and the address matches an open tab's name. Not drawn: messages sent to a socket address, subagents, or a name that has since changed; and past messages.
+- Measured: 73 spin-offs on record, 6 with both tabs listed (1 of those a dead shell). The rest are closed tabs, not lost ids (checked against transcripts).
+- Verified at 1440x900 and 900x700: spin-off, message, arrival, dismiss and undo staged with sends blocked; one real spin-off drawn live; 60 fps, 4.3 ms per frame; still under reduced motion; 0 console errors.
+- Found, not fixed: a "needs you" session with no readable last reply cannot be dismissed (no text to key the dismissal on).
