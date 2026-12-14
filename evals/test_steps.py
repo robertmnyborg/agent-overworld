@@ -50,4 +50,28 @@ assert "made a.txt" in brief and "made b.txt" in brief and "done p c" in brief
 run("add", "p", "d", "D", "b.md", "--after", "c")
 run("done", "p", "c", "made c"); assert opened() == ["A", "B", "C"]    # plan changed: needs a fresh yes
 run("start", "p"); assert opened() == ["A", "B", "C", "D"]
+
+# a closed tab is flagged on the second miss, followed if its session reopens elsewhere, and logged
+def watch(tabs, plan="q"):
+    code = f"import sys,json; sys.path.insert(0, {str(STEPS.parent)!r}); import steps; print(json.dumps([steps.watch({tabs!r}), steps.closed()]))"
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    return [[x for x in part if x["plan"] == plan] for part in json.loads(r.stdout)]
+
+
+run("add", "q", "a", "QA", "b.md"); run("add", "q", "b", "QB", "b.md", "--after", "a"); run("add", "q", "c", "QC", "b.md", "--after", "b")
+run("start", "q")
+tab = json.loads((tmp / "ow/steps.json").read_text())["q"]["steps"]["a"]["surface"]
+here, other = {"transcript": "/t/1.jsonl", "workspace": "w1"}, {"transcript": "/t/9.jsonl", "workspace": "w1"}
+assert watch({tab: here}) == [[], []]
+assert watch({"x": other}) == [[], []]                                  # one miss is not a close
+assert watch({tab: here}) == [[], []] and watch({"x": other}) == [[], []]  # seen again: the count restarts
+new, flagged = watch({"x": other})
+assert new == [{"plan": "q", "id": "a", "title": "QA", "blocks": ["QB", "QC"]}] and flagged[0]["blocks"] == ["QB", "QC"]
+assert watch({"x": other})[0] == []                                     # flagged once, not every check
+assert watch({"y": here}) == [[], []]                                   # resumed by hand in another tab: flag clears
+watch({"x": other}); assert len(watch({"x": other})[0]) == 1
+run("done", "q", "a", "made it"); assert opened()[-1] == "QB"           # a closed step can still report done
+events = [json.loads(l)["event"] for l in (tmp / "ow/steps-log.jsonl").read_text().splitlines() if json.loads(l)["plan"] == "q"]
+assert events == ["opened", "closed", "reopened", "closed", "done", "opened"], events
+run("drop", "q"); assert watch({})[1] == []
 print("all pass")
