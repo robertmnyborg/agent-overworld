@@ -7,8 +7,9 @@
   steps.py list [plan]
   steps.py drop <plan>                                                forget a plan (open tabs stay open)
 
-State lives in ~/.overworld/steps.json. The map draws each waiting step next to the session it waits on.
-A step runs in the folder `add` was called from. Tabs open through spinoff.sh, so run start and done inside a cmux terminal.
+A step whose tab closes before it reports done is marked closed: the Overworld server sends a notification and shows it with Reopen.
+State lives in ~/.overworld/steps.json; every open, finish and close is logged to ~/.overworld/steps-log.jsonl. The map draws each waiting step next to the session it waits on.
+Each step is told to work in the folder `add` was called from. Tabs open through spinoff.sh, so run start and done inside a cmux terminal.
 """
 import argparse, fcntl, json, os, re, subprocess, sys, time
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("OVERWORLD_HOME", Path.home() / ".overworld"))
 STEPS = HOME / "steps.json"
+LOG = HOME / "steps-log.jsonl"
 SPINOFF = os.environ.get("OVERWORLD_SPINOFF", str(Path(__file__).resolve().parent / "spinoff.sh"))
 
 
@@ -38,6 +40,11 @@ def save(plans):
     tmp = STEPS.with_suffix(".tmp")
     tmp.write_text(json.dumps(plans, indent=1))
     tmp.replace(STEPS)
+
+
+def log(event, plan, sid, step):
+    with LOG.open("a") as f:
+        f.write(json.dumps({"at": time.time(), "event": event, "plan": plan, "step": sid, "title": step["title"], "surface": step["surface"]}) + "\n")
 
 
 def fail(msg):
@@ -72,7 +79,7 @@ def write_brief(plan_name, plan, sid):
     before = "".join(f"- {plan['steps'][x]['title']}: {plan['steps'][x]['result']}\n" for x in step["after"])
     out = HOME / "handoffs" / f"step-{plan_name}-{sid}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(Path(step["brief"]).read_text().rstrip() + "\n"
+    out.write_text(Path(step["brief"]).read_text().rstrip() + f"\n\nWork in this folder: {step['cwd']}\n"
                    + (f"\n## What the earlier steps produced\n{before}" if before else "")
                    + "\n## When this step is finished\nOnly after the Done means line holds and you have proof, run this once. "
                      "It opens the steps that wait on this one. If you are stuck or need Robert, do not run it: say what you need.\n\n"
@@ -90,6 +97,7 @@ def open_ready(name, plan, plans):
         if run.returncode or not m:
             fail(f"could not open {name}/{sid}; it stays queued, run `steps.py start {name}` to retry. {run.stderr.strip()}")
         s.update(state="running", surface=m[1], started=time.time())
+        log("opened", name, sid, s)
         save(plans)  # saved per tab: a later failure must not reopen this one
         print(f"opened {name}/{sid} ({s['title']})")
 
@@ -115,6 +123,7 @@ def done(a):
         if not a.result.strip():
             fail("say what was produced and the proof")
         step.update(state="done", result=a.result.strip(), finished=time.time())
+        log("done", a.plan, a.id, step)
         save(plans)
         print(f"done {a.plan}/{a.id}")
         if plan["approved"]:
@@ -131,10 +140,17 @@ def show(a):
                 print(f"  {s['state']:8} {sid}  {s['title']}" + (f"  after {', '.join(s['after'])}" if s["after"] else ""))
 
 
-def drop(a):
+def stop(name):
     with locked() as plans:
-        plan_of(plans, a.plan)
-        del plans[a.plan]
+        for sid, s in plans.pop(name)["steps"].items():
+            if s["state"] != "done":
+                log("stopped", name, sid, s)
+    return {"stopped": name}
+
+
+def drop(a):
+    plan_of(load(), a.plan)
+    stop(a.plan)
     print(f"dropped {a.plan}")
 
 
@@ -148,6 +164,60 @@ def waiting():
             if plan["approved"] and s["state"] == "waiting" and on:
                 out.append({"id": f"{name}/{sid}", "plan": name, "title": s["title"], "on": on})
     return out
+
+
+def blocked_by(plan, sid):
+    """Titles of the waiting steps that cannot start until this one finishes, directly or further down."""
+    hit = {sid}
+    for x, s in plan["steps"].items():  # steps are stored after the ones they wait on
+        if hit & set(s["after"]):
+            hit.add(x)
+    return [s["title"] for x, s in plan["steps"].items() if x in hit and x != sid and s["state"] == "waiting"]
+
+
+def active():
+    return any(s["state"] in ("running", "closed") for p in load().values() for s in p["steps"].values())
+
+
+def watch(tabs):
+    """Compare running steps with the open tabs ({surface: {transcript, workspace}}); returns the steps found closed just now.
+
+    A tab must be missing on two checks in a row, because cmux briefly lists fewer tabs while it moves or restores them.
+    A session reopened in another tab is followed there, so resuming it by hand clears the flag too."""
+    closed = []
+    with locked() as plans:
+        for name, plan in plans.items():
+            for sid, s in plan["steps"].items():
+                if s["state"] not in ("running", "closed"):
+                    continue
+                here = s["surface"] if s["surface"] in tabs else next(
+                    (t for t, v in tabs.items() if v["transcript"] and v["transcript"] == s.get("transcript")), None)
+                if here:
+                    s.update(surface=here, workspace=tabs[here]["workspace"], transcript=tabs[here]["transcript"] or s.get("transcript"), missed=0)
+                    if s["state"] == "closed":
+                        s["state"] = "running"
+                        log("reopened", name, sid, s)
+                elif s["state"] == "running":
+                    s["missed"] = s.get("missed", 0) + 1
+                    if s["missed"] >= 2:
+                        s.update(state="closed", closed=time.time())
+                        log("closed", name, sid, s)
+                        closed.append({"plan": name, "id": sid, "title": s["title"], "blocks": blocked_by(plan, sid)})
+    return closed
+
+
+def closed():
+    """For the map: every step whose tab closed before it finished."""
+    return [{"plan": name, "id": sid, "title": s["title"], "at": s["closed"], "blocks": blocked_by(plan, sid)}
+            for name, plan in load().items() for sid, s in plan["steps"].items() if s["state"] == "closed"]
+
+
+def moved_to(name, sid, surface):
+    """The closed step is running again in this tab."""
+    with locked() as plans:
+        s = plans[name]["steps"][sid]
+        s.update(state="running", surface=surface, missed=0)
+        log("reopened", name, sid, s)
 
 
 def main():

@@ -454,7 +454,7 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Event-driven: the finishing session runs `steps.py done`, which opens what it unblocked. No server thread. State in `~/.overworld/steps.json`. Adding a step to a running plan clears its approval until `start` is run again.
 - Rings draws each waiting step as a dashed dot with a line to every session it waits on, in the nearest clear spot.
 - Verified: `evals/test_steps.py`; a real two-step run in live tabs (step 2 opened 0.3 s after step 1 reported done and used its result); map drawn at 900 px in both layouts with staged steps.
-- Known limit: a step whose tab is closed before it reports done holds up its plan. `steps.py list` shows it as running. The other views (classic, village, island) do not draw waiting steps.
+- Known limit: the classic map and the notch island do not draw waiting steps.
 - Check on 2026-12-28: no plans queued in `steps.json` by then = drop it.
 
 ## 2026-12-14 (Village in 3D, with links between sessions)
@@ -464,3 +464,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Measured: 73 spin-offs on record, 6 with both tabs listed (1 of those a dead shell). The rest are closed tabs, not lost ids (checked against transcripts).
 - Verified at 1440x900 and 900x700: spin-off, message, arrival, dismiss and undo staged with sends blocked; one real spin-off drawn live; 60 fps, 4.3 ms per frame; still under reduced motion; 0 console errors.
 - Found, not fixed: a "needs you" session with no readable last reply cannot be dismissed (no text to key the dismissal on).
+
+## 2026-12-14 (a closed step tab is flagged)
+- Closes the known limit above. The server checks every 15 s while a plan has running steps; a tab missing on two checks in a row marks its step closed, logs it, and sends one cmux notification on the Overworld tab. Pages built on `proto/common.js` (Rings, Village and the other concepts) show a bar with Reopen and Stop plan. The classic map does not.
+- Reopen resumes the step's own session from its launch folder (claude only finds it there), or restarts from the brief if there is no transcript. Resuming it by hand in any tab also clears the flag.
+- Log: `~/.overworld/steps-log.jsonl` (opened, done, closed, reopened, stopped).
+- Not flagged: a tab still open whose agent has exited.
