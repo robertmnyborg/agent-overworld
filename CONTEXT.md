@@ -439,3 +439,11 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - New tabs from a capture did not change the front app (08:41:09 capture, same log).
 - Verified: stubbed page test (closed: 1, Enter, s, o send nothing; open: o opens the tab), hand-back in 4 simulated cases, console stays closed on reopen. Not verified: a real capture followed by typing in another app.
 - Open: Vorssaint has "Focus follows mouse" on, so moving the pointer over a window can also move the keyboard. It made 2 of the switches on 12-12 (08:41:04 Chrome, 08:42:17 cmux); its app switcher could also be the source.
+
+## 2026-12-13 (Village concept, prototype only)
+- Robert rejected Island, Harbor, Farm and Night City: "none of them have enough motion to really feel alive". New page `/proto/village.html` (2D canvas, no libraries): every moving thing is a session.
+- Motion = data. Working: labours at its hut, and the motion follows its last tool call (`/api/steps`: command = hammer, edit = bricks, read = lens); each new tool call throws one brick. New ask: walks to your door and joins the line, oldest first. Answered: takes a letter and walks back; dismissed or blocked: leaves without one; closed: walks off the map. Age: fidget under a day, wave from 1 day, jump with both arms from 3 days. Open an ask and that person steps up to you. Smoke = item touched in 24h, small runners = running subagents.
+- Arrivals since the last visit walk in on load (`localStorage ow.village.seen`). The page polls `/api/state` itself every 3s, because common.js leaves out working sessions whose item is dormant.
+- Verified at 1440x900 and 900x700: arrival, answer, dismiss and close staged on the live feed with sends blocked; held verb key does nothing; 60 fps; still under prefers-reduced-motion; 0 console errors. Screenshot and screencast in `.shots/` (gitignored: they show session names and this repo is public).
+- Found, not fixed (common.js, all views): after the panel has been open through one 5s refresh with the reply box focused, a verb acts on a stale copy of the ask, so it clears but the panel does not move on to the next ask.
+- Waits on: Robert demos it. Then ask whether to delete the four older concepts. Kill check: `village` opens in `~/.overworld/view-log.jsonl` near zero after a week = drop it.

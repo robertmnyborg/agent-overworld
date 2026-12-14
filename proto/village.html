@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overworld I: Village</title><link rel="icon" href="data:,">
+<!-- Every moving thing is a session. Working = labouring at its hut (the motion follows its last tool call, and each new
+     tool call throws one brick). Needs you = walks to your door and queues. Answered = takes a letter and goes back.
+     Nothing moves for decoration: smoke = touched in the last 24h, small runners = subagents. -->
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--mono:ui-monospace,Menlo,monospace;
+  --bg:#16302f;--head:rgba(13,28,29,.95);--panel:#122526;--line:#2c4a49;--fg:#f0efe6;--mut:#a3b8b2;--chip:#1f3b3b;--input:#0c1b1c;
+  --hot:#ff8a6b;--onhot:#2a0d05;--good:#7fd69a;--acc:#f0efe6;--onacc:#122526;--shadow:rgba(0,0,0,.45);--focus:#ffd76a;
+  --tuft:#22433f;--yard:#1c3a37;--yard-edge:#2b4f4a;--road:#39504a;--plaza:#43534d;--lane:#5a675d;--lane-edge:#36453f;
+  --wall:#8d8371;--wall-dark:#6d6557;--wall-live:#d9c7a0;--window:#24302f;--lit:#ffd76a;--glowin:rgba(255,205,100,.42);--glowout:rgba(255,205,100,0);--door:#3a2c24;
+  --wood:#a9794a;--brick:#e0855a;--smoke:rgba(220,230,225,.30);--dust:rgba(225,220,195,.45);--spark:#fff0b0;--steel:#cfd8d8;
+  --cast:rgba(0,0,0,.28);--boot:#20191a;--paper:#fffdf2;--ink:#2a2420;--me:#f7f4ea;--myroof:#c4553b;
+  --age0:#ffe08a;--age1:#ffb057;--age2:#ff7a5c;--onage:#2a1508;
+  --g0:#5fc9a8;--g1:#b79cf2;--g2:#f3c34f;--g3:#6fb2f5;--g4:#f08fb6;--g5:#b5bdb4;--g6:#f29b5e;--g7:#a8d45f;
+  --s0:#f3cfae;--s1:#d9a377;--s2:#a8714a;--s3:#6f4a33;--h0:#2b1d17;--h1:#6b3f22;--h2:#c9923f;--h3:#8c8f93}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui)}
+#c{position:fixed;top:44px;left:0;display:block}
+#bar{position:fixed;left:0;right:0;bottom:0;height:34px;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:3;
+  background:var(--head);border-top:1px solid var(--line);font:12px/1 var(--ui);color:var(--mut);white-space:nowrap}
+#news{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:34px;color:var(--fg)} #news em{font-style:normal;color:var(--mut);margin:0 14px 0 5px}
+#bar kbd{font:11px var(--mono);padding:2px 6px;border-radius:4px;background:var(--chip);color:var(--fg)}
+#line{position:fixed;left:0;top:44px;margin:0;padding:0;list-style:none;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (max-width:1100px){#key{display:none}}
+</style></head><body>
+<canvas id="c" role="img" aria-label="Village map of agent sessions. The list that follows holds the sessions waiting for you."></canvas>
+<ol id="line" aria-label="Sessions waiting for you, oldest first"></ol>
+<div id="bar"><span id="news" role="status"></span><span id="key">hammering = working &nbsp;·&nbsp; waving = waiting on you, wilder = longer &nbsp;·&nbsp; sitting = idle &nbsp;·&nbsp; smoke = touched in 24h</span><span><kbd>N</kbd> next in line &nbsp;<kbd>Esc</kbd> close</span></div>
+<script src="/proto/common.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), cv = $("c"), ctx = cv.getContext("2d");
+const css = getComputedStyle(document.documentElement);
+const C = new Proxy({}, { get: (m, k) => m[k] || (m[k] = css.getPropertyValue("--" + k).trim()) });
+const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const TAU = Math.PI * 2, PANEL = 440, FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif';
+
+// ---------- what is true right now ----------
+let sessions = new Map(), itemOf = new Map(), huts = new Map(), yards = [], L = null, selected = null;
+const actors = new Map(), bits = [], news = [];
+let seenAsks = JSON.parse(localStorage.getItem("ow.village.seen") || "null"), placed = false;
+
+async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); }
+// faster than the shared 5s poll, and it includes working sessions whose item is dormant (the shared feed drops those)
+async function pollState() {
+  const st = await getJSON("/api/state");
+  sessions = new Map(st.regions.flatMap(r => r.sessions).filter(s => s.agent).map(s => [s.id, s]));
+  sync();
+  await Promise.all([...sessions.values()].filter(s => s.status === "working").map(async s => {
+    const { steps } = await getJSON("/api/steps?surface=" + s.id), a = actors.get(s.id);
+    if (!a || !steps.length) return;
+    const fresh = a.stepAt ? steps.filter(x => x.kind === "tool" && x.at > a.stepAt).length : 0;
+    a.stepAt = steps[0].at; a.step = steps[0];
+    for (let i = 0; i < fresh; i++) a.throws.push(i * 0.45);
+  }));
+}
+async function pollItems() {
+  const gx = await getJSON("/api/galaxy");
+  itemOf = new Map(gx.planets.flatMap(p => (p.tabs || []).map(t => [t, { id: p.id, title: p.title, group: p.group }])));
+}
+const every = (fn, ms) => { const go = () => fn().catch(e => console.warn("poll failed", e.message)).then(() => setTimeout(go, ms)); return go(); };
+
+function say(title, what) { news.unshift({ title, what, at: Date.now() }); news.length = Math.min(news.length, 5); paintNews(); }
+function paintNews() {
+  const n = $("news"); n.replaceChildren();
+  if (!news.length) { n.textContent = "Watching. Arrivals and departures show up here."; return; }
+  for (const x of news) { const b = document.createElement("b"), e = document.createElement("em"); b.textContent = x.title; const s = Date.now() - x.at;
+    e.textContent = `${x.what}, ${s < 60e3 ? "just now" : OW.ago(x.at) + " ago"}`; n.append(b, e); }
+}
+
+// ---------- layout: your door and the line across the middle, one yard per goal above and below ----------
+function layout() {
+  const W = innerWidth, H = innerHeight - 44 - 34, data = OW.data;
+  const goals = data.goals.map(g => ({ id: g.id, title: g.title, tasks: g.tasks }));
+  const ids = new Set(goals.map(g => g.id)), want = new Map(goals.map(g => [g.id, new Map(g.tasks.map(t => [t.id, t]))]));
+  for (const s of sessions.values()) {
+    const it = itemOf.get(s.id), known = it && [...want.values()].some(m => m.has(it.id));
+    if (known || want.get("_unfiled")?.has("s:" + s.id) || !(s.status === "working" || actors.has(s.id))) continue;
+    const g = it && ids.has(it.group) ? it.group : "_unfiled";
+    if (!want.has(g)) { want.set(g, new Map()); goals.push({ id: g, title: "Not on a work item", tasks: [] }); ids.add(g); }
+    const id = it ? it.id : "s:" + s.id; want.get(g).set(id, { id, title: it ? it.title : s.title, off: true });
+  }
+  const sig = W + "x" + H + "|" + [...want].map(([g, m]) => g + ":" + [...m.keys()].sort().join()).join("|");
+  for (const [g, m] of want) for (const [id, t] of m) if (huts.has(id)) huts.get(id).task = t;
+  if (L && L.sig === sig) return false;
+  const ph = clamp(H * 0.42, 250, 360), rowH = (H - ph) / 2;
+  L = { sig, W, H, top: rowH, bottom: rowH + ph, ph };
+  // biggest yards first, each into the emptier row, then widths by item count
+  const rows = [[], []], load = [0, 0];
+  goals.map((g, i) => ({ ...g, n: want.get(g.id).size, col: C["g" + i % 8] })).sort((a, b) => b.n - a.n)
+    .forEach(g => { const r = load[0] <= load[1] ? 0 : 1; rows[r].push(g); load[r] += Math.sqrt(g.n) + 1.5; });
+  yards = []; const old = huts; huts = new Map();
+  rows.forEach((row, r) => {
+    let x = 12; const sum = row.reduce((s, g) => s + Math.sqrt(g.n) + 1.5, 0), room = W - 24 - 10 * (row.length - 1);
+    for (const g of row) {
+      const w = room * (Math.sqrt(g.n) + 1.5) / sum, y = r ? L.bottom + 16 : 8, h = rowH - 24;
+      const yard = { ...g, x, y, w, h, road: r ? L.bottom + 6 : L.top - 6 }; yards.push(yard);
+      const iw = w - 20, ih = h - 38, cols = Math.max(1, Math.round(Math.sqrt(g.n * iw / ih * 1.1))), rn = Math.ceil(g.n / cols);
+      const cw = iw / cols, ch = ih / rn, size = Math.min(cw * 0.56, ch * 0.5, 44);
+      [...want.get(g.id)].sort((a, b) => hash(a[0]) - hash(b[0])).forEach(([id, t], i) => {
+        const j = hash(id), hx = x + 10 + cw * (i % cols + 0.42 + (j % 100) / 900), hy = y + 32 + ch * (Math.floor(i / cols) + 0.72 + (j % 70) / 900);
+        huts.set(id, { id, task: t, x: hx, y: hy, size, yard, hue: j, bricks: old.get(id)?.bricks || 0, hit: 0 });
+      });
+      x += w + 10;
+    }
+  });
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+  L.dpr = dpr; L.me = { x: Math.min(212, W * 0.17), y: L.top + ph * 0.46 }; L.q0 = L.me.x + 96; L.ground = ground();
+  return true;
+}
+// the line snakes away from your door in three rows; slot 0 is the oldest ask
+function slot(i, n) {
+  const per = Math.max(Math.ceil(n / 3), 6), r = Math.min(2, Math.floor(i / per)), k = i - r * per, span = L.W - 62 - L.q0, gap = Math.min(112, span / (per - 1));
+  return { x: L.q0 + (r % 2 ? per - 1 - k : k) * gap, y: L.top + L.ph * (0.25 + r * 0.31), gap };
+}
+
+// ---------- sync: turn state changes into walks ----------
+function walk(a, pts, speed, wait = 0) {
+  if (motion.matches || !placed) { const p = pts[pts.length - 1]; a.x = p.x; a.y = p.y; a.path = []; return; }
+  a.path = pts; a.speed = speed; a.wait = wait;
+}
+const spotAt = h => ({ x: h.x + h.size * 0.86, y: h.y + 8 });
+const hutOf = s => huts.get((itemOf.get(s.id) || {}).id) || huts.get("s:" + s.id);
+let lineSig = "";
+function sync() {
+  const data = OW.data; if (!data) return;
+  const started = placed, moved = layout(), asks = data.asks.filter(a => sessions.has(a.id) && sessions.get(a.id).status !== "working"), place = new Map(asks.map((a, i) => [a.id, i]));
+  const byTask = new Map(data.asks.map(a => [a.id, a]));
+  for (const s of sessions.values()) {
+    const home = hutOf(s) || huts.get((byTask.get(s.id) || { task: {} }).task.id);
+    let a = actors.get(s.id);
+    if (!a) {
+      if (!home || s.exited && !place.has(s.id)) continue;
+      const p = spotAt(home), h = hash(s.id);
+      a = { id: s.id, x: p.x, y: p.y, path: [], wait: 0, step: null, throws: [], phase: h % 628 / 100, step0: 0, face: 1, skin: C["s" + h % 4], hair: C["h" + (h >> 3) % 4], hat: (h >> 5) % 3, role: null, fade: 1 };
+      actors.set(s.id, a);
+    }
+    a.s = s; a.home = home || a.home; a.col = a.home.yard.col; a.ask = byTask.get(s.id) || null;
+    a.helpers = (s.subagents || []).filter(x => x.status === "running").length;
+    const was = a.role, role = place.has(s.id) ? "ask" : s.status === "working" ? "work" : "idle";
+    a.role = role; a.leaving = false;
+    const i = place.get(s.id), sl = role === "ask" ? slot(i, asks.length) : null, desk = { x: L.me.x + 34, y: L.me.y + 10 };
+    const talking = role === "ask" && a.ask.task.id === selected && asks.find(x => x.task.id === selected).id === a.id;
+    const to = role === "ask" ? (talking ? desk : sl) : spotAt(a.home), key = `${role}|${Math.round(to.x)}|${Math.round(to.y)}`;
+    a.gap = sl ? sl.gap : 0; a.slot = i; a.talking = talking;
+    if (key === a.key) continue;
+    const before = a.key; a.key = key;
+    const road = a.home.yard.road, isNew = role === "ask" && was !== "ask" && (started || seenAsks && !seenAsks.includes(s.id));
+    if (role === "ask" && was !== "ask") {
+      if (!isNew) { a.x = to.x; a.y = to.y; a.path = []; continue; }
+      placed = true; a.arriving = true; say(s.title, "is coming to your door");
+      walk(a, [{ x: a.x, y: road }, { x: to.x, y: road }, to], 125, 0.3);
+    } else if (was === "ask" && role !== "ask") {
+      const back = [{ x: a.x, y: road }, { x: to.x, y: road }, to];
+      a.arriving = false;
+      if (role === "work") { if (!motion.matches) bits.push({ kind: "letter", from: { x: L.me.x, y: L.me.y - 24 }, a, t: 0, life: 0.8 }); a.letter = true; say(s.title, "got its answer and went back to work"); }
+      else say(s.title, "left the line");
+      walk(a, back, 150, role === "work" ? 0.85 : 0.2);
+    } else if (moved || !before) { a.x = to.x; a.y = to.y; a.path = []; }
+    else walk(a, [to], talking || (was === "ask" && Math.hypot(to.x - a.x, to.y - a.y) > 200) ? Math.max(260, Math.hypot(to.x - a.x, to.y - a.y) / 1.2) : 62, talking ? 0 : (i || 0) * 0.05);
+    if (was === "idle" && role === "work") say(s.title, "started working");
+    if (was === "work" && role === "idle") say(s.title, "finished");
+  }
+  for (const a of actors.values()) if (!a.leaving && sessions.size && !sessions.has(a.id)) {
+    a.leaving = true; a.role = "gone"; a.key = "gone"; say(a.s.title, "closed and left the village");
+    walk(a, [{ x: a.x, y: a.home.yard.road }, { x: a.x < L.W / 2 ? -40 : L.W + 40, y: a.home.yard.road }], 150);
+  }
+  placed = true;
+  seenAsks = data.asks.map(a => a.id); localStorage.setItem("ow.village.seen", JSON.stringify(seenAsks));
+  // the same line as real buttons, for Tab and screen readers
+  const sig = asks.map(a => a.id + a.title).join();
+  if (sig !== lineSig) {
+    lineSig = sig; const held = document.activeElement.dataset?.ask;
+    $("line").replaceChildren(...asks.map(a => { const li = document.createElement("li"), b = document.createElement("button"); b.dataset.ask = a.id;
+      b.textContent = `${a.title}, waiting ${OW.ago(a.at)}: ${a.text}`; b.onclick = () => OW.open(a.task.id); li.append(b); return li; }));
+    if (held) $("line").querySelector(`[data-ask="${held}"]`)?.focus();
+  }
+  if (motion.matches) draw(0);
+}
+
+// ---------- drawing ----------
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function oval(g, x, y, a, b, f) { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); g.fill(); }
+function halo(g, x, y, r) { const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, C.glowin); f.addColorStop(1, C.glowout); oval(g, x, y, r, r, f); }
+function text(g, s, x, y, f, size = 11, weight = 500, align = "center") { g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.fillStyle = f; g.fillText(s, x, y); }
+const fits = new Map();
+function fit(g, s, w, size, weight) {
+  const k = s + "|" + Math.round(w) + "|" + size + weight; if (fits.has(k)) return fits.get(k);
+  g.font = `${weight} ${size}px ${FONT}`; let o = s; while (o.length > 1 && g.measureText(o === s ? o : o + "…").width > w) o = o.slice(0, -1).trimEnd();
+  if (fits.size > 800) fits.clear(); o = o === s ? s : o + "…"; fits.set(k, o); return o;
+}
+// a name on up to two lines, the second one cut to fit
+function two(g, s, w) {
+  g.font = `550 11px ${FONT}`; const words = s.split(" "); let a = words.shift();
+  while (words.length && g.measureText(a + " " + words[0]).width <= w) a += " " + words.shift();
+  return [fit(g, a, w, 11, 550), ...(words.length ? [fit(g, words.join(" "), w, 11, 550)] : [])];
+}
+function ground() {
+  const o = document.createElement("canvas"); o.width = cv.width; o.height = cv.height; const g = o.getContext("2d"); g.scale(L.dpr, L.dpr);
+  g.fillStyle = C.bg; g.fillRect(0, 0, L.W, L.H);
+  g.strokeStyle = C.tuft; g.lineWidth = 1.5; g.lineCap = "round";
+  for (let i = 0; i < 420; i++) { const x = hash("x" + i) % L.W, y = hash("y" + i) % Math.round(L.H); g.beginPath(); g.moveTo(x - 3, y - 4); g.lineTo(x, y); g.lineTo(x + 3, y - 5); g.stroke(); }
+  for (const y of yards) { rr(g, y.x, y.y, y.w, y.h, 14); g.fillStyle = C.yard; g.fill(); g.strokeStyle = C["yard-edge"]; g.lineWidth = 1; g.stroke(); }
+  g.fillStyle = C.plaza; g.fillRect(0, L.top - 14, L.W, L.ph + 28); g.fillStyle = C.road; g.fillRect(0, L.top - 14, L.W, 16); g.fillRect(0, L.bottom - 2, L.W, 16);
+  const a = slot(0, 18), z = slot(5, 18), b = slot(6, 18), c = slot(12, 18), right = L.W - 50;
+  for (const [w, col] of [[44, C["lane-edge"]], [40, C.lane]]) { g.strokeStyle = col; g.lineWidth = w; g.lineJoin = g.lineCap = "round"; g.beginPath(); g.moveTo(L.me.x + 30, a.y - 4); g.lineTo(right, a.y - 4); g.lineTo(right, b.y - 4); g.lineTo(L.q0, b.y - 4); g.lineTo(L.q0, c.y - 4); g.lineTo(right, c.y - 4); g.stroke(); }
+  return o;
+}
+function house(g, x, y, w, wall, roof, lit) { // x,y = middle of the base
+  const h = w * 0.62;
+  g.fillStyle = C.cast; g.beginPath(); g.ellipse(x + 3, y, w * 0.62, w * 0.14, 0, 0, TAU); g.fill();
+  g.fillStyle = wall; g.fillRect(x - w / 2, y - h, w, h);
+  g.fillStyle = C["wall-dark"]; g.fillRect(x + w * 0.22, y - h, w * 0.28, h);
+  g.fillStyle = roof; g.beginPath(); g.moveTo(x - w * 0.62, y - h); g.lineTo(x - w * 0.3, y - h - w * 0.42); g.lineTo(x + w * 0.3, y - h - w * 0.42); g.lineTo(x + w * 0.62, y - h); g.closePath(); g.fill();
+  g.fillStyle = C.door; g.fillRect(x - w * 0.08, y - h * 0.66, w * 0.22, h * 0.66);
+  g.fillStyle = lit ? C.lit : C.window; g.fillRect(x - w * 0.38, y - h * 0.66, w * 0.2, h * 0.32);
+}
+// a person, feet at x,y. p: arms in radians (0 = hanging, PI = straight up), legs = walk phase, lift = jump height
+function person(g, x, y, k, p) {
+  const f = p.face || 1; g.save(); g.globalAlpha = p.alpha ?? 1;
+  oval(g, x, y, 9 * k * (1 - Math.min(0.5, (p.lift || 0) / 40)), 3 * k, C.cast);
+  g.translate(x, y - (p.lift || 0) * k); g.scale(k * f, k); g.rotate(p.lean || 0); g.lineCap = "round";
+  const hip = p.sit ? -5 : -11, sw = p.legs == null ? 0 : Math.sin(p.legs) * 5;
+  g.strokeStyle = C.boot; g.lineWidth = 4.2; g.beginPath();
+  if (p.sit) { g.moveTo(-2, hip); g.lineTo(8, -2); g.moveTo(1, hip); g.lineTo(10, -1); }
+  else { g.moveTo(-2.4, hip); g.lineTo(-2.4 + sw, -1 - Math.max(0, -Math.cos(p.legs || 0)) * (sw ? 2.5 : 0)); g.moveTo(2.4, hip); g.lineTo(2.4 - sw, -1 - Math.max(0, Math.cos(p.legs || 0)) * (sw ? 2.5 : 0)); } g.stroke();
+  const arm = (side, t, held) => { g.save(); g.translate(side * 5, hip - 11); g.rotate(-side * t); g.strokeStyle = p.col; g.lineWidth = 3.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 10); g.stroke(); oval(g, 0, 11.5, 2.2, 2.2, p.skin); if (held) held(g); g.restore(); };
+  arm(-1, p.armL || 0.15);
+  g.fillStyle = p.col; rr(g, -6.5, hip - 14, 13, 16, 5); g.fill();
+  oval(g, 0, hip - 20, 7, 7.2, p.skin);
+  g.fillStyle = p.hair; g.beginPath(); g.arc(0, hip - 21, 7.4, Math.PI * 0.95, Math.PI * 2.05); g.fill();
+  if (p.hat === 1) { g.fillStyle = p.col; g.beginPath(); g.moveTo(-8, hip - 23); g.lineTo(0, hip - 35); g.lineTo(8, hip - 23); g.fill(); }
+  if (p.hat === 2) { g.fillStyle = C.wood; g.fillRect(-10, hip - 25, 20, 2.6); g.fillRect(-5.5, hip - 31, 11, 7); }
+  oval(g, 2, hip - 19, 1.05, 1.3, C.ink); oval(g, 5.2, hip - 19, 1.05, 1.3, C.ink);
+  arm(1, p.armR || 0.15, p.held); g.restore();
+}
+const tools = {
+  hammer: g => { g.strokeStyle = C.wood; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, 11); g.lineTo(9, 14); g.stroke(); g.fillStyle = C.steel; g.fillRect(8, 9, 5, 10); },
+  trowel: g => { g.fillStyle = C.brick; g.fillRect(-4, 11, 10, 6); },
+  lens: g => { g.strokeStyle = C.steel; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 11); g.lineTo(3, 15); g.stroke(); g.beginPath(); g.arc(6, 19, 4.6, 0, TAU); g.stroke(); },
+  letter: g => { g.fillStyle = C.paper; g.fillRect(-5, 10, 11, 8); g.strokeStyle = C.hot; g.lineWidth = 1; g.strokeRect(-5, 10, 11, 8); },
+};
+// a session's last recorded step decides how it moves and what its caption says
+function doing(a) {
+  const s = a.step; if (!s) return ["hammer", "working"];
+  if (s.kind !== "tool") return ["think", "thinking"];
+  const [tool, rest = ""] = s.label.split(/:\s*(.*)/s), file = rest.split("/").pop().slice(0, 22);
+  if (/^Bash|Monitor/.test(tool)) return ["hammer", "running a command"];
+  if (/Edit|Write/.test(tool)) return ["trowel", "editing " + file];
+  if (/^(Read|Grep|Glob|LS)/.test(tool)) return ["lens", "reading " + file];
+  if (/Web|Search|Fetch/.test(tool)) return ["lens", "looking something up"];
+  if (/^(Agent|Task|Workflow)/.test(tool)) return ["think", "directing helpers"];
+  return ["hammer", "using " + tool.replace(/^mcp__/, "").split("__")[0].replace(/_/g, " ").slice(0, 22)];
+}
+const ageDays = a => a.ask && a.ask.at ? (Date.now() - a.ask.at) / OW.DAY : 0;
+const ageCol = d => d >= 3 ? C.age2 : d >= 1 ? C.age1 : C.age0;
+
+function pose(a, t) {
+  const p = { col: a.col, skin: a.skin, hair: a.hair, hat: a.hat, face: a.face }, w = t + a.phase, still = motion.matches;
+  if (a.path.length && a.wait <= 0) {
+    p.legs = a.step0; p.armL = Math.sin(a.step0) * 0.6; p.armR = -p.armL; p.lift = Math.abs(Math.sin(a.step0)) * 1.6;
+    if (a.letter) { p.armR = 1.5; p.held = tools.letter; } else if (a.arriving) p.armR = 2.5 + Math.sin(w * 9) * 0.4;
+    return p;
+  }
+  if (a.role === "work") {
+    const [k] = doing(a); p.face = -1;
+    if (k === "hammer") { const c = still ? 0.6 : (w * 1.7) % 1, up = c < 0.65 ? c / 0.65 : 1 - (c - 0.65) / 0.35; p.armR = 0.7 + up * 1.9; p.lean = 0.16 - up * 0.22; p.held = tools.hammer;
+      if (a.up > 0.5 && c < 0.1) spark(a); a.up = c; }
+    else if (k === "trowel") { const c = still ? 0 : Math.sin(w * 4); p.armR = 1.3 + c * 0.6; p.armL = 0.9 - c * 0.3; p.lean = 0.1 + c * 0.08; p.held = tools.trowel; }
+    else if (k === "lens") { p.dx = still ? 0 : Math.sin(w * 0.9) * 11; p.face = Math.cos(w * 0.9) > 0 ? 1 : -1; p.legs = still ? null : w * 7; p.armR = 1.5; p.lean = 0.14; p.held = tools.lens; }
+    else { p.dx = still ? 0 : Math.sin(w * 1.1) * 8; p.face = Math.cos(w * 1.1) > 0 ? 1 : -1; p.legs = still ? null : w * 5; p.armR = 2.3; p.think = true; }
+    return p;
+  }
+  if (a.role === "ask") {
+    const d = ageDays(a); p.face = a.talking || a.slot == null ? -1 : Math.floor(a.slot / Math.max(Math.ceil(OW.data.asks.length / 3), 6)) % 2 ? 1 : -1;
+    if (a.talking) { p.armR = still ? 1.2 : 1.1 + Math.sin(w * 5) * 0.5; p.armL = still ? 0.4 : 0.6 + Math.sin(w * 3.3) * 0.4; }
+    else if (d >= 3) { const j = still ? 0 : Math.max(0, Math.sin(w * 5.2)); p.lift = j * 9; p.armL = 2.6 + (still ? 0 : Math.sin(w * 13) * 0.45); p.armR = 2.6 + (still ? 0 : Math.cos(w * 13) * 0.45); }
+    else if (d >= 1) { p.armR = 2.6 + (still ? 0 : Math.sin(w * 7) * 0.5); p.lean = still ? 0 : Math.sin(w * 3.5) * 0.07; }
+    else if (d >= 1 / 24) { p.lean = still ? 0 : Math.sin(w * 1.6) * 0.06; p.armR = 1.1; p.armL = 0.9; p.lift = still ? 0 : Math.max(0, Math.sin(w * 6)) * 1.2; }
+    else p.lean = still ? 0 : Math.sin(w * 1.3) * 0.04;
+    return p;
+  }
+  p.sit = true; p.lean = still ? 0 : Math.sin(w * 0.8) * 0.05; p.alpha = 0.72; return p;
+}
+function spark(a) { for (let i = 0; i < 5; i++) bits.push({ kind: "spark", x: a.x - 14, y: a.y - 10, vx: -20 - Math.random() * 45, vy: -50 * Math.random() - 15, t: 0, life: 0.35 }); }
+
+function step(dt, t) {
+  for (const a of actors.values()) {
+    if (a.wait > 0) { a.wait -= dt; continue; }
+    let go = a.speed * dt;
+    while (a.path.length && go > 0) {
+      const p = a.path[0], dx = p.x - a.x, dy = p.y - a.y, d = Math.hypot(dx, dy);
+      if (Math.abs(dx) > 1) a.face = dx > 0 ? 1 : -1;
+      const m = Math.min(go, d); if (d) { a.x += dx / d * m; a.y += dy / d * m; } a.step0 += m * 0.16; go -= m;
+      if (d - m < 0.5) a.path.shift();
+      if (a.speed > 100 && Math.random() < dt * 9) bits.push({ kind: "dust", x: a.x, y: a.y, vx: 0, vy: -8, t: 0, life: 0.6 });
+    }
+    if (!a.path.length) { a.arriving = a.letter = false; if (a.leaving) { actors.delete(a.id); continue; } }
+    if (a.role === "work" && !a.path.length) {
+      a.throws = a.throws.map(x => x - dt);
+      if (a.throws.length && a.throws[0] <= 0) { a.throws.shift(); bits.push({ kind: "brick", from: { x: a.x, y: a.y - 26 }, h: a.home, t: 0, life: 0.65 }); }
+    }
+  }
+  for (const h of huts.values()) { h.hit = Math.max(0, h.hit - dt * 4); if (h.task.lastActive && Date.now() - h.task.lastActive < OW.DAY && Math.random() < dt * 0.9) bits.push({ kind: "smoke", x: h.x + h.size * 0.2, y: h.y - h.size * 1.05, vx: 3, vy: -11, t: 0, life: 2.6 }); }
+  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; if (b.vx != null) { b.x += b.vx * dt; b.y += b.vy * dt; if (b.kind === "spark") b.vy += 260 * dt; }
+    if (b.t >= b.life) { if (b.kind === "brick") { b.h.bricks++; b.h.hit = 1; } bits.splice(i, 1); } }
+}
+let cam = 0, hover = null, clock = 0;
+function draw(dt) {
+  if (!L) return;
+  const g = ctx, t = clock, open = !document.querySelector(".ow-panel").hidden;
+  // slide the village left only when the thing you opened would sit under the panel
+  const sel = selected && ([...actors.values()].find(a => a.talking) || huts.get(selected)), want = open && sel ? clamp(sel.x + 90 - (L.W - PANEL), 0, PANEL) : 0;
+  cam = motion.matches ? want : cam + (want - cam) * Math.min(1, dt * 7);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, cv.width, cv.height); g.setTransform(L.dpr, 0, 0, L.dpr, -cam * L.dpr, 0);
+  g.drawImage(L.ground, 0, 0, L.W, L.H);
+  const busy = new Set([...actors.values()].filter(a => a.role === "work").map(a => a.home));
+  for (const y of yards) { // counts come from the same actors you can see
+    const mine = [...actors.values()].filter(a => a.home.yard.id === y.id), w = mine.filter(a => a.role === "work").length, q = mine.filter(a => a.role === "ask").length;
+    oval(g, y.x + 16, y.y + 17, 4.5, 4.5, y.col); const sub = `${w ? w + " working · " : ""}${q ? q + " at your door · " : ""}${y.n} open`;
+    const name = fit(g, y.title, y.w - 44 - sub.length * 5.8, 13, 650); text(g, name, y.x + 27, y.y + 21.5, C.fg, 13, 650, "left"); text(g, sub, y.x + y.w - 12, y.y + 21.5, C.mut, 11, 500, "right");
+  }
+  const things = [];
+  for (const h of huts.values()) things.push([h.y, () => {
+    const on = busy.has(h), k = h.size * (on ? 1.4 : 1) * (1 + h.hit * 0.07);
+    if (on) halo(g, h.x, h.y - k * 0.3, k * 1.9);
+    if (h.task.id === selected) { g.strokeStyle = C.focus; g.lineWidth = 2; g.beginPath(); g.ellipse(h.x, h.y, k * 0.85, k * 0.28, 0, 0, TAU); g.stroke(); }
+    house(g, h.x, h.y, k, on ? C["wall-live"] : C.wall, h.yard.col, on);
+    for (let i = 0; i < Math.min(h.bricks, 24); i++) { g.fillStyle = C.brick; g.fillRect(h.x - k * 0.95 + (i % 3) * 6, h.y - 4 - Math.floor(i / 3) * 4.5, 5, 3.5); }
+  }]);
+  things.push([L.me.y - 14, () => house(g, L.me.x - 92, L.me.y + 18, 128, C["wall-live"], C.myroof, true)]);
+  things.push([L.me.y, () => { const talk = [...actors.values()].some(a => a.talking && !a.path.length); person(g, L.me.x, L.me.y + 8, 1.35, { col: C.me, skin: C.s0, hair: C.h1, armR: bits.some(b => b.kind === "letter") ? 2 : talk && !motion.matches ? 0.8 + Math.sin(t * 4) * 0.3 : 0.15 }); text(g, "You", L.me.x, L.me.y + 24, C.fg, 12, 700); }]);
+  for (const a of actors.values()) things.push([a.y, () => {
+    const inLine = a.role === "ask", k = inLine || a.path.length || a.role === "work" ? 1.15 : clamp(a.home.size / 38, 0.68, 0.95), p = pose(a, t), x = a.x + (p.dx || 0);
+    a.px = x; a.k = k;
+    if (hover === a || a.talking) { g.strokeStyle = C.focus; g.lineWidth = 2; g.beginPath(); g.ellipse(x, a.y, 14 * k, 5 * k, 0, 0, TAU); g.stroke(); }
+    if (a.arriving) halo(g, x, a.y - 18, 46);
+    person(g, x, a.y, k, p);
+    for (let i = 0; i < Math.min(a.role === "work" ? a.helpers : 0, 5); i++) { const q = (motion.matches ? 0 : t * 1.5) + i * TAU / Math.min(a.helpers, 5); person(g, a.home.x + Math.cos(q) * a.home.size * 1.25, a.home.y + 6 + Math.sin(q) * 10, k * 0.6, { col: a.col, skin: a.skin, hair: a.hair, legs: q * 8, face: Math.sin(q) > 0 ? -1 : 1, armL: 2.8, armR: 2.8 }); }
+    if (p.think) for (let i = 0; i < 3; i++) oval(g, x + 8 + i * 5, a.y - 42 * k - (motion.matches ? 0 : Math.max(0, Math.sin(t * 5 - i)) * 4), 1.8, 1.8, C.fg);
+    if (a.role === "idle" && !a.path.length && a.s.since && Date.now() - Date.parse(a.s.since) > OW.DAY) { const z = motion.matches ? 0.5 : (t * 0.35 + a.phase) % 1; g.globalAlpha = 1 - z; text(g, "z", x + 8 + z * 5, a.y - 26 * k - z * 12, C.mut, 10, 700); g.globalAlpha = 1; }
+  }]);
+  things.sort((a, b) => a[0] - b[0]).forEach(x => x[1]());
+  for (const b of bits) { const q = b.t / b.life;
+    if (b.kind === "spark") { g.globalAlpha = 1 - q; g.fillStyle = C.spark; g.fillRect(b.x, b.y, 2.2, 2.2); }
+    else if (b.kind === "dust") oval(g, b.x, b.y, 2 + q * 5, 1.5 + q * 3, (g.globalAlpha = 1 - q, C.dust));
+    else if (b.kind === "smoke") oval(g, b.x, b.y, 2 + q * 5, 2 + q * 5, (g.globalAlpha = 1 - q, C.smoke));
+    else { const to = b.kind === "brick" ? { x: b.h.x - b.h.size * 0.8, y: b.h.y - 6 } : { x: b.a.x, y: b.a.y - 28 }, x = b.from.x + (to.x - b.from.x) * q, y = b.from.y + (to.y - b.from.y) * q - Math.sin(q * Math.PI) * (b.kind === "brick" ? 30 : 70);
+      g.save(); g.translate(x, y); g.rotate(q * (b.kind === "brick" ? 6 : 12)); g.fillStyle = b.kind === "brick" ? C.brick : C.paper; g.fillRect(-6, -4, 12, 8); g.restore(); }
+    g.globalAlpha = 1; }
+  captions(g);
+}
+function captions(g) {
+  const taken = yards.map(y => [y.x, y.y, y.x + y.w, y.y + 28]), free = r => taken.every(o => r[0] > o[2] || r[2] < o[0] || r[1] > o[3] || r[3] < o[1]);
+  // line labels first, so a caption walking past covers them and not the reverse
+  for (const a of [...actors.values()].sort((a, b) => (a.role !== "ask" || a.arriving) - (b.role !== "ask" || b.arriving))) {
+    if (a.role === "work" || a.path.length && (a.arriving || a.letter)) {
+      const what = a.arriving ? "needs you" : a.letter ? "has its answer" : doing(a)[1], name = fit(g, a.s.title, 170, 12, 650); g.font = `650 12px ${FONT}`; let w = g.measureText(name).width; g.font = `500 11px ${FONT}`; w = Math.max(w, g.measureText(what).width) + 16;
+      const x = clamp(a.x, w / 2 + 6, L.W - w / 2 - 6), box = y => [x - w / 2, y, x + w / 2, y + 34], up = a.y - 92, ys = [up, a.y + 12, up - 37, a.y + 49, up - 74].filter(y => y > 2);
+      const y = ys.find(y => free(box(y))) ?? ys[0], r = box(y);
+      taken.push(r); rr(g, x - w / 2, y, w, 34, 8); g.fillStyle = C.panel; g.fill(); g.strokeStyle = a.arriving ? C.hot : a.col; g.lineWidth = 1.5; g.stroke();
+      text(g, name, x, y + 14, C.fg, 12, 650); text(g, what, x, y + 28, a.arriving ? C.hot : C.mut, 11);
+    } else if (a.role === "ask" && !a.arriving) {
+      const s = OW.ago(a.ask.at), d = ageDays(a); g.font = `700 11px ${FONT}`; const w = g.measureText(s).width + 10, y = a.y - 66;
+      rr(g, a.x - w / 2, y, w, 16, 8); g.fillStyle = ageCol(d); g.fill(); text(g, s, a.x, y + 12, C.onage, 11, 700);
+      if ((a.gap > 62 || a.talking || hover === a) && !a.path.length) two(g, a.s.title, a.talking ? 130 : a.gap - 6).forEach((l, i) => text(g, l, a.x + (a.talking ? 34 : 0), a.y + (a.talking ? 28 : 15) + i * 12, C.fg, 11, 550));
+    }
+  }
+}
+
+// ---------- loop and input ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (!motion.matches) { clock += dt; step(dt, clock); draw(dt); }
+  requestAnimationFrame(frame);
+}
+const hit = e => {
+  const x = e.offsetX + cam, y = e.offsetY; let best = null, bd = 1;
+  for (const a of actors.values()) { const d = Math.hypot((x - (a.px ?? a.x)) / 20, (y - a.y + 20) / 32); if (d < bd) { bd = d; best = a; } }
+  if (best) return best;
+  for (const h of huts.values()) if (Math.abs(x - h.x) < h.size * 0.6 && y < h.y + 4 && y > h.y - h.size * 1.1) return h;
+  return null;
+};
+const taskOf = o => { const id = o.ask ? o.ask.task.id : (o.home || o).id; return OW.data.goals.some(g => g.tasks.some(t => t.id === id)) ? id : null; };
+cv.addEventListener("pointermove", e => {
+  const o = hit(e), was = hover; hover = o; cv.style.cursor = o && taskOf(o) ? "pointer" : "default";
+  if (motion.matches && was !== o) draw(0);
+  if (!o) return OW.hideTip();
+  if (!o.s) return OW.showTip(e, o.task.title, o.task.off ? "Quiet item, a session is open on it" : o.task.lastActive ? `Open item, last active ${OW.ago(o.task.lastActive)} ago` : "Open item");
+  OW.showTip(e, o.s.title, o.role === "ask" ? `Waiting ${OW.ago(o.ask.at)}: ${o.ask.text}` : o.role === "work" ? `${doing(o)[1]}${o.helpers ? ` · ${o.helpers} helpers` : ""}` : "Idle, nothing needed");
+});
+cv.addEventListener("pointerleave", () => { hover = null; OW.hideTip(); });
+cv.addEventListener("click", e => { const o = hit(e), id = o && taskOf(o); if (id) OW.open(id); else OW.close(); });
+// a held key must not fire a verb on ask after ask
+addEventListener("keydown", e => { if (e.repeat && !e.target.closest?.("textarea,input")) e.stopImmediatePropagation(); }, true);
+addEventListener("resize", () => sync());
+motion.addEventListener("change", () => { for (const a of actors.values()) if (a.path.length) { const p = a.path.pop(); a.x = p.x; a.y = p.y; a.path = []; } bits.length = 0; sync(); });
+
+paintNews(); setInterval(paintNews, 20e3);
+(async () => {
+  await pollItems().catch(e => console.warn("items failed", e.message));
+  sessions = new Map((await getJSON("/api/state")).regions.flatMap(r => r.sessions).filter(s => s.agent).map(s => [s.id, s]));
+  OW.start("Overworld · Village", "village", (data, { selected: sel }) => { selected = sel; sync(); });
+  every(pollState, 3000); setTimeout(() => every(pollItems, 30e3), 30e3); requestAnimationFrame(frame);
+})().catch(e => { $("news").textContent = "Server unreachable: " + e.message; });
+</script></body></html>
