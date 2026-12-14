@@ -438,7 +438,7 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - White Hammerspoon Console window: opens when `open -a Hammerspoon` runs while it is already running. `hs.openConsoleOnDockClick(false)` stops that. Restart it in the background with `open -g -a Hammerspoon`.
 - New tabs from a capture did not change the front app (08:41:09 capture, same log).
 - Verified: stubbed page test (closed: 1, Enter, s, o send nothing; open: o opens the tab), hand-back in 4 simulated cases, console stays closed on reopen. Not verified: a real capture followed by typing in another app.
-- Open: Vorssaint has "Focus follows mouse" on, so moving the pointer over a window can also move the keyboard. It made 2 of the switches on 12-12 (08:41:04 Chrome, 08:42:17 cmux); its app switcher could also be the source.
+- Vorssaint "Focus follows mouse" turned off 2026-12-14 (Robert's decision). Vorssaint made switches on 12-12 (08:41:04 Chrome, 08:42:17 cmux) and on 12-14 at 09:02:14 (Chrome, while the capture box was open; 1 s later the box was in front again). That fits capture wd765585f, "attention changes while I'm writing". Not proven that the setting, rather than its app switcher, made them: confirm with a long typed capture. Backup of all settings: `~/.overworld/vorssaint-settings-2026-12-14.plist`; undo: quit Vorssaint, `defaults write com.vorssaint.utils focusFollowsMouseEnabled -bool true`, reopen.
 
 ## 2026-12-13 (Village concept, prototype only)
 - Robert rejected Island, Harbor, Farm and Night City: "none of them have enough motion to really feel alive". New page `/proto/village.html` (2D canvas, no libraries): every moving thing is a session.
