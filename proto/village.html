@@ -403,6 +403,9 @@ cv.addEventListener("pointerleave", () => { hover = null; OW.hideTip(); });
 cv.addEventListener("click", e => { const o = hit(e), id = o && taskOf(o); if (id) OW.open(id); else OW.close(); });
 // a held key must not fire a verb on ask after ask
 addEventListener("keydown", e => { if (e.repeat && !e.target.closest?.("textarea,input")) e.stopImmediatePropagation(); }, true);
+let acted = 0; // when you last answered from the panel
+addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && e.target.matches?.(".ow-reply") && e.target.value.trim()) acted = Date.now(); }, true);
+addEventListener("click", e => { if (e.target.closest?.(".ow-ask .ow-btn, .ow-ask .ow-chip")) acted = Date.now(); }, true);
 addEventListener("resize", () => sync());
 motion.addEventListener("change", () => { for (const a of actors.values()) if (a.path.length) { const p = a.path.pop(); a.x = p.x; a.y = p.y; a.path = []; } bits.length = 0; sync(); });
 
@@ -410,7 +413,15 @@ paintNews(); setInterval(paintNews, 20e3);
 (async () => {
   await pollItems().catch(e => console.warn("items failed", e.message));
   sessions = new Map((await getJSON("/api/state")).regions.flatMap(r => r.sessions).filter(s => s.agent).map(s => [s.id, s]));
-  OW.start("Overworld · Village", "village", (data, { selected: sel }) => { selected = sel; sync(); });
+  OW.start("Overworld · Village", "village", (data, { selected: sel }) => {
+    selected = sel; sync();
+    // common.js stays on a cleared ask when the panel outlived a refresh; after your own answer, call the next one up.
+    // Deferred, so when common.js does advance by itself nobody is skipped.
+    if (sel && Date.now() - acted < 10e3) setTimeout(() => {
+      const t = OW.data.goals.flatMap(g => g.tasks).find(t => t.id === sel);
+      if (OW.selected === sel && !(t && t.openAsks.length) && OW.data.asks.length) { acted = 0; OW.open(OW.data.asks[0].task.id); }
+    });
+  });
   every(pollState, 3000); setTimeout(() => every(pollItems, 30e3), 30e3); requestAnimationFrame(frame);
 })().catch(e => { $("news").textContent = "Server unreachable: " + e.message; });
 </script></body></html>
