@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Run an approved plan's steps in dependency order, one Claude tab per step.
+
+  steps.py add <plan> <id> "<tab title>" <brief.md> [--after id,id]   queue a step (opens nothing)
+  steps.py start <plan>                                               Robert approved the plan: open every step that waits on nothing
+  steps.py done <plan> <id> "<what was produced and the proof>"       run by the step's own session; opens the steps this unblocks
+  steps.py list [plan]
+  steps.py drop <plan>                                                forget a plan (open tabs stay open)
+
+State lives in ~/.overworld/steps.json. The map draws each waiting step next to the session it waits on.
+A step runs in the folder `add` was called from. Tabs open through spinoff.sh, so run start and done inside a cmux terminal.
+"""
+import argparse, fcntl, json, os, re, subprocess, sys, time
+from contextlib import contextmanager
+from pathlib import Path
+
+HOME = Path(os.environ.get("OVERWORLD_HOME", Path.home() / ".overworld"))
+STEPS = HOME / "steps.json"
+SPINOFF = os.environ.get("OVERWORLD_SPINOFF", str(Path(__file__).resolve().parent / "spinoff.sh"))
+
+
+def load():
+    return json.loads(STEPS.read_text()) if STEPS.is_file() else {}
+
+
+@contextmanager
+def locked():
+    """Two steps can finish at the same moment; the lock keeps a shared dependent from opening twice."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    with open(HOME / "steps.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        plans = load()
+        yield plans
+        save(plans)
+
+
+def save(plans):
+    tmp = STEPS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(plans, indent=1))
+    tmp.replace(STEPS)
+
+
+def fail(msg):
+    sys.exit(f"steps: {msg}")
+
+
+def add(a):
+    brief = Path(a.brief).resolve()
+    if not brief.is_file():
+        fail(f"brief not found: {brief}")
+    for name in (a.plan, a.id):
+        if not re.fullmatch(r"[\w-]+", name):
+            fail(f"use letters, digits, - and _ only: {name}")
+    with locked() as plans:
+        plan = plans.setdefault(a.plan, {"approved": None, "steps": {}})
+        if a.id in plan["steps"]:
+            fail(f"{a.plan}/{a.id} already exists")
+        # a step can only wait on one already queued, so a plan can never wait on itself in a circle
+        after = [x for x in a.after.split(",") if x]
+        missing = [x for x in after if x not in plan["steps"]]
+        if missing:
+            fail(f"add these first: {', '.join(missing)}")
+        plan["steps"][a.id] = {"title": a.title, "brief": str(brief), "cwd": os.getcwd(), "after": after,
+                               "state": "waiting", "surface": None, "result": None}
+        plan["approved"] = None  # a changed plan needs a fresh yes
+    print(f"queued {a.plan}/{a.id}" + (f" after {', '.join(after)}" if after else ""))
+
+
+def write_brief(plan_name, plan, sid):
+    """The step's own brief, what the steps before it produced, and how to report that it finished."""
+    step = plan["steps"][sid]
+    before = "".join(f"- {plan['steps'][x]['title']}: {plan['steps'][x]['result']}\n" for x in step["after"])
+    out = HOME / "handoffs" / f"step-{plan_name}-{sid}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(Path(step["brief"]).read_text().rstrip() + "\n"
+                   + (f"\n## What the earlier steps produced\n{before}" if before else "")
+                   + "\n## When this step is finished\nOnly after the Done means line holds and you have proof, run this once. "
+                     "It opens the steps that wait on this one. If you are stuck or need Robert, do not run it: say what you need.\n\n"
+                     f"    {Path(__file__).resolve()} done {plan_name} {sid} \"<what you produced, with paths or links, and the proof>\"\n")
+    return out
+
+
+def open_ready(name, plan, plans):
+    steps = plan["steps"]
+    for sid, s in steps.items():
+        if s["state"] != "waiting" or any(steps[x]["state"] != "done" for x in s["after"]):
+            continue
+        run = subprocess.run([SPINOFF, s["title"], str(write_brief(name, plan, sid))], cwd=s["cwd"], capture_output=True, text=True)
+        m = re.search(r"^spun off (\S+)", run.stdout, re.M)
+        if run.returncode or not m:
+            fail(f"could not open {name}/{sid}; it stays queued, run `steps.py start {name}` to retry. {run.stderr.strip()}")
+        s.update(state="running", surface=m[1], started=time.time())
+        save(plans)  # saved per tab: a later failure must not reopen this one
+        print(f"opened {name}/{sid} ({s['title']})")
+
+
+def plan_of(plans, name):
+    return plans.get(name) or fail(f"no plan named {name}")
+
+
+def start(a):
+    with locked() as plans:
+        plan = plan_of(plans, a.plan)
+        plan["approved"] = plan["approved"] or time.time()
+        save(plans)
+        open_ready(a.plan, plan, plans)
+
+
+def done(a):
+    with locked() as plans:
+        plan = plan_of(plans, a.plan)
+        step = plan["steps"].get(a.id) or fail(f"no step {a.id} in {a.plan}")
+        if step["state"] == "waiting":
+            fail(f"{a.plan}/{a.id} has not started")
+        if not a.result.strip():
+            fail("say what was produced and the proof")
+        step.update(state="done", result=a.result.strip(), finished=time.time())
+        save(plans)
+        print(f"done {a.plan}/{a.id}")
+        if plan["approved"]:
+            open_ready(a.plan, plan, plans)
+        else:
+            print("the plan changed since it was approved; nothing new opens until `start`")
+
+
+def show(a):
+    for name, plan in load().items():
+        if a.plan in (None, name):
+            print(f"{name}{'' if plan['approved'] else ' (not approved)'}")
+            for sid, s in plan["steps"].items():
+                print(f"  {s['state']:8} {sid}  {s['title']}" + (f"  after {', '.join(s['after'])}" if s["after"] else ""))
+
+
+def drop(a):
+    with locked() as plans:
+        plan_of(plans, a.plan)
+        del plans[a.plan]
+    print(f"dropped {a.plan}")
+
+
+def waiting():
+    """For the map: each waiting step of an approved plan, with the open tabs it waits on."""
+    out = []
+    for name, plan in load().items():
+        steps = plan["steps"]
+        for sid, s in steps.items():
+            on = [steps[x]["surface"] for x in s["after"] if steps[x]["state"] == "running"]
+            if plan["approved"] and s["state"] == "waiting" and on:
+                out.append({"id": f"{name}/{sid}", "plan": name, "title": s["title"], "on": on})
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(required=True)
+    for name, fn, args in (("add", add, ["plan", "id", "title", "brief"]), ("start", start, ["plan"]),
+                           ("done", done, ["plan", "id", "result"]), ("list", show, []), ("drop", drop, ["plan"])):
+        c = sub.add_parser(name)
+        c.set_defaults(fn=fn)
+        for x in args:
+            c.add_argument(x)
+        if name == "add":
+            c.add_argument("--after", default="")
+        if name == "list":
+            c.add_argument("plan", nargs="?")
+    a = p.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

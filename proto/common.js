@@ -75,7 +75,7 @@ const OW = (() => {
     const all = [...goals.values()].filter(g => g.tasks.length);
     for (const g of all) for (const t of g.tasks) t.goalTitle = g.title;
     const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
-    data = { history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
+    data = { steps: st.steps, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
       hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
     recount();
     return data;
