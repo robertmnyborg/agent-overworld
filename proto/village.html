@@ -4,7 +4,7 @@
 <!-- Every moving thing is a session. Working = labouring at its hut (the motion follows its last tool call, and each new
      tool call throws one brick). Needs you = walks to your door and queues. Answered = takes a letter and goes back.
      Nothing moves for decoration: smoke = touched in the last 24h, small runners = subagents.
-     Dotted arc = spun off (dots run parent to child); a letter in the air = one session messaging another. -->
+     Arc with an arrowhead = spun off, pointing at the new session; blue arc = a message in the last 10 minutes. -->
 <style>
 :root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--mono:ui-monospace,Menlo,monospace;
   --bg:#16302f;--head:rgba(13,28,29,.95);--panel:#122526;--line:#2c4a49;--fg:#f0efe6;--mut:#a3b8b2;--chip:#1f3b3b;--input:#0c1b1c;
@@ -14,14 +14,16 @@
   --wood:#a9794a;--brick:#e0855a;--smoke:rgba(220,230,225,.30);--dust:rgba(225,220,195,.45);--spark:#fff0b0;--steel:#cfd8d8;
   --cast:rgba(0,0,0,.28);--boot:#20191a;--paper:#fffdf2;--ink:#2a2420;--me:#f7f4ea;--myroof:#c4553b;
   --age0:#ffe08a;--age1:#ffb057;--age2:#ff7a5c;--onage:#2a1508;
-  --sky:#1b3340;--earth:#5a4536;--grass:#4f8a5b;--stone:#b7ab92;--step:#9c917b;--path:#d3c6a6;--sun:#ffdfae;--skylight:#a9cfe6;--under:#2b2f26;
-  --wall3:#eadbbd;--wall3off:#b9ad97;--thread:#ffe9a8;--outline:rgba(10,24,26,.82);--pill:rgba(13,28,29,.86);
+  --sky:#24485a;--skytop:#0e1d28;--earth:#5a4536;--grass:#4f8a5b;--stone:#b7ab92;--step:#9c917b;--path:#d3c6a6;--sun:#ffdfae;--skylight:#a9cfe6;--under:#2b2f26;
+  --wall3:#eadbbd;--wall3off:#b9ad97;--thread:#ffe9a8;--mail:#7cc8ff;--outline:rgba(10,24,26,.82);--pill:rgba(13,28,29,.86);
   --g0:#5fc9a8;--g1:#b79cf2;--g2:#f3c34f;--g3:#6fb2f5;--g4:#f08fb6;--g5:#b5bdb4;--g6:#f29b5e;--g7:#a8d45f;
   --s0:#f3cfae;--s1:#d9a377;--s2:#a8714a;--s3:#6f4a33;--h0:#2b1d17;--h1:#6b3f22;--h2:#c9923f;--h3:#5a5d61}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui)}
 #gl,#c{position:fixed;top:44px;left:0;display:block} #c{pointer-events:none}
-#kin{position:fixed;left:16px;bottom:50px;width:300px;max-height:38vh;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;z-index:3;padding:12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font:13px/1.4 var(--ui)}
-#kin h3{margin:0 0 6px;font-size:13px} #kin p{margin:2px 0 8px;color:var(--mut);font-size:12px}
+/* sits in the empty lower half of the side panel, so it covers nobody */
+#kin{position:fixed;right:18px;bottom:50px;width:414px;max-height:40vh;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;z-index:5;padding:12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font:13px/1.4 var(--ui)}
+body:has(#kin:not([hidden])) .ow-panel{padding-bottom:calc(40vh + 70px)}
+#kin h3{margin:10px 0 6px;font-size:12px;color:var(--mut);font-weight:600} #kin h3:first-child{margin-top:0} .ow-tip span{white-space:pre-line} #kin p{margin:2px 0 8px;color:var(--mut);font-size:12px}
 #kin button{display:block;width:100%;text-align:left;background:var(--chip);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font:600 13px var(--ui);cursor:pointer} #kin button:hover{border-color:var(--fg)} #kin button:disabled{cursor:default;opacity:.6}
 #bar{position:fixed;left:0;right:0;bottom:0;height:34px;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:3;
   background:var(--head);border-top:1px solid var(--line);font:12px/1 var(--ui);color:var(--mut);white-space:nowrap}
@@ -34,7 +36,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 <canvas id="c" role="img" aria-label="Village map of agent sessions. The list that follows holds the sessions waiting for you."></canvas>
 <ol id="line" aria-label="Sessions waiting for you, oldest first"></ol>
 <aside id="kin" aria-label="Sessions linked to the open one" hidden></aside>
-<div id="bar"><span id="news" role="status"></span><span id="key">waving = waiting on you &nbsp;·&nbsp; dotted arc = spun off &nbsp;·&nbsp; flying letter = message &nbsp;·&nbsp; smoke = touched in 24h</span><span><kbd>N</kbd> next in line &nbsp;<kbd>Esc</kbd> close &nbsp;<kbd>0</kbd> reset view</span></div>
+<div id="bar"><span id="news" role="status"></span><span id="key"><b style="color:var(--thread)">▶</b> spun off, points to the new session &nbsp;·&nbsp; <b style="color:var(--mail)">▶</b> message, last 10 min &nbsp;·&nbsp; drag moves, right-drag turns, scroll zooms</span><span><kbd>N</kbd> next &nbsp;<kbd>Z</kbd> undo &nbsp;<kbd>0</kbd> reset view &nbsp;<kbd>Esc</kbd> close</span></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script src="/proto/common.js"></script>
@@ -47,12 +49,13 @@ const C = new Proxy({}, { get: (m, k) => m[k] || (m[k] = css.getPropertyValue("-
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const TAU = Math.PI * 2, PANEL = 440, FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif';
+const TAU = Math.PI * 2, PANEL = 481, FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif';
 
 // ---------- what is true right now ----------
 let sessions = new Map(), itemOf = new Map(), huts = new Map(), yards = [], L = null, selected = null;
 const actors = new Map(), bits = [], news = [];
-let edges = [];
+let edges = [], down = 0;
+const MAIL = 600e3; // how long a message stays drawn
 let away = "", seenAsks = JSON.parse(localStorage.getItem("ow.village.seen") || "null"), placed = false;
 
 async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); }
@@ -69,6 +72,7 @@ async function pollState() {
     for (const x of since) if (x.label.startsWith("SendMessage:")) {
       const to = addressee(x.label.slice(12).trim(), a); if (!to) continue;
       say(a.s.title, "messaged " + to.s.title);
+      mails = mails.filter(m => Date.now() - m.at < MAIL && !(m.from === a.id && m.to === to.id)); mails.push({ from: a.id, to: to.id, at: Date.now() });
       if (!motion.matches) bits.push({ kind: "mail", from: a, a: to, t: 0, life: 2.4 });
     }
     a.stepAt = steps[0].at; a.step = steps[0];
@@ -78,21 +82,30 @@ async function pollState() {
 // messages are addressed by the tab's name at the time, so match on the start of the name; no match = no letter drawn
 const plainName = t => t.toLowerCase().replace(/\[[^\]]*\]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 function addressee(to, from) { const n = plainName(to); return n.length > 5 ? [...actors.values()].find(b => b !== from && (n.startsWith(plainName(b.s.title)) || plainName(b.s.title).startsWith(n))) : null; }
-// spin-off links of one session: the session it came from and the ones it started
-const kinOf = id => ({ up: edges.filter(e => e.child === id), down: edges.filter(e => e.parent === id) });
-function family(id) { const out = new Set([id]), todo = [id]; while (todo.length) { const x = todo.pop(); for (const e of edges) for (const y of e.parent === x ? [e.child] : e.child === x ? [e.parent] : []) if (!out.has(y)) { out.add(y); todo.push(y); } } return out; }
+// spin-offs between sessions on the map. A closed session in between is skipped over and counted (via)
+let links = [], mails = [];
+function relink() {
+  const up = new Map(edges.map(e => [e.child, e])); links = [];
+  for (const b of actors.values()) {
+    let e = up.get(b.id), via = 0; const first = e, seen = new Set([b.id]);
+    while (e && !actors.has(e.parent) && !seen.has(e.parent)) { seen.add(e.parent); e = up.get(e.parent); via++; }
+    if (e && actors.has(e.parent) && e.parent !== b.id) links.push({ from: e.parent, to: b.id, via, at: first.at });
+  }
+}
+function family(id) { const out = new Set([id]), todo = [id]; while (todo.length) { const x = todo.pop(); for (const l of links) for (const y of l.from === x ? [l.to] : l.to === x ? [l.from] : []) if (!out.has(y)) { out.add(y); todo.push(y); } } return out; }
 async function pollItems() {
   const gx = await getJSON("/api/galaxy");
   itemOf = new Map(gx.planets.flatMap(p => (p.tabs || []).map(t => [t, { id: p.id, title: p.title, group: p.group }])));
 }
-const every = (fn, ms) => { const go = () => fn().catch(e => console.warn("poll failed", e.message)).then(() => setTimeout(go, ms)); return go(); };
+const every = (fn, ms) => { const go = () => fn().then(() => { if (down) { down = 0; paintNews(); } }, e => { console.warn("poll failed", e.message); if (++down === 2) paintNews(); }).then(() => setTimeout(go, ms)); return go(); };
 
-function say(title, what) { news.unshift({ title, what, at: Date.now() }); news.length = Math.min(news.length, 5); paintNews(); }
+function say(title, what) { away = ""; news.unshift({ title, what, at: Date.now() }); news.length = Math.min(news.length, 5); paintNews(); }
 function paintNews() {
   const n = $("news"); n.replaceChildren();
+  if (down > 1) { n.textContent = "Can't reach the server. Showing the last known state, retrying."; return; }
   if (away) { const e = document.createElement("em"); e.style.marginLeft = 0; e.textContent = away; n.append(e); }
   else if (!news.length) n.textContent = "Press N to call the oldest person in line to your door.";
-  for (const x of news) { const b = document.createElement("b"), e = document.createElement("em"); b.textContent = x.title; const s = Date.now() - x.at;
+  for (const x of news.slice(0, 2)) { const b = document.createElement("b"), e = document.createElement("em"); b.textContent = x.title; const s = Date.now() - x.at;
     e.textContent = `${x.what}, ${s < 60e3 ? "just now" : OW.ago(x.at) + " ago"}`; n.append(b, e); }
 }
 
@@ -127,7 +140,7 @@ function layout() {
       const w = room * (Math.sqrt(g.n) + 1.5) / sum, y = r ? L.bottom + 36 : 0, h = rowH - 40;
       const yard = { ...g, x, y, w, h, road: r ? L.bottom - 22 : L.top + 22 }; yards.push(yard);
       const iw = w - 20, ih = h - 38, cols = Math.max(1, Math.round(Math.sqrt(g.n * iw / ih * 1.1))), rn = Math.ceil(g.n / cols);
-      const cw = iw / cols, ch = ih / rn, size = Math.min(cw * 0.6, ch * 0.5, 62);
+      const cw = iw / cols, ch = ih / rn, size = Math.min(cw * 0.6, ch * 0.5, 50);
       [...want.get(g.id)].sort((a, b) => hash(a[0]) - hash(b[0])).forEach(([id, t], i) => {
         const j = hash(id), hx = x + 10 + cw * (i % cols + 0.42 + (j % 100) / 900), hy = y + 32 + ch * (Math.floor(i / cols) + 0.72 + (j % 70) / 900);
         huts.set(id, { id, task: t, x: hx, y: hy, size, yard, hue: j, bricks: old.get(id)?.bricks || 0, hit: 0 });
@@ -135,7 +148,7 @@ function layout() {
       x += w + 10;
     }
   });
-  L.me = { x: 236, y: L.top + ph * 0.46 }; L.q0 = L.me.x + 104; buildGround();
+  L.me = { x: 236, y: L.top + ph * 0.15 }; L.q0 = L.me.x + 104; buildGround();
   return true;
 }
 // the line snakes away from your door in three rows; slot 0 is the oldest ask
@@ -180,12 +193,12 @@ function sync() {
     const road = a.home.yard.road, isNew = role === "ask" && was !== "ask" && (started || seenAsks && !seenAsks.includes(s.id));
     if (role === "ask" && was !== "ask") {
       if (!isNew) { a.x = to.x; a.y = to.y; a.path = []; continue; }
-      placed = true; a.arriving = true; say(s.title, "is coming to your door");
+      placed = true; a.arriving = !motion.matches; say(s.title, started && Date.now() - a.ask.at > 60e3 ? "is back in line" : "is coming to your door");
       walk(a, [{ x: a.x, y: road }, { x: to.x, y: road }, to], 125, 0.3);
     } else if (was === "ask" && role !== "ask") {
       const back = [{ x: a.x, y: road }, { x: to.x, y: road }, to];
       a.arriving = false;
-      if (role === "work") { if (!motion.matches) bits.push({ kind: "letter", from: L.me, a, t: 0, life: 0.8 }); a.letter = true; say(s.title, "got its answer and went back to work"); }
+      if (role === "work") { if (!motion.matches) bits.push({ kind: "letter", from: L.me, a, t: 0, life: 0.8 }); a.letter = !motion.matches; say(s.title, "got its answer and went back to work"); }
       else say(s.title, "left the line");
       walk(a, back, 150, role === "work" ? 0.85 : 0.2);
     } else if (!before && a.born) walk(a, [{ x: a.x, y: road }, { x: to.x, y: road }, to], 130, 0.4);
@@ -209,10 +222,10 @@ function sync() {
   if (sig !== lineSig) {
     lineSig = sig; const held = document.activeElement.dataset?.ask;
     $("line").replaceChildren(...asks.map(a => { const li = document.createElement("li"), b = document.createElement("button"); b.dataset.ask = a.id;
-      b.textContent = `${a.title}, waiting ${OW.ago(a.at)}: ${a.text}`; b.onclick = () => OW.open(a.task.id); li.append(b); return li; }));
+      b.textContent = `${a.title}, waiting ${OW.ago(a.at)}: ${a.text}`; b.onclick = () => OW.open(a.task.id); b.onfocus = () => { hover = actors.get(a.id) || null; if (motion.matches) draw(0); }; b.onblur = () => { hover = null; if (motion.matches) draw(0); }; li.append(b); return li; }));
     if (held) $("line").querySelector(`[data-ask="${held}"]`)?.focus();
   }
-  paintKin();
+  relink(); paintKin();
   if (motion.matches) draw(0);
 }
 
@@ -223,9 +236,10 @@ const gy = y => { const a = L.top, b = L.bottom; return y < a - 30 ? BACK : y < 
 const K = new Map(), col = k => K.get(k) || (K.set(k, new THREE.Color(k)), K.get(k));
 const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.98;
-const scene = new THREE.Scene(); scene.background = col(C.sky).clone(); scene.fog = new THREE.Fog(scene.background, 70, 190);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(col(C.sky), 70, 190);
+scene.background = (() => { const c = document.createElement("canvas"); c.width = 4; c.height = 256; const g = c.getContext("2d"), f = g.createLinearGradient(0, 0, 0, 256); f.addColorStop(0, C.skytop); f.addColorStop(0.75, C.sky); g.fillStyle = f; g.fillRect(0, 0, 4, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 200), controls = new OrbitControls(camera, glc);
-Object.assign(controls, { enableDamping: true, minPolarAngle: 0.35, maxPolarAngle: 1.25, minAzimuthAngle: -1, maxAzimuthAngle: 1, minDistance: 9, maxDistance: 130 });
+Object.assign(controls, { enableDamping: true, minPolarAngle: 0.35, maxPolarAngle: 1.25, minAzimuthAngle: -0.8, maxAzimuthAngle: 0.8, zoomToCursor: true, screenSpacePanning: false, mouseButtons: { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }, minDistance: 9, maxDistance: 130 });
 scene.add(new THREE.HemisphereLight(col(C.skylight), col(C.under), 1.25));
 const sun = new THREE.DirectionalLight(col(C.sun), 3.1); sun.position.set(-17, 19, 9); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
 Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 21, bottom: -21, near: 1, far: 60 }); scene.add(sun);
@@ -270,12 +284,13 @@ const P = {
   body: new Part(block(1, 0.72, 0.9, 0, 0.36), white(), 220), roof: new Part(gable(), white(), 220), chimney: new Part(block(0.15, 0.4, 0.15), white(), 220), door: new Part(block(0.24, 0.46, 0.05), white(), 220), pane: new Part(block(0.22, 0.2, 0.05), white({ roughness: 0.3 }), 220), lit: new Part(block(0.22, 0.2, 0.06), glow(), 60, false),
   brick: new Part(block(0.2, 0.11, 0.13), white(), 700), wood: new Part(block(0.05, 0.4, 0.05), white(), 60), steel: new Part(block(0.13, 0.13, 0.3), white({ metalness: 0.6, roughness: 0.35 }), 60), lens: new Part(new THREE.TorusGeometry(0.12, 0.022, 8, 20), white({ metalness: 0.5, roughness: 0.3 }), 60), paper: new Part(block(0.34, 0.24, 0.025), glow(), 60),
   halo: new Part(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), glow({ map: discTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 60, false), ring: new Part(new THREE.TorusGeometry(0.42, 0.03, 8, 36).rotateX(Math.PI / 2), glow(), 80, false),
-  bead: new Part(new THREE.SphereGeometry(1, 8, 6), glow(), 3000, false), puff: new Part(ball(1), white({ transparent: true, opacity: 0.35, depthWrite: false }), 500, false),
+  bead: new Part(new THREE.SphereGeometry(1, 8, 6), glow(), 3000, false), rim: new Part(new THREE.SphereGeometry(1, 8, 6), glow({ side: THREE.BackSide }), 3000, false), puff: new Part(ball(1), white({ transparent: true, opacity: 0.35, depthWrite: false }), 500, false),
 };
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
 const mx = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, "YXZ")), _s.set(sx, sy, sz));
 const on = (M, N) => new THREE.Matrix4().multiplyMatrices(M, N);
 
+const pale = new Map(), faded = c => { if (!pale.has(c)) { const k = "~" + c; K.set(k, col(c).clone().lerp(col(C.wall3off), 0.3)); pale.set(c, k); } return pale.get(c); }; // nobody working there: the roof steps back so people carry the colour
 function house(x, h, z, w, wall, roof, lit, turn = 0) {
   const M = mx(x, h, z, 0, turn, 0, w); P.body.put(M, wall); P.roof.put(on(M, mx(0, 0.72, 0)), roof); P.chimney.put(on(M, mx(0.3, 1.14, -0.1)), C["wall-dark"]);
   P.door.put(on(M, mx(0.12, 0.23, 0.45)), C.door); (lit ? P.lit : P.pane).put(on(M, mx(-0.25, 0.42, 0.45)), lit ? C.lit : C.window); if (lit) P.lit.put(on(M, mx(0.5, 0.42, 0.05, 0, Math.PI / 2)), C.lit);
@@ -328,6 +343,10 @@ function doing(a) {
 const ageDays = a => a.ask && a.ask.at ? (Date.now() - a.ask.at) / OW.DAY : 0;
 const ageCol = d => d >= 3 ? C.age2 : d >= 1 ? C.age1 : C.age0;
 
+function caption(a) { // [text, worrying]
+  const t = a.step ? Date.now() - Date.parse(a.step.at) : 0, what = doing(a)[1];
+  return t > 600e3 && a.step.kind !== "tool" ? ["quiet for " + OW.ago(Date.now() - t), true] : [what + (t > 60e3 ? " · " + OW.ago(Date.now() - t) : ""), false];
+}
 const toward = (a, o) => Math.atan2(o.x - a.x, o.y - a.y);
 function pose(a, t) {
   const p = { col: a.col, skin: a.skin, hair: a.hair, hat: a.hat }, w = t + a.phase, still = motion.matches;
@@ -401,8 +420,13 @@ function resetView(now) { const o = overview(); rest = null; go(o.T, o.P, now); 
 // opening someone moves the camera in on them; closing puts it back where you had it
 function aim(id) {
   if (!id) { if (rest) go(rest.T, rest.P); rest = null; return; }
+  if (briefs.kin) {
+    const at = [...family(briefs.id)].map(x => actors.get(x)).filter(Boolean).map(a => a.ask && a.ask.task.id === id ? L.me : a), X = at.map(a => a.x), Y = at.map(a => a.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
+    if (!rest) rest = { T: controls.target.clone(), P: camera.position.clone() };
+    const base = overview(), T = new THREE.Vector3(wx((x0 + x1) / 2), 0.5, wz((y0 + y1) / 2)); go(T, T.clone().add(base.P.sub(base.T).multiplyScalar(clamp(Math.max((x1 - x0) / (L.W * 0.55), (y1 - y0) / (L.H * 0.6)), 0.6, 1.3)))); return;
+  }
   if (!rest) rest = { T: controls.target.clone(), P: camera.position.clone() };
-  const o = OW.data.asks.some(a => a.task.id === id) ? { x: L.me.x + 110, y: L.me.y + 60 } : huts.get(id); if (!o) return;
+  const o = OW.data.asks.some(a => a.task.id === id) ? { x: L.me.x + 110, y: L.me.y + 90 } : huts.get(id); if (!o) return;
   const base = overview(), T = new THREE.Vector3(wx(o.x), gy(o.y) + 0.6, wz(o.y)); go(T, T.clone().add(base.P.sub(base.T).multiplyScalar(briefs.kin ? 0.72 : 0.56)));
 }
 controls.addEventListener("start", () => { tween = null; });
@@ -410,18 +434,36 @@ controls.addEventListener("change", () => { if (motion.matches && L && !drawing)
 let drawing = false;
 
 const headOf = a => new THREE.Vector3(wx(a.x), gy(a.y) + 1.35 * (a.k || 1), wz(a.y));
-// spin-off links: dots run from the session that did the spinning off to the one it started
+// a link on the map: evenly dotted, with the arrowhead drawn flat on top (overlay) so it reads in a still frame
+const above = a => headOf(a).add(new THREE.Vector3(0, a.role === "ask" && !a.arriving ? clamp(54 / (a.s2 ? a.s2.k : 45), 0.5, 1.9) : 0.2, 0));
+function arc(a, b, t, lift, r, c, gap) {
+  const A = above(a), B = above(b), d = A.distanceTo(B), top = Math.max(A.y, B.y) + Math.min(lift + d * 0.08, 1.9), my = top * 2 - (A.y + B.y) / 2, n = Math.round(clamp(d * gap, 8, 120));
+  const at = u => { const v = 1 - u; return new THREE.Vector3(A.x * v + B.x * u, v * v * A.y + 2 * u * v * my + u * u * B.y, A.z * v + B.z * u); };
+  for (let i = 0; i < n; i++) { const u = (i / n + (motion.matches ? 0 : t * 1.3 / d)) % 1; if (u > 0.95) continue; const q = at(u); P.bead.put(mx(q.x, q.y, q.z, 0, 0, 0, r), c); P.rim.put(mx(q.x, q.y, q.z, 0, 0, 0, r * 1.5), C.skytop); }
+  return at;
+}
+let drawn = [];
 function arcs(t) {
-  const star = focusId(), kin = star ? family(star) : null;
-  for (const e of edges) {
-    const a = actors.get(e.parent), b = actors.get(e.child); if (!a || !b) continue;
-    const A = headOf(a), B = headOf(b), d = A.distanceTo(B), top = Math.max(A.y, B.y) + 0.9 + d * 0.1, near = kin && kin.has(a.id), n = Math.round(clamp(d * 4.2, 14, 140));
-    for (let i = 0; i < n; i++) {
-      const u = (i / n + (motion.matches ? 0 : t * 1.3 / d)) % 1, v = 1 - u, y = v * v * A.y + 2 * u * v * (top * 2 - (A.y + B.y) / 2) + u * u * B.y;
-      const r = (near ? 0.085 : kin && kin.size > 1 ? 0.022 : 0.05) * (0.45 + u * 0.75); P.bead.put(mx(A.x * v + B.x * u, y, A.z * v + B.z * u, 0, 0, 0, r), near || !kin || kin.size < 2 ? C.thread : C.mut);
-    }
+  const star = focusId(), kin = star ? family(star) : null, lit = kin && kin.size > 1; drawn = [];
+  for (const l of links) {
+    const a = actors.get(l.from), b = actors.get(l.to); if (!a || !b) continue;
+    const near = lit && kin.has(a.id), c = near || !lit ? C.thread : C.mut; drawn.push({ at: arc(a, b, t, 0.7, near ? 0.075 : lit ? 0.028 : 0.042, c, l.via ? 1.8 : 3.4), c, size: near ? 13 : lit ? 7 : 10 });
+  }
+  for (const m of mails) {
+    const a = actors.get(m.from), b = actors.get(m.to), age = (Date.now() - m.at) / MAIL; if (!a || !b || age > 1) continue;
+    drawn.push({ at: arc(a, b, t, 0.25, 0.06 - age * 0.03, C.mail, 1.6), c: C.mail, size: 10, fade: 1 - age * 0.7 });
   }
   return kin;
+}
+function tip(g, at, u, size) { // a triangle at u, pointing along the arc
+  const p = at(u), q = at(u - 0.04), a = screen(p.x, p.y, p.z), b = screen(q.x, q.y, q.z), th = Math.atan2(a.y - b.y, a.x - b.x);
+  g.save(); g.translate(a.x, a.y); g.rotate(th); g.beginPath(); g.moveTo(size * 0.6, 0); g.lineTo(-size * 0.6, size * 0.6); g.lineTo(-size * 0.6, -size * 0.6); g.closePath(); g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = C.outline; g.stroke(); g.fill(); g.restore();
+}
+function arrows(g) {
+  for (const d of drawn) {
+    g.globalAlpha = d.fade || 1; g.fillStyle = d.c; for (const u of [0.35, 0.65]) tip(g, d.at, u, d.size * 0.7); tip(g, d.at, 1, d.size);
+    const o = d.at(0), s = screen(o.x, o.y, o.z); g.beginPath(); g.arc(s.x, s.y, d.size * 0.4, 0, TAU); g.lineWidth = 3; g.strokeStyle = C.outline; g.stroke(); g.fill(); g.globalAlpha = 1;
+  }
 }
 const focusId = () => hover && hover.s ? hover.id : selected ? ([...actors.values()].find(a => a.talking) || [...actors.values()].find(a => a.home.id === selected) || {}).id : null;
 
@@ -430,20 +472,21 @@ function draw(dt) {
   const t = clock, open = !document.querySelector(".ow-panel").hidden;
   if (tween) { tween.k = Math.min(1, tween.k + dt / 0.9); const k = 1 - Math.pow(1 - tween.k, 3); controls.target.lerpVectors(tween.T0, tween.T, k); camera.position.lerpVectors(tween.P0, tween.P, k); if (tween.k >= 1) tween = null; }
   controls.update();
+  { const T = controls.target, dx = clamp(T.x, -18, 18) - T.x, dz = clamp(T.z, -16, 17) - T.z; if (dx || dz) { T.x += dx; T.z += dz; camera.position.x += dx; camera.position.z += dz; } } // the map can't be dragged out of sight
   const want = open ? Math.min(PANEL, vw * 0.6) / 2 : 0; shift = motion.matches ? want : shift + (want - shift) * Math.min(1, dt * 7);
   if (shift > 0.5) camera.setViewOffset(vw, vh, shift, 0, vw, vh); else camera.clearViewOffset();
   camera.updateMatrixWorld();
 
-  const all = [...actors.values()], busy = new Set(all.filter(a => a.role === "work").map(a => a.home)), kin = arcs(t);
+  const all = [...actors.values()], lived = new Set(all.map(a => a.home)), busy = new Set(all.filter(a => a.role === "work").map(a => a.home)), kin = arcs(t);
   for (const h of huts.values()) {
-    const live = busy.has(h), w = h.size / U * (live ? 1.3 : 1) * (1 + h.hit * 0.06), x = wx(h.x), z = wz(h.y), g = gy(h.y) + 0.07;
-    house(x, g, z, w, live ? C.wall3 : C.wall3off, h.yard.col, live, (h.hue % 100 - 50) / 260);
+    const live = busy.has(h), home = lived.has(h), w = h.size / U * (live ? 1.3 : home ? 1 : 0.75) * (1 + h.hit * 0.06), x = wx(h.x), z = wz(h.y), g = gy(h.y) + 0.07;
+    house(x, g, z, w, live ? C.wall3 : C.wall3off, live ? h.yard.col : faded(h.yard.col), live, (h.hue % 100 - 50) / 260);
     if (live) P.halo.put(mx(x, g + 0.03, z + 0.2, 0, 0, 0, w * 1.9), C.fg); if (h.task.id === selected) P.ring.put(mx(x, g + 0.05, z, 0, 0, 0, w * 2), C.focus);
     for (let i = 0; i < Math.min(h.bricks, 24); i++) P.brick.put(mx(x - w * 0.82 + (i % 3) * 0.21, g + 0.06 + Math.floor(i / 3) % 4 * 0.115, z + 0.3 + Math.floor(i / 12) * 0.16, 0, (i * 37 % 10 - 5) / 40), C.brick);
     const q = screen(x, g, z + w * 0.4), q2 = screen(x + w * 0.6, g, z + w * 0.4); h.s2 = { x: q.x, y: q.y, w: q2.x - q.x };
   }
   const mz = wz(L.me.y), talk = all.some(a => a.talking && !a.path.length);
-  house(wx(L.me.x - 128), 0, mz - 1.1, 4, C.wall3, C.myroof, true, 0.22); P.halo.put(mx(wx(L.me.x), 0.09, mz, 0, 0, 0, 1.7), C.fg);
+  house(wx(L.me.x - 132), 0, mz + 0.5, 3.8, C.wall3, C.myroof, true, 0.22); P.halo.put(mx(wx(L.me.x), 0.09, mz, 0, 0, 0, 1.7), C.fg);
   person(wx(L.me.x), 0.05, mz, 1.3, talk ? Math.PI / 2 - 0.3 : 0.5, { col: C.me, skin: C.s0, hair: C.h1, fwd: true, armR: bits.some(b => b.kind === "letter") ? 2 : talk && !motion.matches ? 0.8 + Math.sin(t * 4) * 0.3 : 0.15 });
   for (const a of all) {
     const p = pose(a, t), x = wx(a.x + (p.dx || 0)), z = wz(a.y), g = gy(a.y) + 0.06, k = a.k = a.role === "ask" || a.path.length || a.role === "work" ? 1 : 0.8;
@@ -468,7 +511,7 @@ function draw(dt) {
 // names, ages and captions: flat text over the 3D scene so it stays sharp at any zoom
 function overlay(all, kin) {
   const g = ctx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, vw, vh);
-  const taken = [], free = r => taken.every(o => r[0] > o[2] || r[2] < o[0] || r[1] > o[3] || r[3] < o[1]);
+  const taken = [];
   for (const y of yards) { // counts come from the same actors you can see
     const mine = all.filter(a => a.home.yard.id === y.id), w = mine.filter(a => a.role === "work").length, q = mine.filter(a => a.role === "ask").length, z = wz(y.y) , h = (y.road > L.top + 30 ? FRONT : BACK) + 0.1;
     const a = screen(wx(y.x), h, z), b = screen(wx(y.x + y.w), h, z), sub = `${w ? w + " working · " : ""}${q ? q + " at your door · " : ""}${y.n} open`, room = b.x - a.x - 34;
@@ -476,47 +519,74 @@ function overlay(all, kin) {
     rr(g, a.x, py, W, 22, 11); g.fillStyle = C.pill; g.fill(); g.fillStyle = y.col; g.beginPath(); g.arc(a.x + 12, py + 11, 4, 0, TAU); g.fill();
     text(g, name, a.x + 22, py + 15.5, C.fg, 12.5, 700, "left"); if (both) text(g, sub, a.x + 34 + nw, py + 15, C.mut, 11, 500, "left"); taken.push([a.x, py, a.x + W, py + 22]);
   }
+  // which way the line moves: arrows on the floor at both turns and at the head
+  const per = Math.max(Math.ceil(all.filter(a => a.role === "ask").length / 3), 6), n3 = per * 3, floor = (x, y, dx, dy) => { const a = screen(wx(x), 0.06, wz(y)), b = screen(wx(x + dx), 0.06, wz(y + dy)), th = Math.atan2(b.y - a.y, b.x - a.x); g.save(); g.translate(a.x, a.y); g.rotate(th); g.strokeStyle = C.earth; g.lineWidth = 3; g.lineCap = g.lineJoin = "round"; g.beginPath(); g.moveTo(-5, -7); g.lineTo(4, 0); g.lineTo(-5, 7); g.stroke(); g.restore(); };
+  const e0 = slot(0, n3), e1 = slot(per, n3), e2 = slot(per * 2, n3); for (const k of [0.4, 0.6]) { floor(L.W - 41, e0.y + (e1.y - e0.y) * k, 0, -20); floor(L.q0 - 11, e1.y + (e2.y - e1.y) * k, 0, -20); } floor(L.q0 - 44, e0.y, -20, 0);
   const me = screen(wx(L.me.x), 0, wz(L.me.y) + 0.35); text(g, "You", me.x, me.y + 12, C.fg, 13, 750, "center", true);
   const loud = a => a.role === "work" || a.path.length && (a.arriving || a.letter || a.born) || hover === a || kin && kin.size > 1 && kin.has(a.id) && !a.talking;
   for (const a of all) {
     if (a.role === "ask" && !a.arriving) {
       const s = OW.ago(a.ask.at), d = ageDays(a), y = a.s2.top - 20 - a.lift * a.s2.k / 1.5; g.font = `700 11px ${FONT}`; const w = g.measureText(s).width + 10;
-      rr(g, a.s2.x - w / 2, y, w, 16, 8); g.fillStyle = ageCol(d); g.fill(); text(g, s, a.s2.x, y + 12, C.onage, 11, 700);
-      const gap = a.gap / U * a.s2.k / 1.5 / 0.75; if (gap > 46 && !a.talking && !a.path.length && !loud(a)) two(g, a.s.title, gap - 4).forEach((l, i) => text(g, l, a.s2.x, a.s2.y + 14 + i * 12, C.fg, 11, 600, "center", true));
+      rr(g, a.s2.x - w / 2, y, w, 16, 8); g.fillStyle = ageCol(d); g.fill(); text(g, s, a.s2.x, y + 12, C.onage, 11, 700); const y0 = a.s2.top - 20; taken.push([a.s2.x - w / 2, y0 - 2, a.s2.x + w / 2, y0 + 16]);
+      if (a.slot === 0 && !a.talking && !a.path.length) { g.font = `700 11px ${FONT}`; const nw = g.measureText("Next").width + 12, nx = a.s2.x - w / 2 - nw - 4; rr(g, nx, y, nw, 16, 8); g.fillStyle = C.focus; g.fill(); text(g, "Next", nx + nw / 2, y + 12, C.onage, 11, 700); taken.push([nx, y0, nx + nw, y0 + 16]); }
+      const gap = a.gap / U * a.s2.k / 1.5 / 0.75; if (gap > 34 && !(a.s2.k < 33 && a.slot % 2) && !a.talking && !a.path.length && !loud(a)) { // small window: every second name, so none touch the row below
+        // close up: two lines each. From afar: one line each, every second name a step lower, so both get twice the width
+        const near = gap > 96, low = !near && a.slot % 2, ls = near ? two(g, a.s.title, gap - 6) : [fit(g, a.s.title, gap * 2 - 10, 11, 600)];
+        ls.forEach((l, i) => text(g, l, a.s2.x, a.s2.y + 14 + (i + low) * 13, C.fg, 11, 600, "center", true)); g.font = `600 11px ${FONT}`; const lw = g.measureText(ls[0]).width / 2; taken.push([a.s2.x - lw, a.s2.y + 4 + low * 13, a.s2.x + lw, a.s2.y + 17 + (ls.length - 1 + low) * 13]);
+      }
     }
     if (a.think) text(g, ". ".repeat(1 + Math.floor(clock * 3) % 3), a.s2.x, a.s2.top - 4, C.fg, 18, 800, "center", true);
     if (a.role === "idle" && !a.path.length && a.s.since && Date.now() - Date.parse(a.s.since) > OW.DAY) { const z = motion.matches ? 0.3 : (clock * 0.35 + a.phase) % 1; g.globalAlpha = 1 - z; text(g, "z", a.s2.x + 8 + z * 5, a.s2.top + 4 - z * 14, C.fg, 11, 700); g.globalAlpha = 1; }
   }
-  for (const a of all.filter(loud).sort((x, y) => (y.role === "work") - (x.role === "work"))) { // boxes last, so they cover the line's names and not the reverse
-    const what = a.arriving ? "needs you" : a.letter ? "has its answer" : a.role === "work" ? doing(a)[1] : a.role === "ask" ? "waiting " + OW.ago(a.ask.at) : "idle";
-    const name = fit(g, a.s.title, 170, 12, 650); g.font = `650 12px ${FONT}`; let w = g.measureText(name).width; g.font = `500 11px ${FONT}`; w = Math.max(w, g.measureText(what).width) + 16;
-    const x = clamp(a.s2.x, w / 2 + 6, vw - w / 2 - 6), box = y => [x - w / 2, y, x + w / 2, y + 34], up = a.s2.top - (a.role === "ask" ? 58 : 42), ys = [up, a.s2.y + 8, up - 37, a.s2.y + 45, up - 74].filter(y => y > 2), y = ys.find(y => free(box(y))) ?? ys[0];
-    taken.push(box(y)); rr(g, x - w / 2, y, w, 34, 8); g.fillStyle = C.panel; g.fill(); g.strokeStyle = a.arriving ? C.hot : kin && kin.has(a.id) ? C.thread : a.col; g.lineWidth = 1.5; g.stroke();
-    text(g, name, x, y + 14, C.fg, 12, 650); text(g, what, x, y + 28, a.arriving ? C.hot : C.mut, 11);
+  arrows(g);
+  const star = focusId(), hit2 = r => taken.reduce((n, o) => n + Math.max(0, Math.min(r[2], o[2]) - Math.max(r[0], o[0])) * Math.max(0, Math.min(r[3], o[3]) - Math.max(r[1], o[1])), 0);
+  const boxes = [];
+  for (const a of all.filter(loud).sort((x, y) => (y.role === "work") - (x.role === "work"))) { // boxes last, each in the spot that covers least of what is already there
+    const [doingNow, worry] = a.role === "work" ? caption(a) : ["", false], state = a.arriving ? "needs you" : a.letter ? "has its answer" : a.role === "work" ? doingNow : a.role === "ask" ? "waiting " + OW.ago(a.ask.at) : "idle";
+    const up = links.find(l => l.to === star && l.from === a.id), dn = links.find(l => l.from === star && l.to === a.id), inKin = star && a.id !== star && kin && kin.has(a.id);
+    const what = (inKin ? (up ? "Parent · " : dn ? `Spin-off ${OW.ago(dn.at * 1000)} ago · ` : "Same family · ") : "") + state;
+    const name = fit(g, a.s.title, 180, 12, 650); g.font = `650 12px ${FONT}`; let w = g.measureText(name).width; g.font = `500 11px ${FONT}`; w = Math.max(w, g.measureText(what).width) + 16;
+    const top = a.s2.top - (a.role === "ask" ? 58 : 42), side = w / 2 + 26, spots = [[0, top], [0, a.s2.y + 8], [side, top + 24], [-side, top + 24], [0, top - 37], [side, a.s2.y - 6], [-side, a.s2.y - 6], [side, top - 20], [-side, top - 20], [0, a.s2.y + 45], [0, top - 74]]
+      .map(([dx, y]) => { const x = clamp(a.s2.x + dx, w / 2 + 6, vw - shift * 2 - w / 2 - 6), yy = clamp(y, 4, vh - 40); return [x - w / 2, yy, x + w / 2, yy + 34]; });
+    let best = 0, cost = Infinity; spots.forEach((r, i) => { const c = hit2(r) + i * 12 - (i === a.spot ? 90 : 0); if (c < cost) { cost = c; best = i; } }); a.spot = best;
+    const [x0, y] = spots[best], x = x0 + w / 2, edge = a.arriving || worry ? C.hot : inKin ? C.thread : a.col; taken.push(spots[best]);
+    if (best) { g.strokeStyle = edge; g.lineWidth = 1.5; g.beginPath(); g.moveTo(clamp(a.s2.x, x0 + 6, x0 + w - 6), clamp(a.s2.top, y, y + 34)); g.lineTo(a.s2.x, a.s2.top + 4); g.stroke(); }
+    boxes.push(() => { rr(g, x0, y, w, 34, 8); g.fillStyle = C.panel; g.fill(); g.strokeStyle = edge; g.lineWidth = 1.5; g.stroke();
+    text(g, name, x, y + 14, C.fg, 12, 650); text(g, what, x, y + 28, a.arriving || worry ? C.hot : C.mut, 11); });
   }
+  boxes.forEach(b => b());
 }
 
 // ---------- who spun off whom, for the session you opened ----------
 let briefs = { id: null, list: [] };
 const nameOf = id => (sessions.get(id) || {}).title || (edges.find(e => e.child === id) || {}).title;
-const kinLine = id => { const k = kinOf(id), up = k.up.map(e => nameOf(e.parent) || "a closed session"), dn = k.down.map(e => nameOf(e.child)); return (up.length ? ` · Spun off from ${up.join(", ")}` : "") + (dn.length ? ` · Spun off ${dn.join(", ")}` : ""); };
+const through = n => n ? `, through ${n} closed session${n > 1 ? "s" : ""}` : "";
+function kinOf(id) { // nearest open relatives first, then direct ones that have closed
+  const row = (other, e, via = 0) => ({ other, at: e.at, via }), gone = x => !actors.has(x);
+  const up = links.filter(l => l.to === id).map(l => row(l.from, l, l.via)), down = links.filter(l => l.from === id).map(l => row(l.to, l, l.via));
+  return { up: up.length ? up : edges.filter(e => e.child === id).map(e => row(e.parent, e)), down: [...down, ...edges.filter(e => e.parent === id && gone(e.child)).map(e => row(e.child, e))] };
+}
+const kinLine = id => { const k = kinOf(id), n = x => (nameOf(x.other) || "a closed session") + through(x.via); return (k.up.length ? `\nCame from: ${k.up.map(n).join(", ")}` : "") + (k.down.length ? `\nStarted: ${k.down.map(n).join(", ")}` : ""); };
 const goalOf = b => { const g = ((b || "").match(/## Goal\s+([^\n]+)/) || [])[1] || ""; return g.length > 110 ? g.slice(0, 109).replace(/\s+\S*$/, "") + "…" : g; };
 async function askBrief(sel) {
   const a = sel && [...actors.values()].find(a => (a.ask ? a.ask.task.id : a.home.id) === sel); briefs = { id: a ? a.id : null, list: [], kin: !!a && [...family(a.id)].filter(id => actors.has(id)).length > 1 }; kinSig = "";
-  if (!a || !kinOf(a.id).up.length && !kinOf(a.id).down.length) return;
+  if (!a || !edges.some(e => e.parent === a.id || e.child === a.id)) return;
   try { const d = await getJSON("/api/handoffs?surface=" + a.id); if (briefs.id === a.id) { briefs.list = d.handoffs.filter(h => h.kind === "spinoff"); paintKin(); } } catch (e) { console.warn("briefs failed", e.message); }
 }
 let kinSig = "";
 function paintKin() {
-  const box = $("kin"), id = selected && briefs.id, k = id ? kinOf(id) : { up: [], down: [] }, rows = [...k.up.map(e => ["Spun off from", e.parent, e]), ...k.down.map(e => ["Spun off", e.child, e])];
+  const box = $("kin"), id = selected && briefs.id, k = id ? kinOf(id) : { up: [], down: [] }, rows = [...k.up, ...k.down];
   box.hidden = !rows.length; if (!rows.length) return;
-  const sig = id + rows.map(r => r[1] + (sessions.get(r[1]) || {}).status + nameOf(r[1])).join() + briefs.list.length; if (sig === kinSig) return; kinSig = sig;
-  box.replaceChildren(Object.assign(document.createElement("h3"), { textContent: "Linked sessions" }));
-  for (const [how, other, e] of rows) {
-    const a = actors.get(other), to = a && taskOf(a), b = document.createElement("button"), p = document.createElement("p"), h = briefs.list.find(h => h.from === e.parent && h.to === e.child);
-    b.textContent = `${how} ${nameOf(other) || "a session that has closed"}`; b.disabled = !to; if (to) b.onclick = () => OW.open(to);
-    const state = !sessions.has(other) ? "closed" : !a ? "open, not on the map" : a.role === "ask" ? "waiting on you" : a.role === "work" ? "working now" : "idle";
-    p.textContent = `${OW.ago(e.at * 1000)} ago, ${state}.${h && goalOf(h.given) ? " Handed over: " + goalOf(h.given) : ""}`; box.append(b, p);
+  const sig = id + rows.map(r => r.other + (actors.get(r.other) || {}).role + nameOf(r.other)).join() + briefs.list.length; if (sig === kinSig) return; kinSig = sig;
+  box.replaceChildren();
+  for (const [head, list, isUp] of [["Came from", k.up, true], [`Started ${k.down.length}`, k.down, false]]) {
+    if (list.length) box.append(Object.assign(document.createElement("h3"), { textContent: head }));
+    for (const r of list) {
+      const a = actors.get(r.other), to = a && taskOf(a), b = document.createElement("button"), p = document.createElement("p"), h = !r.via && briefs.list.find(h => isUp ? h.from === r.other : h.to === r.other);
+      b.textContent = nameOf(r.other) || "A session that has closed"; b.disabled = !to; if (to) b.onclick = () => OW.open(to);
+      const state = !sessions.has(r.other) ? "closed" : !a ? "open, not on the map" : a.role === "ask" ? "waiting on you" : a.role === "work" ? "working now" : "idle";
+      p.textContent = `${isUp ? "This one started" : "Started"} ${OW.ago(r.at * 1000)} ago${through(r.via)}. ${state[0].toUpperCase() + state.slice(1)}.${h && goalOf(h.given) ? " Handed over: " + goalOf(h.given) : ""}`; box.append(b, p);
+    }
   }
 }
 
@@ -540,7 +610,7 @@ glc.addEventListener("pointermove", e => {
   if (motion.matches && was !== o) draw(0);
   if (!o) return OW.hideTip();
   if (!o.s) return OW.showTip(e, o.task.title, o.task.off ? "Quiet item, a session is open on it" : o.task.lastActive ? `Open item, last active ${OW.ago(o.task.lastActive)} ago` : "Open item");
-  OW.showTip(e, o.s.title, (o.role === "ask" ? `Waiting ${OW.ago(o.ask.at)}: ${o.ask.text}` : o.role === "work" ? `${doing(o)[1]}${o.helpers ? ` · ${o.helpers} helpers` : ""}` : "Idle, nothing needed") + kinLine(o.id));
+  OW.showTip(e, o.s.title, (o.role === "ask" ? `Waiting ${OW.ago(o.ask.at)}: ${o.ask.text}` : o.role === "work" ? `${caption(o)[0]}${o.helpers ? ` · ${o.helpers} helper${o.helpers > 1 ? "s" : ""}` : ""}` : "Idle, nothing needed") + kinLine(o.id));
 });
 glc.addEventListener("pointerleave", () => { hover = null; OW.hideTip(); });
 let downAt = null; glc.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY]; });
@@ -552,10 +622,11 @@ addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && e.tar
 addEventListener("click", e => { if (e.target.closest?.(".ow-ask .ow-btn, .ow-ask .ow-chip")) acted = Date.now(); }, true);
 addEventListener("resize", () => { resize(); draw(0); });
 addEventListener("keydown", e => { if (e.key === "0" && !e.metaKey && !e.ctrlKey && !e.target.closest?.("textarea,input")) resetView(); });
+addEventListener("keydown", e => { if (e.key !== "z" || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("textarea,input")) return; const t = document.querySelector(".ow-toast"), b = t && !t.hidden && t.querySelector(".ow-btn"); if (b) { e.preventDefault(); b.click(); } });
 motion.addEventListener("change", () => { for (const a of actors.values()) if (a.path.length) { const p = a.path.pop(); a.x = p.x; a.y = p.y; a.path = []; } bits.length = 0; sync(); });
 
 resize();
-window.village = { actors, news, huts: () => huts, edges: () => edges, renderer, camera, aim, frameCost: () => { const t = performance.now(); for (let i = 0; i < 30; i++) draw(0.016); return (performance.now() - t) / 30; } }; // for checks from the console
+window.village = { actors, news, huts: () => huts, edges: () => edges, links: () => links, mails: () => mails, renderer, camera, aim, frameCost: () => { const t = performance.now(); for (let i = 0; i < 30; i++) draw(0.016); return (performance.now() - t) / 30; } }; // for checks from the console
 paintNews(); setInterval(paintNews, 20e3);
 (async () => {
   await pollItems().catch(e => console.warn("items failed", e.message));
