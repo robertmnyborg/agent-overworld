@@ -1,5 +1,6 @@
--- Agent island: a small tab under the notch showing how many agent decisions wait, and any agent that finished or runs long.
--- Click it or press ctrl+alt+cmd+I to open; Esc or a click elsewhere closes. Page: proto/notch-live.html on the Overworld server.
+-- Agent island: a menu bar item showing how many agent decisions wait, and any agent that finished or runs long.
+-- Closed, it lives in the menu bar only (a tab under the notch covered Chrome's tabs). Click it or press ctrl+alt+cmd+I to open
+-- the panel under the notch; Esc or a click elsewhere closes. Page: proto/notch-live.html on the Overworld server.
 -- Off switch: remove the dofile line for this file in ~/.hammerspoon/init.lua and reload Hammerspoon.
 local URL = "http://127.0.0.1:7717/proto/notch-live.html"
 local CMUX = "com.cmuxterm.app"
@@ -14,12 +15,21 @@ local function place()
   local screen = hs.screen.primaryScreen()
   local full, usable = screen:fullFrame(), screen:frame()
   local w = size.open and OPEN_W or CLOSED_W
-  -- Over a full-screen app or video only an island opened with the hotkey shows.
-  local covered = not size.open and hs.spaces.spaceType(hs.spaces.activeSpaceOnScreen(screen)) == "fullscreen"
-  island.view:frame({x = full.x + (full.w - w) / 2, y = usable.y, w = w, h = size.visible and not covered and size.h or 1})  -- 1 px, not hidden: macOS suspends a hidden page's timers
-  island.view:alpha(covered and 0 or 1)
+  -- Closed, the page stays 1 px and invisible, not hidden: macOS suspends a hidden page's timers. The menu bar item shows the count.
+  island.view:frame({x = full.x + (full.w - w) / 2, y = usable.y, w = w, h = size.open and size.h or 1})
+  island.view:alpha(size.open and 1 or 0)
   island.view:show()
+  -- Short title: a long one gets pushed behind the notch. Full text in the tooltip.
+  local n = size.text and size.text:match("(%d+) to decide")
+  island.menu:setTitle(n and ("◆ " .. n) or (size.text and size.text ~= "" and "◆ !" or ""))
+  island.menu:setTooltip(size.text or "")
+  if size.visible and size.text and size.text ~= "" then island.menu:returnToMenuBar() else island.menu:removeFromMenuBar() end
 end
+
+island.menu = hs.menubar.new(false, "agent-island")
+island.menu:setClickCallback(function()
+  if loaded then island.view:evaluateJavaScript("islandToggle()") end
+end)
 
 island.apps = hs.application.watcher.new(function(_, event, app)
   if event == hs.application.watcher.activated and app and app:bundleID() ~= hs.processInfo.bundleID then lastApp = app end
@@ -35,7 +45,7 @@ local uc = hs.webview.usercontent.new("island")
 uc:setCallback(function(msg)
   local m = msg.body
   if m.a == "size" then
-    size = {open = m.open, visible = m.visible, h = m.h}
+    size = {open = m.open, visible = m.visible, h = m.h, text = m.text}
     place()
   elseif m.a == "opened" then
     hs.focus()

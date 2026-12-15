@@ -58,7 +58,7 @@ function draw(force){
  // Never rebuild under a half-typed answer: the poll redraws only when the content changed and the box is empty.
  if(h!==drawn&&(force||!$('in')?.value)){$('main').innerHTML=h;drawn=h}
  fit(!!pill)}
-function fit(visible){requestAnimationFrame(()=>host({a:'size',open,visible:visible||open,h:Math.ceil($('island').getBoundingClientRect().height)}))}
+function fit(visible){requestAnimationFrame(()=>host({a:'size',open,visible:visible||open,text:[...$('pill').children].map(e=>e.textContent).join(' · '),h:Math.ceil($('island').getBoundingClientRect().height)}))}
 let msgTimer;function say(s,o={}){const m=$('msg');m.className=o.bad?'bad':'';m.innerHTML=`<span>${esc(s)}</span>${o.undo?btn('undo','','Undo <kbd>Z</kbd>'):''}`;clearTimeout(msgTimer);msgTimer=setTimeout(()=>{m.innerHTML='';fit(true)},o.bad?15000:HOLD);fit(true)}
 const getState=async()=>{const d=await(await fetch('/api/state',{signal:AbortSignal.timeout(15000)})).json();if(d.error)throw new Error(d.error);return d.regions.flatMap(r=>r.sessions)};
 async function poll(){
