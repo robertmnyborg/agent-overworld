@@ -1825,7 +1825,12 @@ def resume(item_id, prompt="", transcript=None):
     tr, m = metas[0]
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
     wss = {ws["id"]: ws for w in tree["windows"] for ws in w["workspaces"]}
-    ws = wss.get(m["workspace"]) or next(x for x in wss.values() if x["title"] == SCRATCH)
+    ws = wss.get(m["workspace"])
+    if not ws:  # its workspace was closed: open in Scratch, then the session files itself the way a new capture does
+        ws = next(x for x in wss.values() if x["title"] == SCRATCH)
+        rules = CAPTURE_RULES.split("2. ", 1)[1].split("\n3. ", 1)[0]
+        prompt = (f"This session was reopened in Scratch because its old workspace is gone. First file this tab:\n{rules}\n"
+                  f"Workspaces by group (ref | title | tabs):\n{capture_listing(tree)}\n\n{prompt}")
     cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem}" + (f" {shlex.quote(prompt)}" if prompt else "")
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", m.get("cwd") or str(Path.home()),
                        "--command", cmd, "--focus", "false")
