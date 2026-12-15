@@ -1455,9 +1455,40 @@ def capture_listing(tree):
     return "\n".join("\n".join(lines) for lines in [*sections.values(), loose])
 
 
+COTHREAD = re.compile(r"^\s*/?cothread\s+(" + SLACK_LINK.pattern + r")\s*$", re.I)
+
+
+def cothread(link):
+    """'cothread <Slack thread link>' -> a new Claude tab that runs /cothread on it, unless a tab already owns that thread."""
+    key = slack_thread(link)
+    threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
+    tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
+    surfaces = {sf["id"]: (ws, sf) for w in tree["windows"] for ws in w["workspaces"] for p in ws["panes"] for sf in p["surfaces"]}
+    if threads.get(key) in surfaces:
+        ws, sf = surfaces[threads[key]]
+        return {"routed": "continued", "message": f"Already open in {ws['title']} / {sf['title']}", "reason": "this thread already has a tab",
+                "surface": threads[key], "workspace": ws["id"], "key": key}
+    scratch = next(ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == SCRATCH)
+    out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
+               "--command", f"{NEW_SESSION_COMMAND} {shlex.quote('/cothread ' + link)}", "--focus", "false")
+    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    if not surface:
+        raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
+    cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--", "Cothread")
+    threads[key] = surface.group(0)
+    THREADS.write_text(json.dumps(threads, indent=1))
+    print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> {surface.group(0)}", flush=True)
+    return {"routed": "new", "message": "Started a Cothread tab in Scratch. Approve its first post in that tab", "surface": surface.group(0),
+            "workspace": scratch["id"], "reason": "cothread", "key": key}
+
+
 def capture(text, route=True):
     """New note -> the tab that owns its Slack thread, else the work item it matches, else a new Claude tab in Scratch that
-    files itself. route=False skips both matches (used when Robert says a routing was wrong and wants a fresh tab)."""
+    files itself. route=False skips both matches (used when Robert says a routing was wrong and wants a fresh tab).
+    'cothread <Slack thread link>' skips all of that and starts /cothread on the thread."""
+    m = COTHREAD.match(text)
+    if m:
+        return cothread(m.group(1))
     key = slack_thread(text)
     threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
