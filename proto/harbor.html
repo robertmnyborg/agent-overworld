@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overworld F: Harbor</title>
+<!-- Hypothesis: Robert clears asks best as a FIFO queue worked one at a time, not as a map to browse.
+     Each open ask is a boat. Boats line up in a channel toward one dock; the boat at the dock is the oldest ask
+     under 7 days and its full text sits on the card. Asks waiting 7 days or more ride at a separate, red anchorage.
+     Working sessions are small sails out at sea. When an ask clears, its boat sails off and the next one docks. -->
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--mono:ui-monospace,Menlo,monospace;
+  --bg:#0b0d16;--head:rgba(10,11,20,.94);--panel:#11131d;--line:#2a2d3c;--fg:#eeeaf2;--mut:#9a97ad;--chip:#1c1e2b;--input:#0b0c14;
+  --hot:#f87171;--onhot:#160808;--good:#34d399;--acc:#ffd38a;--onacc:#1a1206;--shadow:rgba(0,0,0,.6);
+  --sky-top:#1c1d3d;--sky-mid:#6b3f6e;--sky-low:#e98a5b;--sun:#ffcf7a;--sun-glow:rgba(255,184,107,.35);
+  --water-top:#4b3a63;--water-mid:#25264a;--water-deep:#121428;--glint:rgba(255,196,128,.32);
+  --quay:#2a2730;--quay-top:#4a4350;--quay-edge:#5c5463;--bollard:#16141b;--pier:#6b5440;--pier-dark:#3e3026;
+  --hull:#c9c3d6;--hull-side:#8a84a0;--deck:#e7e2ef;--cabin:#3b3a55;--dock-hull:#ffd38a;--dock-side:#c99a52;--lamp:#ffe2a8;
+  --stale:#e0646a;--stale-side:#9c3f48;--anch-water:rgba(224,80,90,.13);--anch-line:#e0646a;--anch-text:#ffb3b5;
+  --flag:#ffd38a;--flag-stale:#ffe3e3;--sail:#dfe7ff;--sail-hull:#6f7aa3;--buoy-l:#f87171;--buoy-r:#34d399;--buoy-dim:rgba(255,255,255,.15);
+  --tower:#ece6f2;--tower-band:#d0545c;--rock:#1d1b26;--beam:rgba(255,226,168,.16);--label:#f4f0f8;--label-mut:#c9c3dc;--halo:#15162c;
+  --sel:#ffd38a;--card:rgba(17,18,30,.95);--card-line:#3a3a52;--key-line:#353850;--hud-line:#1e2030}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui)}
+#scene{position:fixed;top:44px;left:0;right:0;bottom:40px;overflow:hidden}
+body.with-panel #scene,body.with-panel #hud{right:var(--pw,481px)} body.with-panel #hud .lg{display:none}
+#sv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sky-a{stop-color:var(--sky-top)} .sky-b{stop-color:var(--sky-mid)} .sky-c{stop-color:var(--sky-low)}
+.wat-a{stop-color:var(--water-top)} .wat-b{stop-color:var(--water-mid)} .wat-c{stop-color:var(--water-deep)}
+.sun{fill:var(--sun)} .sunglow{fill:var(--sun-glow)} .glint{stroke:var(--glint);stroke-width:2;stroke-linecap:round}
+.quay{fill:var(--quay)} .quay-top{fill:var(--quay-top)} .quay-edge{stroke:var(--quay-edge);stroke-width:2} .bollard{fill:var(--bollard)}
+.pier{fill:var(--pier)} .pier-side{fill:var(--pier-dark)} .post{fill:var(--pier-dark)}
+.rock{fill:var(--rock)} .wall{fill:var(--rock)} .tower{fill:var(--tower)} .band{fill:var(--tower-band)} .lamp{fill:var(--lamp)} .beam{fill:var(--beam)}
+.anch{fill:var(--anch-water);stroke:var(--anch-line);stroke-width:1.5;stroke-dasharray:2 6;stroke-linecap:round}
+.anch-title{fill:var(--anch-text);font:650 12px var(--ui);letter-spacing:.08em} .anch-sub{fill:var(--anch-text);font:12px var(--ui);opacity:.8}
+.buoy{stroke:var(--halo);stroke-width:1} .buoy.l{fill:var(--buoy-l)} .buoy.r{fill:var(--buoy-r)} .buoy.dim{fill:var(--buoy-dim);stroke:none}
+.sea-lbl{fill:var(--label-mut);font:12px var(--ui)}
+.boat{cursor:pointer;transition:transform 1.1s cubic-bezier(.3,.7,.25,1),opacity 1.1s}
+.boat .hull{fill:var(--hull-side)} .boat .deck{fill:var(--hull)} .boat .cabin{fill:var(--cabin)} .boat .mast{stroke:var(--cabin);stroke-width:2}
+.boat .flag{fill:var(--flag)} .boat .refl{fill:var(--hull);opacity:.12} .boat .hit{fill:transparent}
+.boat.dock .hull{fill:var(--dock-side)} .boat.dock .deck{fill:var(--dock-hull)} .boat.dock .refl{fill:var(--dock-hull);opacity:.25}
+.boat .glow{fill:var(--lamp);opacity:0} .boat.dock .glow{opacity:.22}
+.boat.stale .hull{fill:var(--stale-side)} .boat.stale .deck{fill:var(--stale)} .boat.stale .flag{fill:var(--flag-stale)} .boat.stale .refl{fill:var(--stale)}
+.boat .ring{fill:none;stroke:var(--sel);stroke-width:2;opacity:0} .boat.sel .ring{opacity:1}
+.boat:hover .deck{filter:brightness(1.12)}
+.boat.leaving{opacity:0;pointer-events:none}
+.sail .shull{fill:var(--sail-hull)} .sail .ssail{fill:var(--sail)} .sail{cursor:default}
+.lbl{font:12.5px var(--ui);fill:var(--label);paint-order:stroke;stroke:var(--halo);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.lbl .age{fill:var(--acc);font-weight:600} .lbl.stale .age{fill:var(--anch-text)} .lbl.small{font-size:11.5px}
+.lbl.more{fill:var(--label-mut)}
+#tally{position:absolute;left:16px;top:12px;padding:8px 14px 9px;border-radius:12px;background:var(--card);border:1px solid var(--card-line);pointer-events:none;white-space:nowrap}
+#tally b{display:block;font-size:20px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+#tally span{display:block;font-size:12px;color:var(--mut);margin-top:1px}
+#card{position:absolute;left:16px;bottom:14px;box-sizing:border-box;padding:14px 18px 14px;border-radius:14px;background:var(--card);
+  border:1px solid var(--card-line);box-shadow:0 14px 40px var(--shadow);font:14px/1.45 var(--ui)}
+.c-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.c-where{font-weight:650;color:var(--acc);text-transform:uppercase;letter-spacing:.08em} .c-where.stale{color:var(--anch-text)}
+.c-age{margin-left:auto;font-weight:650;color:var(--acc);font-size:13px} .c-age.stale{color:var(--hot)}
+.c-tag{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--chip);color:var(--fg)} .c-tag.flag{background:var(--flag);color:var(--onacc)}
+.c-goal{margin-top:8px;font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-title{margin:1px 0 4px;font-size:20px;line-height:1.25;font-weight:650}
+.c-sess{font-size:12px;color:var(--mut);margin:0 0 4px}
+.c-text{margin:6px 0 10px;font-size:15px;color:var(--fg);max-height:6.6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.c-keys{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.c-btn{border:1px solid var(--line);background:var(--chip);color:var(--fg);border-radius:8px;padding:6px 10px;cursor:pointer;font:13px var(--ui);display:inline-flex;gap:7px;align-items:center}
+.c-btn:hover{border-color:var(--fg)} .c-btn.primary{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.c-btn:disabled{opacity:.35;cursor:not-allowed}
+.c-btn kbd,#hud kbd{font:11px var(--mono);padding:1px 5px;border-radius:4px;background:var(--chip);border:1px solid var(--key-line);color:var(--fg)}
+.c-btn.primary kbd{background:transparent;border-color:var(--onacc);color:var(--onacc)}
+.c-then{margin-left:4px}
+#hud{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:3;display:flex;align-items:center;gap:16px;padding:0 16px;box-sizing:border-box;
+  background:var(--head);border-top:1px solid var(--hud-line);font:12px var(--ui);color:var(--mut);overflow:hidden;white-space:nowrap}
+#hud .flex{flex:1;min-width:8px} #hud .lg{display:flex;align-items:center;gap:6px} #hud svg{display:block}
+#hud .lg i{width:14px;height:6px;border-radius:2px 2px 5px 5px;display:inline-block}
+#hud .q{background:var(--hull)} #hud .d{background:var(--dock-hull)} #hud .s{background:var(--stale)} #hud .w{background:var(--sail)}
+#hud .keys{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:1100px){#hud .lg.opt{display:none}}
+</style>
+</head><body>
+<div id="scene"><svg id="sv" aria-label="Harbor: each open ask is a boat"></svg><div id="tally"></div><div id="card"></div></div>
+<div id="hud"></div>
+<script src="/proto/common.js"></script>
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const STALE = 7 * OW.DAY, MAX_QUEUE = 12;
+const reducedMQ = matchMedia("(prefers-reduced-motion: reduce)");
+const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+const svgEl = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; };
+const sceneEl = document.getElementById("scene"), sv = document.getElementById("sv"), card = document.getElementById("card"), tally = document.getElementById("tally");
+
+let last = null, selId = null, lastSelTask = null, geo = null;
+const boats = new Map(), sails = new Map();
+let layers = null;
+
+// ---------- the queue: channel = asks under 7 days, oldest at the dock; anchorage = 7 days or more ----------
+function split(data) {
+  const now = Date.now();
+  const queue = [], anch = [];
+  for (const a of data.asks) ((now - (a.at || now)) >= STALE ? anch : queue).push(a);
+  // with nothing in the channel, the oldest boat at anchorage is towed to the dock
+  const order = queue.length ? [...queue, ...anch] : anch.slice();
+  return { queue, anch, order, docked: order[0] || null };
+}
+
+// ---------- static scene, rebuilt when the size changes ----------
+function buildStatic(W, H) {
+  sv.replaceChildren();
+  sv.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const defs = svgEl("defs", {}, sv);
+  const sky = svgEl("linearGradient", { id: "gsky", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  svgEl("stop", { offset: "0", class: "sky-a" }, sky); svgEl("stop", { offset: ".62", class: "sky-b" }, sky); svgEl("stop", { offset: "1", class: "sky-c" }, sky);
+  const wat = svgEl("linearGradient", { id: "gwat", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  svgEl("stop", { offset: "0", class: "wat-a" }, wat); svgEl("stop", { offset: ".35", class: "wat-b" }, wat); svgEl("stop", { offset: "1", class: "wat-c" }, wat);
+
+  const tallyW = tally.offsetWidth || 220, tallyH = tally.offsetHeight || 54;
+  const horizon = Math.round(Math.max(tallyH + 34, H * 0.17));
+  const cardH = card.offsetHeight || 200;
+  const quayTop = Math.round(H - cardH - 34);
+  const pierX = Math.round(Math.max(W * 0.40, Math.min(W * 0.5, 300)));
+  const dock = { x: pierX + 46, y: quayTop - 64 };
+  const far = { x: Math.round(Math.max(dock.x + 120, W * 0.80)), y: horizon + 22 };
+  const lh = { x: Math.min(16 + tallyW + 34, pierX - 40), y: horizon + 46 };
+  const anch = { x: 16, y: lh.y + 26, w: Math.max(80, pierX - 50 - 16), h: Math.max(60, quayTop - 20 - (lh.y + 26)) };
+  geo = { W, H, tallyW: tally.offsetWidth, horizon, quayTop, pierX, dock, far, lh, anch };
+
+  svgEl("rect", { x: 0, y: 0, width: W, height: horizon + 1, fill: "url(#gsky)" }, sv);
+  const sunX = Math.round(W * 0.62);
+  svgEl("circle", { cx: sunX, cy: horizon, r: 70, class: "sunglow" }, sv);
+  svgEl("circle", { cx: sunX, cy: horizon + 4, r: 26, class: "sun" }, sv);
+  svgEl("rect", { x: 0, y: horizon, width: W, height: H - horizon, fill: "url(#gwat)" }, sv);
+  // sun path on the water
+  for (let i = 0; i < 9; i++) { const y = horizon + 8 + i * i * 4.2, w = 26 + i * 9; if (y > quayTop - 10) break; svgEl("line", { x1: sunX - w / 2 + (i % 2) * 6, x2: sunX + w / 2 - (i % 3) * 5, y1: y, y2: y, class: "glint" }, sv); }
+
+  // breakwater + lighthouse (the tally card sits in the sky beside it)
+  svgEl("path", { d: `M0 ${lh.y + 6} L${lh.x - 14} ${lh.y + 2} L${lh.x + 18} ${lh.y + 6} L${lh.x + 14} ${lh.y + 14} L0 ${lh.y + 16} Z`, class: "wall" }, sv);
+  svgEl("path", { d: `M${lh.x - 9} ${lh.y + 2} L${lh.x - 6} ${lh.y - 58} L${lh.x + 6} ${lh.y - 58} L${lh.x + 9} ${lh.y + 2} Z`, class: "tower" }, sv);
+  for (const y of [-14, -36]) svgEl("rect", { x: lh.x - 8.5, y: lh.y + y, width: 17, height: 7, class: "band" }, sv);
+  svgEl("rect", { x: lh.x - 7, y: lh.y - 70, width: 14, height: 12, rx: 2, class: "lamp" }, sv);
+  svgEl("path", { d: `M${lh.x - 9} ${lh.y - 70} L${lh.x} ${lh.y - 79} L${lh.x + 9} ${lh.y - 70} Z`, class: "band" }, sv);
+  const beam = svgEl("path", { d: `M${lh.x} ${lh.y - 64} L${lh.x + 260} ${lh.y - 92} L${lh.x + 260} ${lh.y - 36} Z`, class: "beam" }, sv);
+  if (!reducedMQ.matches) {
+    const an = svgEl("animateTransform", { attributeName: "transform", type: "rotate", values: `-14 ${lh.x} ${lh.y - 64};18 ${lh.x} ${lh.y - 64};-14 ${lh.x} ${lh.y - 64}`, dur: "9s", repeatCount: "indefinite" }, beam);
+    an.setAttribute("calcMode", "spline"); an.setAttribute("keySplines", ".45 0 .55 1;.45 0 .55 1");
+  }
+
+  // anchorage: red-tinted water roped off behind the breakwater
+  svgEl("rect", { x: anch.x, y: anch.y, width: anch.w, height: anch.h, rx: 18, class: "anch" }, sv);
+
+  // channel buoys from the dock out to sea
+  const nb = 9;
+  for (let i = 1; i <= nb; i++) {
+    const t = i / (nb + 1), p = lerp(dock, far, t), s = 1 - 0.6 * t, o = perp(dock, far, 46 * s);
+    svgEl("circle", { cx: p.x + o.x, cy: p.y + o.y, r: 3.2 * s + 1, class: "buoy l" }, sv);
+    svgEl("circle", { cx: p.x - o.x, cy: p.y - o.y, r: 3.2 * s + 1, class: "buoy r" }, sv);
+  }
+
+  // pier from the quay out to the dock
+  const pw = 34;
+  svgEl("path", { d: `M${pierX - pw / 2} ${quayTop + 2} L${pierX - pw / 2 + 4} ${dock.y - 18} L${pierX + pw / 2 + 4} ${dock.y - 18} L${pierX + pw / 2} ${quayTop + 2} Z`, class: "pier" }, sv);
+  svgEl("path", { d: `M${pierX + pw / 2} ${quayTop + 2} L${pierX + pw / 2 + 4} ${dock.y - 18} L${pierX + pw / 2 + 4} ${dock.y - 12} L${pierX + pw / 2} ${quayTop + 8} Z`, class: "pier-side" }, sv);
+  for (let y = dock.y - 14; y < quayTop; y += 22) svgEl("rect", { x: pierX + pw / 2 + 1, y, width: 4, height: 12, class: "post" }, sv);
+
+  // quay in the foreground
+  svgEl("rect", { x: 0, y: quayTop, width: W, height: H - quayTop, class: "quay" }, sv);
+  svgEl("rect", { x: 0, y: quayTop, width: W, height: 10, class: "quay-top" }, sv);
+  svgEl("line", { x1: 0, x2: W, y1: quayTop, y2: quayTop, class: "quay-edge" }, sv);
+  for (let x = 40; x < W; x += 140) if (Math.abs(x - pierX) > 40) svgEl("rect", { x, y: quayTop - 4, width: 10, height: 10, rx: 3, class: "bollard" }, sv);
+
+  layers = { sea: svgEl("g", {}, sv), anchLbl: svgEl("g", {}, sv), boats: svgEl("g", {}, sv), labels: svgEl("g", {}, sv) };
+  boats.clear(); sails.clear();
+}
+const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+function perp(a, b, len) { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; return { x: -dy / l * len, y: dx / l * len }; }
+
+// ---------- one boat: hull, deck, cabin, mast, optional decision flag ----------
+function makeBoat(a) {
+  const g = svgEl("g", { class: "boat", "data-id": a.id });
+  svgEl("ellipse", { cx: 0, cy: 0, rx: 58, ry: 16, class: "glow" }, g);
+  svgEl("ellipse", { cx: 0, cy: 13, rx: 30, ry: 4, class: "refl" }, g);
+  svgEl("ellipse", { cx: 0, cy: 4, rx: 42, ry: 13, class: "ring" }, g);
+  svgEl("path", { d: "M-30 -4 L30 -4 L23 9 L-25 9 Z", class: "hull" }, g);
+  svgEl("path", { d: "M-30 -4 L30 -4 L35 -11 L-25 -11 Z", class: "deck" }, g);
+  svgEl("path", { d: "M-14 -9 L4 -9 L4 -21 L-14 -21 Z", class: "cabin" }, g);
+  svgEl("line", { x1: 12, y1: -10, x2: 12, y2: -42, class: "mast" }, g);
+  if (a.kind === "decision") svgEl("path", { d: "M12 -42 L30 -37 L12 -31 Z", class: "flag" }, g);
+  svgEl("rect", { x: -38, y: -46, width: 78, height: 60, class: "hit" }, g);
+  g.addEventListener("click", e => { e.stopPropagation(); selId = a.id; OW.open(a.task.id); paint(); });
+  g.addEventListener("mousemove", e => { const b = boats.get(a.id); if (b) OW.showTip(e, b.a.task.title, `${b.a.kind === "decision" ? "Decision · " : ""}waiting ${OW.ago(b.a.at || Date.now())} · ${cut(b.a.text || "", 140)}`); });
+  g.addEventListener("mouseleave", () => OW.hideTip());
+  return g;
+}
+function place(g, x, y, s) { g.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(3)})`; }
+
+// ---------- layout of every boat ----------
+function positions(q) {
+  const { dock, far, anch } = geo, out = new Map();
+  if (q.docked) out.set(q.docked.id, { x: dock.x, y: dock.y, s: 1, where: "dock" });
+  const line = q.queue.filter(a => a !== q.docked);
+  // as many boats as the channel holds without hulls piling up and each keeps room for its name (about 46px of channel per boat)
+  const room = Math.max(3, Math.min(MAX_QUEUE, Math.floor(Math.hypot(far.x - dock.x, far.y - dock.y) / 46)));
+  const vis = line.slice(0, room), gap = Math.min(0.15, 0.9 / Math.max(vis.length, 1));
+  vis.forEach((a, i) => { const t = (i + 1) * gap, p = lerp(dock, far, t); out.set(a.id, { x: p.x, y: p.y, s: 1 - 0.55 * t, where: "queue" }); });
+  const hiddenQ = line.slice(room);
+  hiddenQ.forEach(a => out.set(a.id, { x: far.x + 18, y: far.y - 4, s: 0.38, where: "queue", hidden: true }));
+  // anchorage grid: labelled cells when there is room, bare boats when narrow
+  const rest = q.anch.filter(a => a !== q.docked);
+  const labelled = anch.w >= 230, cw = labelled ? Math.min(240, anch.w - 24) : 54, ch = labelled ? 38 : 34;
+  const cols = Math.max(1, Math.floor((anch.w - 24) / cw)), rows = Math.max(1, Math.floor((anch.h - 70) / ch));
+  rest.forEach((a, i) => {
+    const slot = Math.min(i, cols * rows - 1), c = slot % cols, r = Math.floor(slot / cols);
+    out.set(a.id, { x: anch.x + 12 + c * cw + 24, y: anch.y + 78 + r * ch, s: 0.62, where: "anch", labelled, cw, hidden: i >= cols * rows });
+  });
+  return { out, hiddenQ: hiddenQ.length, anchHidden: Math.max(0, rest.length - cols * rows), labelled };
+}
+
+// ---------- paint: boats, labels, sails, tally, card ----------
+function paint() {
+  if (!last || !geo) return;
+  const data = last, q = split(data), { out, hiddenQ, anchHidden } = positions(q);
+  if (!selId || !q.order.some(a => a.id === selId)) selId = q.order[0] ? q.order[0].id : null;
+  const animate = !reducedMQ.matches, fresh = boats.size === 0;
+
+  // boats that left the harbour: sail off to sea on the right, then go
+  for (const [id, b] of boats) if (!out.has(id)) {
+    boats.delete(id);
+    if (!animate) { b.g.remove(); continue; }
+    b.g.classList.add("leaving");
+    place(b.g, geo.W + 90, geo.dock.y - 30, 0.8);
+    setTimeout(() => b.g.remove(), 1200);
+  }
+  for (const a of q.order) {
+    const p = out.get(a.id);
+    let b = boats.get(a.id);
+    if (!b) {
+      const g = makeBoat(a);
+      // a new ask sails in from the open sea at the channel mouth
+      const sailIn = animate && !fresh;
+      if (sailIn) place(g, geo.far.x + 60, geo.far.y - 6, 0.3); else place(g, p.x, p.y, p.s);
+      layers.boats.append(g); b = { g, a }; boats.set(a.id, b);
+      if (sailIn) void g.getBoundingClientRect();
+    }
+    b.a = a;
+    b.g.classList.toggle("dock", p.where === "dock");
+    b.g.classList.toggle("stale", (Date.now() - (a.at || Date.now())) >= STALE);
+    b.g.classList.toggle("sel", a.id === selId);
+    b.g.style.display = p.hidden ? "none" : "";
+    place(b.g, p.x, p.y, p.s);
+  }
+  // draw order: far boats first so near ones overlap them
+  [...boats.values()].sort((x, y) => out.get(x.a.id).y - out.get(y.a.id).y).forEach(b => layers.boats.append(b.g));
+
+  paintLabels(q, out, hiddenQ, anchHidden);
+  paintSails(data);
+  paintTally(q);
+  paintCard(q);
+}
+
+function paintLabels(q, out, hiddenQ, anchHidden) {
+  layers.labels.replaceChildren(); layers.anchLbl.replaceChildren();
+  const { anch, far } = geo, taken = [];
+  // boat boxes count as taken so labels never sit on a hull
+  for (const b of boats.values()) { const p = out.get(b.a.id); if (!p.hidden) taken.push({ x: p.x - 36 * p.s, y: p.y - 44 * p.s, w: 72 * p.s, h: 56 * p.s }); }
+  taken.push({ x: 0, y: geo.quayTop - 6, w: geo.W, h: geo.H }); // the quay + card
+  const hit = r => taken.some(o => r.x < o.x + o.w && r.x + r.w > o.x && r.y < o.y + o.h && r.y + r.h > o.y);
+  const text = (x, y, title, age, cls) => {
+    const t = svgEl("text", { x, y, class: "lbl " + cls }, layers.labels);
+    t.append(document.createTextNode(title + "  "));
+    if (age) { const s = svgEl("tspan", { class: "age" }, t); s.textContent = age; }
+    return t;
+  };
+  q.queue.forEach((a, i) => {
+    const p = out.get(a.id);
+    if (!p || p.where !== "queue" || p.hidden) return;
+    const small = p.s < 0.72, t = text(0, 0, cut(a.task.title, small ? 22 : 30), OW.ago(a.at || Date.now()), small ? "small" : "");
+    const w = t.getComputedTextLength(), h = 15;
+    const tries = [[p.x + 40 * p.s + 6, p.y - 2], [p.x - 40 * p.s - 6 - w, p.y - 2], [p.x + 40 * p.s + 6, p.y - 26 * p.s]];
+    const ok = tries.find(([x, y]) => x > 4 && x + w < geo.W - 4 && !hit({ x, y: y - h + 3, w, h }));
+    if (!ok) { t.remove(); return; }
+    t.setAttribute("x", ok[0].toFixed(1)); t.setAttribute("y", ok[1].toFixed(1));
+    taken.push({ x: ok[0], y: ok[1] - h + 3, w, h });
+  });
+  if (hiddenQ) { const t = svgEl("text", { x: far.x - 22, y: far.y - 14, "text-anchor": "end", class: "lbl more small" }, layers.labels); t.textContent = `+${hiddenQ} more in line`; }
+
+  // anchorage heading + boat names
+  const tt = svgEl("text", { x: anch.x + 16, y: anch.y + 22, class: "anch-title" }, layers.anchLbl); tt.textContent = anch.w >= 200 ? "ANCHORAGE · WAITING 7+ DAYS" : "ANCHORAGE 7d+";
+  const n = q.anch.length - (q.docked && q.anch.includes(q.docked) ? 1 : 0);
+  const st = svgEl("text", { x: anch.x + 16, y: anch.y + 38, class: "anch-sub" }, layers.anchLbl);
+  st.textContent = n ? `${n} boat${n > 1 ? "s" : ""}${anchHidden ? ` (${anchHidden} not drawn)` : ""}` : "Empty. Nothing has waited a week.";
+  for (const a of q.anch) {
+    const p = out.get(a.id);
+    if (!p || p.where !== "anch" || p.hidden || !p.labelled) continue;
+    text(p.x + 26, p.y + 2, cut(a.task.title, Math.max(8, Math.floor((p.cw - 70) / 6.6))), OW.ago(a.at || Date.now()), "small stale");
+  }
+}
+
+function paintSails(data) {
+  layers.sea.replaceChildren();
+  const working = data.goals.flatMap(g => g.tasks).filter(t => t.status === "working");
+  const { far, W, horizon } = geo, x0 = far.x + 70, room = W - 24 - x0;
+  const fit = Math.max(0, Math.min(working.length, Math.floor(room / 22) + 1));
+  working.slice(0, fit).forEach((t, i) => {
+    const x = W - 28 - i * 22, y = horizon + 10 + (i % 3) * 7;
+    const g = svgEl("g", { class: "sail", transform: `translate(${x} ${y})` }, layers.sea);
+    svgEl("path", { d: "M-8 0 L8 0 L5 4 L-6 4 Z", class: "shull" }, g);
+    svgEl("path", { d: "M0 -1 L0 -18 L8 -2 Z", class: "ssail" }, g);
+    svgEl("path", { d: "M-1 -2 L-1 -13 L-7 -2 Z", class: "ssail" }, g);
+    svgEl("rect", { x: -9, y: -20, width: 18, height: 26, fill: "transparent" }, g);
+    g.addEventListener("mousemove", e => OW.showTip(e, t.title, "Working at sea. Nothing needs you."));
+    g.addEventListener("mouseleave", () => OW.hideTip());
+  });
+  if (working.length) {
+    const lbl = svgEl("text", { x: W - 16, y: horizon - 12, "text-anchor": "end", class: "lbl small" }, layers.sea);
+    lbl.textContent = `${working.length} working at sea`;
+  }
+}
+
+function paintTally(q) {
+  const oldest = q.queue[0];
+  const head = `${q.queue.length} in the queue`;
+  const sub = [oldest ? `oldest ${OW.ago(oldest.at || Date.now())}` : "channel clear", q.anch.length ? `${q.anch.length} at anchorage` : "anchorage empty"].join(" · ");
+  if (tally.dataset.v !== head + sub) { tally.dataset.v = head + sub; tally.innerHTML = ""; const b = document.createElement("b"); b.textContent = head; const s = document.createElement("span"); s.textContent = sub; tally.append(b, s); if (Math.abs(tally.offsetWidth - (geo.tallyW || 0)) > 2) { queueMicrotask(relayout); } }
+}
+
+function paintCard(q) {
+  const i = q.order.findIndex(a => a.id === selId), a = q.order[i];
+  const key = a ? [a.id, a.at, a.text, i, q.order.length, q.queue.length].join("|") : "empty|" + q.order.length;
+  if (card.dataset.k === key) return;
+  const prevH = card.offsetHeight;
+  card.dataset.k = key; card.replaceChildren();
+  const el = (tag, cls, text, parent = card) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; parent.append(e); return e; };
+  if (!a) {
+    el("div", "c-where", "Harbor clear");
+    el("h2", "c-title", "No boats waiting. Nothing needs you.");
+    el("p", "c-sess", "Working sessions are out at sea.");
+  } else {
+    const stale = (Date.now() - (a.at || Date.now())) >= STALE, inQueue = q.queue.includes(a);
+    const top = el("div", "c-top");
+    const where = i === 0 ? (inQueue ? "At the dock" : "At the dock · towed from anchorage") : inQueue ? `In line · ${ordinal(i + 1)}` : "At anchorage";
+    el("span", "c-where" + (stale ? " stale" : ""), where, top);
+    el("span", null, inQueue ? `${i + 1} of ${q.queue.length} in the queue` : `${q.anch.indexOf(a) + 1} of ${q.anch.length} at anchorage`, top);
+    if (a.kind === "decision") el("span", "c-tag flag", "Decision" + (a.options.length ? ` · ${a.options.length} options` : ""), top);
+    if (a.effort === "block") el("span", "c-tag", "Needs a work block", top);
+    if (a.exited) el("span", "c-tag", "Agent exited", top);
+    el("span", "c-age" + (stale ? " stale" : ""), `waiting ${OW.ago(a.at || Date.now())}`, top);
+    el("div", "c-goal", a.task.goalTitle || "");
+    el("h2", "c-title", a.task.title);
+    if (a.title && a.title !== a.task.title) el("p", "c-sess", "Session: " + a.title);
+    el("p", "c-text", a.text || "(No ask text. Open it to read the last reply.)");
+    const keys = el("div", "c-keys");
+    const btn = (label, k, fn, cls = "", dis = false) => { const b = el("button", "c-btn " + cls, label, keys); const kb = document.createElement("kbd"); kb.textContent = k; b.append(kb); b.onclick = fn; b.disabled = dis; b.title = `${label} (${k})`; return b; };
+    btn("Open", "Enter", () => OW.open(a.task.id), "primary");
+    btn("Next in line", "j", () => move(1), "", i >= q.order.length - 1);
+    btn("Back", "k", () => move(-1), "", i <= 0);
+    el("span", "c-then", "then r reply · d do it yourself · b block · x dismiss", keys);
+  }
+  if (Math.abs(card.offsetHeight - prevH) > 2) relayout();
+}
+const ordinal = n => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+
+function move(d) {
+  if (!last) return;
+  const { order } = split(last), i = order.findIndex(a => a.id === selId), j = Math.max(0, Math.min(order.length - 1, i + d));
+  if (!order[j] || j === i) return;
+  selId = order[j].id;
+  // with the panel open, it follows the selection so the queue can be worked one at a time
+  if (OW.selected) OW.open(order[j].task.id); else paint();
+}
+
+function sizeCard() {
+  const W = sceneEl.clientWidth;
+  card.style.width = Math.min(640, W - 32) + "px";
+}
+function relayout() {
+  sizeCard();
+  buildStatic(sceneEl.clientWidth, sceneEl.clientHeight);
+  paint();
+}
+new ResizeObserver(relayout).observe(sceneEl);
+
+// ---------- HUD ----------
+document.getElementById("hud").innerHTML =
+  `<span class="lg"><i class="d"></i>at the dock</span><span class="lg"><i class="q"></i>in the queue</span><span class="lg"><i class="s"></i>anchorage, 7+ days</span>` +
+  `<span class="lg opt"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 1 L2 11 M2 1 L11 4 L2 7" stroke="var(--flag)" fill="var(--flag)"/></svg>decision</span><span class="lg opt"><i class="w"></i>working, at sea</span>` +
+  `<span class="flex"></span><span class="keys"><kbd>Enter</kbd> open docked ask <kbd>j</kbd>/<kbd>k</kbd> move along the queue <kbd>n</kbd> next <kbd>Esc</kbd> close</span>`;
+
+// ---------- keys: Enter / j / k / arrows (n, Esc and the verb letters belong to common.js) ----------
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target;
+  if (t.closest && t.closest("textarea,input,select")) return;
+  const inUi = t.closest && t.closest(".ow-panel,button,a,summary");
+  if ((e.key === "j" || e.key === "ArrowDown" || e.key === "ArrowRight") && !(inUi && e.key.startsWith("Arrow"))) { e.preventDefault(); move(1); }
+  else if ((e.key === "k" || e.key === "ArrowUp" || e.key === "ArrowLeft") && !(inUi && e.key.startsWith("Arrow"))) { e.preventDefault(); move(-1); }
+  else if (e.key === "Enter" && !inUi && last) {
+    const a = split(last).order.find(x => x.id === selId);
+    if (a) { e.preventDefault(); OW.open(a.task.id); }
+  }
+});
+sv.addEventListener("click", () => { if (OW.selected) OW.close(); });
+
+// ---------- render hook from common.js (every 5s and on panel open/close) ----------
+function render(data, { selected }) {
+  last = data;
+  // n (common.js) or a click opened another task: move the selection to that task's oldest open ask
+  if (selected && selected !== lastSelTask) {
+    const cur = data.asks.find(a => a.id === selId);
+    if (!cur || cur.task.id !== selected) { const a = split(data).order.find(x => x.task.id === selected); if (a) selId = a.id; }
+  }
+  lastSelTask = selected;
+  const pan = document.querySelector(".ow-panel"), withPanel = !!selected && !pan.hidden;
+  if (withPanel) document.body.style.setProperty("--pw", pan.offsetWidth + "px");
+  if (document.body.classList.contains("with-panel") !== withPanel) document.body.classList.toggle("with-panel", withPanel);
+  if (!geo) relayout(); else paint();
+}
+OW.start("Overworld · Harbor", "harbor", render);
+</script></body></html>

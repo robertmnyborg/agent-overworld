@@ -75,7 +75,7 @@ const OW = (() => {
     const all = [...goals.values()].filter(g => g.tasks.length);
     for (const g of all) for (const t of g.tasks) t.goalTitle = g.title;
     const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
-    data = { history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
+    data = { steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
       hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
     recount();
     return data;
@@ -142,6 +142,10 @@ const OW = (() => {
   .ow-btn:hover{border-color:var(--fg)} .ow-btn.primary{background:var(--acc);color:var(--onacc);border-color:var(--acc)} .ow-btn.ghost{background:none}
   .ow-full summary{color:var(--mut);font-size:12px;cursor:pointer;margin-top:6px}
   .ow-full pre{white-space:pre-wrap;font:12px/1.5 var(--mono);color:var(--mut);max-height:320px;overflow:auto}
+  .ow-stuck{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:5;display:grid;gap:6px;max-width:min(680px,calc(100vw - 32px))}
+  .ow-stuck[hidden]{display:none}
+  .ow-stuck>div{display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:10px;background:var(--panel);color:var(--fg);border:1px solid var(--hot);font:13px/1.4 var(--ui)}
+  .ow-stuck span{flex:1} .ow-stuck button{flex-shrink:0}
   .ow-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:7;display:flex;gap:12px;align-items:center;padding:9px 12px 9px 16px;border-radius:10px;background:var(--panel);color:var(--fg);border:1px solid var(--line);font:13px var(--ui)}
   .ow-tip{position:fixed;pointer-events:none;z-index:6;max-width:320px;padding:8px 10px;border-radius:8px;background:var(--panel);color:var(--fg);
     border:1px solid var(--line);font:12px/1.4 var(--ui);box-shadow:0 6px 24px var(--shadow,rgba(0,0,0,.25))} /* design-gate: allow */
@@ -185,6 +189,28 @@ const OW = (() => {
     sp.setAttribute("aria-label", `Asks waiting over 24h, last 7 days; goal under 5`);
     const hc = data.hiddenCount;
     sub.textContent = `${data.asks.length} open asks · ${data.doneNew} finished since you looked · cleared this visit ${cleared} · blocked ${hc.blocked} · dismissed ${hc.dismissed} · ${data.dormant} dormant items off the map · ${data.deadShells} dead shells`;
+  }
+
+  // ---------- steps whose tab was closed before they finished ----------
+  const stuck = document.createElement("div"); stuck.className = "ow-stuck"; stuck.setAttribute("role", "status"); stuck.hidden = true;
+  let stuckShown = "";
+  function paintStuck() {
+    const now = JSON.stringify(data.stepsClosed);
+    if (now === stuckShown) return; // an armed or busy button survives the 5s refresh
+    stuckShown = now;
+    if (!stuck.isConnected) document.body.append(stuck);
+    stuck.hidden = !data.stepsClosed.length;
+    stuck.replaceChildren(...data.stepsClosed.map(s => {
+      const row = el("div"), re = el("button", "ow-btn primary", "Reopen"), stop = el("button", "ow-btn", "Stop plan");
+      const run = (path, label) => { re.disabled = stop.disabled = true;
+        post(path, { plan: s.plan, id: s.id }).then(() => { log("step", path.split("/").pop()); toast(label); refresh(); },
+          e => { re.disabled = stop.disabled = false; toast("Did not work: " + e.message); }); };
+      re.onclick = () => run("/api/steps/reopen", `Reopened ${s.title} in a background tab`);
+      stop.onclick = () => { if (stop.dataset.armed) return run("/api/steps/stop", `Stopped the plan ${s.plan}`);
+        stop.dataset.armed = 1; stop.textContent = s.blocks.length ? `Confirm: cancel ${s.blocks.length} waiting` : "Confirm stop"; };
+      row.append(el("span", null, `${s.title} was closed before it finished.` + (s.blocks.length ? ` Waiting on it: ${s.blocks.join(", ")}.` : "")), re, stop);
+      return row;
+    }));
   }
 
   // ---------- panel ----------
@@ -320,6 +346,7 @@ const OW = (() => {
   async function refresh() {
     try { await load(); } catch (e) { document.querySelector(".ow-sub").textContent = "Server unreachable: " + e.message; return; }
     paintHeader();
+    paintStuck();
     if (renderFn) renderFn(data, { selected: openId });
     paintPanel();
   }

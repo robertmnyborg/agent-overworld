@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overworld: Farm</title>
+<!-- Concept: state as growth. Each goal is a fenced field, each open work item a plant.
+     Ripe = an ask waits on Robert (click to harvest), wilting = that ask is over 7 days old,
+     growing = an agent is working, seedling = open with nothing needed.
+     Every ask that leaves the queue goes into the barn tally (localStorage ow.farm.barn). -->
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--mono:ui-monospace,Menlo,monospace;
+  --bg:#c9d6ad;--head:rgba(250,248,240,.95);--panel:#fbfaf5;--line:#d6d0bf;--fg:#1f2418;--mut:#596150;--chip:#ece7d9;--input:#fff;
+  --hot:#b4410b;--onhot:#fff;--good:#2f7d3a;--acc:#1f2418;--onacc:#fbfaf5;--shadow:rgba(40,35,20,.22);
+  --grass-dot:#bccb9c;--soil:#b8996f;--furrow:#a5865d;--fence:#6b4f33;--post:#553d26;--sign:#f1e6cc;--sign-edge:#6b4f33;
+  --mound:#9a7a52;--stem:#4c7a35;--seed:#87a26a;--grow:#3d9a4c;--grow-dark:#2c7a3a;--leaf:#4f9a45;
+  --fruit:#f5b21b;--fruit-edge:#b9780a;--glow:rgba(255,214,90,.55);--ontag:#2a1d05;
+  --wilt:#7a5230;--wilt-leaf:#8c6a3c;--rot:#5e3a1c;--late:#b42318;--onlate:#fff;
+  --sel:#1f2418;--focus:#2457c5;--hud-line:#d6d0bf;--key-line:#cbc4b0;--barn:#a6372b;--barn-roof:#5a2a22;--barn-trim:#f4ecdc}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui)}
+#farm{position:fixed;top:44px;left:0;width:100vw;height:calc(100vh - 84px);display:block}
+.field-bg{fill:var(--soil)} .furrow{stroke:var(--furrow);stroke-width:2} .fence{fill:none;stroke:var(--fence);stroke-width:3}
+.post{fill:var(--post)}
+.sign rect{fill:var(--sign);stroke:var(--sign-edge);stroke-width:1.5}
+.sign text{font:600 13px var(--ui);fill:var(--fg)} .sign .cnt{font-weight:500;fill:var(--mut)} .sign .cr{fill:var(--hot);font-weight:650} .sign .cw{fill:var(--late);font-weight:650}
+.mound{fill:var(--mound)} .stem{fill:none;stroke:var(--stem);stroke-width:1.6;stroke-linecap:round}
+.seed .lf{fill:var(--seed)} .seed{opacity:.75} .seed .stem{stroke:var(--seed)}
+.grow .lf{fill:var(--grow)} .grow .lf.d{fill:var(--grow-dark)}
+.ripe .lf{fill:var(--leaf)} .ripe .fr{fill:var(--fruit);stroke:var(--fruit-edge);stroke-width:1.2} .ripe .gl{fill:var(--glow)}
+.wilt .stem{stroke:var(--wilt)} .wilt .lf{fill:var(--wilt-leaf)} .wilt .fr{fill:var(--rot)}
+.tag rect{rx:7} .tag text{font:650 11px var(--ui);text-anchor:middle;dominant-baseline:central}
+.tag.r rect{fill:var(--fruit);stroke:var(--fruit-edge)} .tag.r text{fill:var(--ontag)}
+.tag.w rect{fill:var(--late)} .tag.w text{fill:var(--onlate)}
+.plant{cursor:pointer;outline:none} .plant .hit{fill:transparent}
+.plant:hover .bi,.plant:focus-visible .bi{filter:brightness(1.08) drop-shadow(0 0 3px var(--glow))}
+.plant:focus-visible .ring{stroke:var(--focus);stroke-dasharray:none;opacity:1}
+.ring{fill:none;stroke:var(--sel);stroke-width:2;stroke-dasharray:4 3;opacity:0}
+.plant.sel .ring{opacity:1}
+.bi{transform-box:fill-box;transform-origin:50% 100%}
+.grow .bi{animation:sway 3.2s ease-in-out infinite alternate}
+@keyframes sway{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+.ripe .gl{animation:glow 2.4s ease-in-out infinite alternate} @keyframes glow{from{opacity:.55}to{opacity:1}}
+.bi.out{transition:transform .18s ease-in;transform:scale(0)}
+.bi.pop{animation:pop .6s cubic-bezier(.3,1.6,.5,1)} @keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+#hud{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:3;display:flex;align-items:center;gap:18px;padding:0 16px;
+  background:var(--head);border-top:1px solid var(--hud-line);font:12px var(--ui);color:var(--mut);overflow:hidden;white-space:nowrap}
+#hud .flex{flex:1;min-width:8px}
+#barn{display:flex;align-items:center;gap:8px;color:var(--fg);cursor:default;border-radius:6px;padding:2px 6px 2px 2px}
+#barn b{font-weight:650} #barn em{font-style:normal;color:var(--mut)}
+#barn.tick{animation:tick .7s ease-out} @keyframes tick{from{background:var(--fruit)}to{background:transparent}}
+.lg{display:flex;align-items:center;gap:5px;color:var(--fg)} .lg span{color:var(--mut)} .lg svg{flex-shrink:0}
+#hud kbd{font:11px var(--mono);padding:2px 6px;border-radius:4px;background:var(--chip);border:1px solid var(--key-line);color:var(--fg)}
+.fly{position:fixed;z-index:6;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--fruit);border:1.5px solid var(--fruit-edge);pointer-events:none}
+#empty{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:14px var(--ui);color:var(--mut)}
+@media (max-width:1380px){#keys{display:none}}
+@media (max-width:1000px){.lg span{display:none}}
+</style>
+</head><body>
+<svg id="farm" role="img" aria-label="Farm: one fenced field per goal, one plant per open work item"></svg>
+<p id="empty" hidden>Nothing planted: no open work items.</p>
+<div id="hud"></div>
+<script src="/proto/common.js"></script>
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("farm"), hud = document.getElementById("hud");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const WILT_DAYS = 7;
+
+// ---------- state of one work item ----------
+function stateOf(t) {
+  if (t.openAsks.length) return (Date.now() - (t.oldest || Date.now())) / OW.DAY > WILT_DAYS ? "wilt" : "ripe";
+  return t.status === "working" ? "grow" : "seed";
+}
+const STATE_WORDS = { ripe: "Ripe: waits on you", wilt: `Wilting: waiting over ${WILT_DAYS}d`, grow: "Growing: agent working", seed: "Seedling: nothing needed" };
+
+// ---------- plant drawings (unit space: ground at 0, about 36 units tall) ----------
+const ell = (cx, cy, rx, ry, rot, cls = "lf") => `<ellipse class="${cls}" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(${rot} ${cx} ${cy})"/>`;
+const DRAW = {
+  seed: () => `<path class="stem" d="M0 0V-8"/>${ell(-4, -9, 5, 2.4, -28)}${ell(4, -10, 5, 2.4, 28)}`,
+  grow: () => `<path class="stem" d="M0 0Q2 -12 0 -26"/>${ell(-6, -7, 7, 3, -25, "lf d")}${ell(6, -12, 7, 3, 25)}${ell(-6, -18, 6.5, 2.8, -30)}${ell(5, -23, 6, 2.6, 30, "lf d")}${ell(0, -27, 3, 4.5, 0)}`,
+  ripe: () => `<circle class="gl" cx="0" cy="-17" r="21"/><path class="stem" d="M0 0V-24"/>${ell(-8, -8, 9, 3.6, -22)}${ell(8, -11, 9, 3.6, 22)}${ell(-7, -19, 8, 3.4, -30)}${ell(7, -22, 8, 3.4, 30)}`
+    + `<circle class="fr" cx="-8" cy="-23" r="5"/><circle class="fr" cx="7" cy="-28" r="5"/><circle class="fr" cx="0" cy="-33" r="5.2"/><circle class="fr" cx="10" cy="-16" r="4.4"/>`,
+  wilt: () => `<path class="stem" d="M0 0Q1 -14 8 -18Q15 -20 15 -11"/>${ell(-5, -6, 7, 2.6, 55)}${ell(5, -12, 7, 2.6, 65)}${ell(13, -15, 5, 2.2, 80)}`
+    + `<circle class="fr" cx="15" cy="-8" r="4.6"/><circle class="fr" cx="10" cy="-4" r="3.8"/><circle class="fr" cx="-9" cy="-1.5" r="3.4"/>`,
+};
+
+// ---------- layout: squarified treemap of fields, weight = items (min 5 so a 1-item field keeps a readable sign) ----------
+function squarify(items, x, y, w, h) {
+  const total = items.reduce((s, i) => s + i.weight, 0), out = [];
+  const rest = items.map(i => ({ item: i, a: i.weight / total * w * h })).sort((a, b) => b.a - a.a);
+  let row = [];
+  const worst = (r, len) => { const s = r.reduce((t, i) => t + i.a, 0), mx = Math.max(...r.map(i => i.a)), mn = Math.min(...r.map(i => i.a)); return Math.max(len * len * mx / (s * s), s * s / (len * len * mn)); };
+  const flush = () => {
+    if (!row.length) return;
+    const s = row.reduce((t, i) => t + i.a, 0);
+    if (w >= h) { const cw = s / h; let yy = y; for (const r of row) { const rh = r.a / cw; out.push({ item: r.item, x, y: yy, w: cw, h: rh }); yy += rh; } x += cw; w -= cw; }
+    else { const rh = s / w; let xx = x; for (const r of row) { const rw = r.a / rh; out.push({ item: r.item, x: xx, y, w: rw, h: rh }); xx += rw; } y += rh; h -= rh; }
+    row = [];
+  };
+  while (rest.length) {
+    const len = Math.min(w, h), next = rest[0];
+    if (!row.length || worst([...row, next], len) <= worst(row, len)) { row.push(next); rest.shift(); } else flush();
+  }
+  flush();
+  return out;
+}
+function grid(n, w, h) {
+  let best = null;
+  for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), cell = Math.min(w / cols, h / rows); if (!best || cell > best.cell) best = { cols, rows, cell }; }
+  return best;
+}
+
+// ---------- barn: every ask that leaves the queue is a harvest ----------
+let barn = [];
+try { barn = JSON.parse(localStorage.getItem("ow.farm.barn") || "[]"); } catch (e) { console.warn("barn unreadable, starting empty", e); }
+let lastSeen = null;
+try { lastSeen = JSON.parse(localStorage.getItem("ow.farm.seen") || "null"); } catch (e) { console.warn("seen list unreadable", e); }
+const store = () => { try { localStorage.setItem("ow.farm.barn", JSON.stringify(barn)); localStorage.setItem("ow.farm.seen", JSON.stringify(lastSeen)); } catch (e) { console.warn("barn not saved", e); } };
+// returns the task ids harvested since the last look.
+// Keyed by session, not by ask time: an agent that finishes another turn while still asking is not a harvest.
+const UNDO_MS = 60e3;
+function tally(data) {
+  const now = Object.fromEntries(data.asks.map(a => [a.id, { title: a.task.title, task: a.task.id }]));
+  const fresh = [];
+  // an ask back within a minute (Undo, or a send that failed) leaves the barn again; a later new ask is new work
+  barn = barn.filter(b => !(b.k in now && Date.now() - b.at < UNDO_MS));
+  if (lastSeen) for (const [k, v] of Object.entries(lastSeen)) if (!(k in now) && v && v.task) { barn.push({ k, title: v.title, at: Date.now() }); fresh.push(v.task); }
+  lastSeen = now; store();
+  return fresh;
+}
+
+// ---------- draw ----------
+let sig = "", selected = null, plantPos = new Map();
+function build(data) {
+  const W = svg.clientWidth, H = svg.clientHeight;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  plantPos = new Map();
+  const goals = data.goals.filter(g => g.tasks.length);
+  document.getElementById("empty").hidden = goals.length > 0;
+  const G = 12, rects = squarify(goals.map(g => ({ g, weight: Math.max(5, g.tasks.length) })), G / 2, G / 2, W - G, H - G);
+  let html = `<defs><pattern id="grass" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="5" cy="6" r="1.2" fill="var(--grass-dot)"/><circle cx="16" cy="15" r="1" fill="var(--grass-dot)"/></pattern></defs><rect width="${W}" height="${H}" fill="url(#grass)"/>`;
+  const signs = [];
+  for (const r of rects) {
+    const g = r.item.g, x = r.x + G / 2, y = r.y + G / 2, w = r.w - G, h = r.h - G;
+    const tasks = [...g.tasks].sort((a, b) => a.title.localeCompare(b.title));
+    const st = tasks.map(stateOf), nr = st.filter(s => s === "ripe").length, nw = st.filter(s => s === "wilt").length;
+    html += `<g class="field" data-goal="${esc(g.id)}"><rect class="field-bg" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>`;
+    for (let fy = y + 40; fy < y + h - 6; fy += 18) html += `<line class="furrow" x1="${x + 8}" x2="${x + w - 8}" y1="${fy}" y2="${fy}"/>`;
+    html += `<rect class="fence" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>`;
+    for (let px = x; px <= x + w + 0.5; px += Math.max(40, w / Math.round(w / 60))) html += `<rect class="post" x="${px - 2.5}" y="${y - 3}" width="5" height="6" rx="1"/><rect class="post" x="${px - 2.5}" y="${y + h - 3}" width="5" height="6" rx="1"/>`;
+    // sign: name and counts on one line when they fit, else counts drop "planted", else go to a second line
+    const sign = fitSign(g.title, nr, nw, tasks.length, w - 40);
+    // plants
+    const ix = x + 10, iy = y + (sign.two ? 60 : 44), iw = w - 20, ih = h - (sign.two ? 68 : 52);
+    const gr = grid(tasks.length, iw, ih), cw = iw / gr.cols, ch = ih / gr.rows;
+    const u = Math.min(cw, ch), k = Math.min(1.5, u / 52);
+    const placed = [];
+    tasks.forEach((t, i) => {
+      const s = st[i], c = i % gr.cols, rw = Math.floor(i / gr.cols);
+      const cx = ix + cw * (c + 0.5), gy = iy + ch * rw + ch * 0.5 + 18 * k;
+      plantPos.set(t.id, { x: cx, y: gy - 16 * k });
+      const tip = s === "ripe" || s === "wilt" ? `${t.openAsks.length} ask${t.openAsks.length > 1 ? "s" : ""}, oldest ${OW.ago(t.oldest)}` : STATE_WORDS[s];
+      html += `<g class="plant ${s}" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.title)}: ${esc(tip)}">`
+        + `<rect class="hit" x="${cx - cw / 2}" y="${gy - ch + 18 * k}" width="${cw}" height="${ch}"/>`
+        + `<ellipse class="ring" cx="${cx}" cy="${gy - 14 * k}" rx="${Math.min(cw, ch) * 0.42}" ry="${Math.min(cw, ch) * 0.42}"/>`
+        + `<g transform="translate(${cx} ${gy}) scale(${k})"><ellipse class="mound" cx="0" cy="0" rx="13" ry="3.6"/><g class="blip" data-id="${esc(t.id)}"><g class="bi">${DRAW[s]()}</g></g></g>`;
+      if (s === "ripe" || s === "wilt") {
+        const label = (t.openAsks.some(a => a.kind === "decision") ? "◆ " : "") + OW.ago(t.oldest), tw = label.length * 6.6 + 10;
+        // tag sits just above the plant's top (wilting plants are shorter), kept inside the field
+        // first spot that clears the tags already placed: above-right, above-left, then under the mound
+        const ty0 = Math.max(y + (sign.two ? 47 : 30) + 11, gy - (s === "ripe" ? 40 : 24) * k - 9);
+        const spots = [[Math.min(cx + 6 * k, x + w - tw - 4), ty0], [Math.max(x + 4, cx - 6 * k - tw), ty0], [cx - tw / 2, Math.min(y + h - 10, gy + 12)]];
+        const hits = ([sx, sy]) => placed.some(p => sx < p.x + p.w + 2 && p.x < sx + tw + 2 && sy - 8 < p.y + 10 && p.y - 10 < sy + 8);
+        const [tx, ty] = spots.find(sp => !hits(sp)) || spots[0];
+        placed.push({ x: tx, y: ty, w: tw });
+        html += `<g class="tag ${s === "ripe" ? "r" : "w"}"><rect x="${tx}" y="${ty - 8}" width="${tw}" height="16"/><text x="${tx + tw / 2}" y="${ty}">${esc(label)}</text></g>`;
+      }
+      html += `</g>`;
+    });
+    html += `</g>`;
+    signs.push({ g, x, y, w, sign });
+  }
+  // signs last so no plant covers them
+  for (const { g, x, y, sign } of signs) {
+    const cnt = sign.counts.map(([c, t]) => `<tspan class="${c}">${esc(t)}</tspan>`).join(`<tspan class="cnt"> · </tspan>`);
+    const second = sign.two ? `<tspan x="${x + 20}" dy="17">${cnt}</tspan>` : `<tspan class="cnt">  </tspan>${cnt}`;
+    html += `<g class="sign" data-goal="${esc(g.id)}" aria-label="${esc(g.title)}"><rect x="${x + 10}" y="${y + 6}" width="${sign.width + 20}" height="${sign.two ? 41 : 24}" rx="3"/><text x="${x + 20}" y="${y + 22.5}"><tspan class="nm">${esc(sign.name)}</tspan>${second}</text></g>`;
+  }
+  svg.innerHTML = html;
+}
+
+const mctx = document.createElement("canvas").getContext("2d");
+const textW = (t, weight) => { mctx.font = `${weight} 13px ${getComputedStyle(document.body).fontFamily}`; return mctx.measureText(t).width; };
+function fitSign(title, nr, nw, n, max) {
+  const full = [nr && ["cr", nr + " ripe"], nw && ["cw", nw + " wilting"], ["cnt", n + " planted"]].filter(Boolean);
+  const short = nr || nw ? full.slice(0, -1) : full;
+  const cw = parts => parts.reduce((s, [, t]) => s + textW(t, 600), 0) + (parts.length - 1) * textW(" · ", 500);
+  const nwid = textW(title, 600), gap = textW("  ", 500);
+  if (nwid + gap + cw(full) <= max) return { name: title, counts: full, two: false, width: nwid + gap + cw(full) };
+  if (nwid + gap + cw(short) <= max) return { name: title, counts: short, two: false, width: nwid + gap + cw(short) };
+  let name = title;
+  while (textW(name, 600) > max && name.length > 4) name = title.slice(0, name.length - 2).trimEnd() + "…";
+  const counts = cw(full) <= max ? full : short;
+  return { name, counts, two: true, width: Math.min(max, Math.max(textW(name, 600), cw(counts))) };
+}
+
+function paintSelected() {
+  svg.querySelectorAll(".plant").forEach(p => p.classList.toggle("sel", p.dataset.id === selected));
+}
+
+// harvested plants: the fruit flies to the barn, the plant comes back as a seedling
+function harvestFx(ids) {
+  const barnEl = document.getElementById("barn");
+  if (barnEl && ids.length && !reduced.matches) { barnEl.classList.remove("tick"); void barnEl.offsetWidth; barnEl.classList.add("tick"); }
+  if (reduced.matches) return;
+  const b = barnEl.querySelector("svg").getBoundingClientRect(), sr = svg.getBoundingClientRect();
+  for (const id of new Set(ids)) {
+    const pos = plantPos.get(id), bi = svg.querySelector(`.plant[data-id="${CSS.escape(id)}"] .bi`);
+    if (bi) bi.classList.add("pop");
+    if (!pos) continue;
+    const f = document.createElement("div"); f.className = "fly"; document.body.append(f);
+    const x0 = sr.left + pos.x, y0 = sr.top + pos.y, x1 = b.left + b.width / 2, y1 = b.top + b.height / 2;
+    f.animate([{ transform: `translate(${x0}px,${y0}px) scale(1.4)` }, { transform: `translate(${(x0 + x1) / 2}px,${Math.min(y0, y1) - 120}px) scale(1.1)`, offset: 0.45 }, { transform: `translate(${x1}px,${y1}px) scale(.6)` }],
+      { duration: 900, easing: "cubic-bezier(.4,0,.6,1)" }).finished.then(() => f.remove());
+    f.style.left = "0px"; f.style.top = "0px";
+  }
+}
+
+// ---------- HUD: barn tally, legend in words, keys ----------
+const mini = s => `<svg width="22" height="26" viewBox="-14 -36 28 38" aria-hidden="true"><g class="${s}"><ellipse class="mound" cx="0" cy="0" rx="13" ry="3.6"/>${DRAW[s]().replace(/class="gl"[^/]*\//, 'class="gl" r="0"/')}</g></svg>`;
+function paintHud(data) {
+  const all = data.goals.flatMap(g => g.tasks.map(stateOf)), n = s => all.filter(x => x === s).length;
+  const week = barn.filter(b => Date.now() - b.at < 7 * OW.DAY).length;
+  hud.innerHTML = `<div id="barn" tabindex="0"><svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true"><path d="M2 11L13 3L24 11V23H2Z" fill="var(--barn)"/><path d="M1 11.5L13 2.5L25 11.5" stroke="var(--barn-roof)" stroke-width="2.4" fill="none"/><rect x="9" y="14" width="8" height="9" fill="var(--barn-trim)"/><path d="M9 14L17 23M17 14L9 23" stroke="var(--barn)" stroke-width="1.2"/></svg><b>Barn</b><em>${barn.length} harvested · ${week} this week</em></div>`
+    + ["ripe", "wilt", "grow", "seed"].map(s => `<div class="lg" title="${STATE_WORDS[s]}">${mini(s)}<b>${n(s)}</b><span>${STATE_WORDS[s]}</span></div>`).join("")
+    + `<span class="flex"></span><span id="keys"><kbd>N</kbd> next ripe &nbsp;<kbd>Tab</kbd> <kbd>Enter</kbd> open &nbsp;<kbd>Esc</kbd> close</span>`;
+  const be = document.getElementById("barn");
+  const recent = barn.slice(-4).reverse().map(b => `${b.title} (${OW.ago(b.at)} ago)`).join(" · ");
+  be.onmouseenter = e => OW.showTip(e, "Barn: asks cleared from the queue", recent || "Nothing harvested yet. Reply, hand back or dismiss a ripe plant to fill it.");
+  be.onmouseleave = () => OW.hideTip();
+}
+
+// ---------- render hook from common.js (every 5s and on panel changes) ----------
+let lastHud = "";
+function render(data, { selected: sel }) {
+  const fresh = tally(data);
+  const s = svg.clientWidth + "x" + svg.clientHeight + "|" + data.goals.map(g => g.id + ":" + g.tasks.map(t => t.id + stateOf(t) + (t.oldest ? OW.ago(t.oldest) : "")).join(".")).join();
+  if (s !== sig) { sig = s; build(data); }
+  const hs = barn.length + "|" + s;
+  if (hs !== lastHud) { lastHud = hs; paintHud(data); }
+  selected = sel; paintSelected();
+  if (fresh.length) harvestFx(fresh);
+}
+
+// ---------- input ----------
+const plantAt = e => e.target.closest && e.target.closest(".plant");
+const taskOf = id => { for (const g of OW.data.goals) for (const t of g.tasks) if (t.id === id) return t; return null; };
+svg.addEventListener("click", e => { const p = plantAt(e); if (p) OW.open(p.dataset.id); else OW.close(); });
+svg.addEventListener("keydown", e => { const p = plantAt(e); if (p && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); OW.open(p.dataset.id); } });
+svg.addEventListener("pointermove", e => {
+  const p = plantAt(e);
+  if (!p) { OW.hideTip(); return; }
+  const t = taskOf(p.dataset.id); if (!t) return;
+  const s = stateOf(t);
+  OW.showTip(e, t.title, s === "ripe" || s === "wilt" ? `${OW.ago(t.oldest)} waiting: ${t.openAsks[0].text}` : STATE_WORDS[s] + (t.lastActive ? ` · last active ${OW.ago(t.lastActive)} ago` : ""));
+});
+svg.addEventListener("pointerleave", () => OW.hideTip());
+let rz = null;
+addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (OW.data) render(OW.data, { selected }); }, 120); });
+
+OW.start("Overworld · Farm", "farm", render);
+</script></body></html>

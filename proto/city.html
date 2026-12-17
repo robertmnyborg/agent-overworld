@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overworld F: Night City</title>
+<!-- Ambient view for the small pinned pane: a skyline at night, side-on.
+     Building = goal (height = open work items), window = work item.
+     Lit warm = needs you (brighter = older, flickering red-orange past 7 days), blue = working, dark = idle.
+     The sky carries the north-star number (asks waiting over 24h) and lightens toward dawn as it falls under 5. -->
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--mono:ui-monospace,Menlo,monospace;
+  --bg:#05070f;--head:rgba(6,8,15,.92);--panel:#0d1018;--line:#262b38;--fg:#e8eaf0;--mut:#8a91a3;--chip:#1a1f2b;--input:#0a0c12;
+  --hot:#ff7a59;--onhot:#140808;--good:#34d399;--acc:#e8eaf0;--onacc:#0a0c12;--shadow:rgba(0,0,0,.6);
+  --sky-night-top:#04060d;--sky-night-bot:#161735;--sky-dawn-top:#1c3463;--sky-dawn-bot:#e39a74;
+  --star:#dfe6ff;--sun:#ffc887;--bldg:#090c16;--bldg-edge:#1e2640;--ground:#05070c;--street-line:#1a2134;
+  --sign-bg:#0c1020;--sign-edge:#2a3350;--sign-fg:#c9cfdd;--sign-quiet:#7d8599;--headline:#f4f1ea;
+  --lit-0:#6e5527;--lit-1:#a98034;--lit-2:#e3ad4a;--lit-3:#ffdc8f;--lit-hot:#ff6a3d;
+  --work:#4ea4ff;--idle:#151b2b;--sel:#ffffff}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui)}
+#city{position:fixed;top:44px;left:0;right:0;bottom:0;display:block;width:100%;height:calc(100% - 44px)}
+.star{fill:var(--star)}
+.sun{fill:var(--sun)}
+.bldg{fill:var(--bldg);stroke:var(--bldg-edge);stroke-width:1}
+.ground{fill:var(--ground)} .street{stroke:var(--street-line);stroke-width:1}
+.sign rect{fill:var(--sign-bg);stroke:var(--sign-edge);stroke-width:1}
+.sign text{fill:var(--sign-quiet);font:600 13px var(--ui)} .sign.hasneed text{fill:var(--sign-fg)}
+.sign tspan.n{fill:var(--lit-3)} .sign tspan.n.hotn{fill:var(--lit-hot)}
+.mast{stroke:var(--bldg-edge);stroke-width:1.5}
+.blip{cursor:pointer} .blip .hit{fill:transparent}
+.bi{transition:opacity .18s ease-out} .bi.out{opacity:0}
+.w-idle{fill:var(--idle)}
+.w-work{fill:var(--work);animation:pulse 2.4s ease-in-out infinite}
+.w-a0{fill:var(--lit-0)} .w-a1{fill:var(--lit-1)} .w-a2{fill:var(--lit-2)} .w-a3{fill:var(--lit-3)}
+.w-hot{fill:var(--lit-hot);animation:flicker 3s steps(1,end) infinite}
+.blip:hover .bi{stroke:var(--sel);stroke-width:1}
+.blip.sel .bi{stroke:var(--sel);stroke-width:2}
+@keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes flicker{0%{opacity:1}8%{opacity:.35}11%{opacity:1}46%{opacity:.85}49%{opacity:.3}52%{opacity:1}80%{opacity:.6}83%{opacity:1}}
+.hl-num{fill:var(--headline);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.hl-num.bad{fill:var(--hot)} .hl-num.ok{fill:var(--good)}
+.hl-unit{fill:var(--headline);font-weight:600}
+.hl-sub{fill:var(--headline);opacity:.82} .hl-sub .up{fill:var(--hot)} .hl-sub .down{fill:var(--good)}
+.hl-hint{fill:var(--mut)}
+.legend text{fill:var(--mut);font:12px var(--ui)}
+.lg-hot{fill:var(--lit-hot)} .lg-lit{fill:var(--lit-2)} .lg-work{fill:var(--work)} .lg-idle{fill:var(--idle);stroke:var(--bldg-edge)}
+@media (prefers-reduced-motion: reduce){.w-work,.w-hot{animation:none}.bi{transition:none}}
+</style>
+</head><body>
+<svg id="city" role="img" aria-label="Night City: asks waiting on you, by goal"></svg>
+<script src="/proto/common.js"></script>
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("city");
+const PANEL_W = 440;
+const UNFILED = "_unfiled";
+const STOP = new Set(["my", "to", "the", "a", "an", "of", "for", "and", "on", "peek"]);
+const measureCtx = document.createElement("canvas").getContext("2d");
+const uiFont = getComputedStyle(document.documentElement).getPropertyValue("--ui").trim();
+const textW = (s, px, weight = 600) => { measureCtx.font = `${weight} ${px}px ${uiFont}`; return measureCtx.measureText(s).width; };
+const tok = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const hex = h => { const n = parseInt(h.replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const mix = (a, b, f) => { const A = hex(a), B = hex(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * f).toString(16).padStart(2, "0")).join(""); };
+const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967295; };
+const node = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+
+// sign text tiers: full title, without stopwords and the leading verb, the first remaining word, then truncated
+function signTiers(goal) {
+  if (goal.id === UNFILED) return ["Not on a work item", "Unfiled", "Unf."];
+  const words = goal.title.split(/\s+/);
+  const core = words.filter(w => !STOP.has(w.toLowerCase()));
+  const noVerb = core.length > 2 ? core.slice(1) : core;
+  const two = noVerb.slice(0, 2).join(" ");
+  return [...new Set([goal.title, noVerb.join(" "), two, noVerb[0]])];
+}
+// window state of one work item
+function stateOf(t) {
+  if (t.openAsks && t.openAsks.length) {
+    const d = (Date.now() - (t.oldest || Date.now())) / OW.DAY;
+    return d >= 7 ? "hot" : d >= 3 ? "a3" : d >= 1 ? "a2" : d >= 2 / 24 ? "a1" : "a0";
+  }
+  return t.status === "working" ? "work" : "idle";
+}
+const RANK = { hot: 0, a3: 1, a2: 2, a1: 3, a0: 4, work: 5, idle: 6 };
+function tipLine(t, st) {
+  if (st === "work") return "Working now. Nothing needs you.";
+  if (st === "idle") return `Idle. Last active ${t.lastActive ? OW.ago(t.lastActive) + " ago" : "unknown"}.`;
+  const a = t.openAsks[0], n = t.openAsks.length;
+  return `Waiting ${OW.ago(t.oldest)}${n > 1 ? ` · ${n} asks` : ""} · ${cut(a.text || "", 140)}`;
+}
+function deltaOf(data) {
+  const rows = data.history || [];
+  const dayAgo = rows.filter(r => r.at * 1000 <= Date.now() - 20 * 3600e3).pop();
+  return dayAgo ? data.stale - dayAgo.stale : null;
+}
+
+let sig = "";
+function render(data, { selected }) {
+  const W = svg.clientWidth, H = svg.clientHeight;
+  // with the panel open on a wide screen, the city moves into the space left of it
+  const usable = selected && W >= 1000 ? W - PANEL_W : W;
+  const goals = [...data.goals.filter(g => g.id !== UNFILED), ...data.goals.filter(g => g.id === UNFILED)];
+  const delta = deltaOf(data);
+  const tasksOf = g => g.tasks.map(t => ({ t, st: stateOf(t) })).sort((a, b) => RANK[a.st] - RANK[b.st] || (a.t.oldest || 0) - (b.t.oldest || 0));
+  const next = JSON.stringify([W, H, usable, selected, data.stale, data.asks.length, delta, goals.map(g => [g.id, tasksOf(g).map(x => x.t.id + x.st)])]);
+  if (next === sig) return;
+  sig = next;
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+  // ---- sky: lightens toward dawn as the stale count falls from 20 to under 5 ----
+  const NIGHT_AT = 20, GOAL = 5;
+  const dawn = clamp((NIGHT_AT - data.stale) / (NIGHT_AT - (GOAL - 1)), 0, 1);
+  const defs = node("defs", {}, svg);
+  const sky = node("linearGradient", { id: "sky", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  node("stop", { offset: 0, "stop-color": mix(tok("--sky-night-top"), tok("--sky-dawn-top"), dawn) }, sky);
+  node("stop", { offset: 1, "stop-color": mix(tok("--sky-night-bot"), tok("--sky-dawn-bot"), dawn) }, sky);
+  const glowF = node("filter", { id: "glow", x: "-100%", y: "-100%", width: "300%", height: "300%" }, defs);
+  node("feGaussianBlur", { stdDeviation: 2.2, result: "b" }, glowF);
+  const fm = node("feMerge", {}, glowF); node("feMergeNode", { in: "b" }, fm); node("feMergeNode", { in: "SourceGraphic" }, fm);
+  const sunG = node("radialGradient", { id: "sunglow" }, defs);
+  node("stop", { offset: 0, "stop-color": tok("--sun"), "stop-opacity": 0.9 }, sunG);
+  node("stop", { offset: 1, "stop-color": tok("--sun"), "stop-opacity": 0 }, sunG);
+  node("rect", { x: 0, y: 0, width: W, height: H, fill: "url(#sky)" }, svg);
+
+  const groundH = clamp(Math.round(H * 0.07), 26, 40), groundY = H - groundH;
+  // stars fade as dawn comes
+  const stars = node("g", { opacity: (1 - dawn) * 0.8 }, svg);
+  for (let i = 0; i < 90; i++) {
+    const x = hash("x" + i) * W, y = hash("y" + i) * groundY * 0.75;
+    node("circle", { class: "star", cx: x.toFixed(1), cy: y.toFixed(1), r: (0.4 + hash("r" + i) * 0.9).toFixed(2), opacity: (0.3 + hash("o" + i) * 0.7).toFixed(2) }, stars);
+  }
+  // the sun climbs to the horizon as the number nears the goal; it clears it once the goal is met
+  if (dawn > 0) {
+    const cx = usable * 0.72, rise = groundY + 30 - dawn * 70, r = Math.min(usable, H) * 0.09;
+    node("circle", { cx, cy: rise, r: r * 3.2, fill: "url(#sunglow)", opacity: dawn * 0.8 }, svg);
+    if (data.stale < GOAL) node("circle", { class: "sun", cx, cy: rise, r }, svg);
+  }
+
+  // ---- headline: the number readable from across the screen ----
+  const pad = clamp(Math.round(usable * 0.03), 16, 40);
+  const numPx = clamp(Math.round(Math.min(H * 0.17, usable * 0.13)), 44, 128);
+  const unitPx = clamp(Math.round(numPx * 0.3), 15, 34), subPx = clamp(Math.round(numPx * 0.17), 13, 19);
+  const hl = node("g", { "font-family": uiFont }, svg);
+  const baseY = pad + numPx * 0.82;
+  const num = node("text", { class: "hl-num " + (data.stale < GOAL ? "ok" : "bad"), x: pad, y: baseY, "font-size": numPx }, hl);
+  num.textContent = data.stale;
+  const numW = textW(String(data.stale), numPx, 700);
+  const unit = node("text", { class: "hl-unit", x: pad + numW + numPx * 0.14, y: baseY, "font-size": unitPx }, hl);
+  unit.textContent = data.stale === 1 ? "ask waiting over 24h" : "asks waiting over 24h";
+  // second line: is it getting worse, and how many need you in all
+  const subY = baseY + subPx * 1.7;
+  const sub = node("text", { class: "hl-sub", x: pad, y: subY, "font-size": subPx }, hl);
+  const span = (txt, cls) => { const s = node("tspan", cls ? { class: cls } : {}, sub); s.textContent = txt; };
+  if (delta != null) span(delta === 0 ? "same as yesterday" : `${delta > 0 ? "▲" : "▼"} ${Math.abs(delta)} since yesterday`, delta > 0 ? "up" : delta < 0 ? "down" : "");
+  else span("first day tracked");
+  span(` · ${data.asks.length} need you now · ${data.stale < GOAL ? "goal met (under 5)" : "goal under 5"}`);
+  const hintPx = 12, hintY = subY + hintPx * 1.9;
+  const showHint = H >= 560;
+  if (showHint) { const h = node("text", { class: "hl-hint", x: pad, y: hintY, "font-size": hintPx }, hl); h.textContent = "Click a lit window to answer it · n opens the oldest · hover for details"; }
+  const topBand = (showHint ? hintY : subY) + 14;
+
+  // ---- skyline layout: equal widths so height reads as count ----
+  const n = goals.length;
+  const gap = clamp(Math.round(usable * 0.018), 8, 26);
+  const bw = (usable - pad * 2 - gap * (n - 1)) / n;
+  const signPx = clamp(Math.round(bw * 0.12), 11, 15), signH = signPx + 12, mastH = 8;
+  const maxH = groundY - topBand - signH - mastH - 6;
+  const inner = 6; // wall margin around the window grid
+  // pick the column count that gives the largest windows while the tallest building fills most of the sky below the headline
+  const tMax = Math.max(...goals.map(g => g.tasks.length));
+  let cell = 5, cols = 1;
+  for (let c = 1; c <= 40; c++) {
+    const size = Math.min((bw - inner * 2) / c, (maxH * 0.9 - inner * 2) / Math.ceil(tMax / c), 30);
+    if (size < 5) break;
+    if (size > cell) { cell = size; cols = c; }
+  }
+  const heights = goals.map(g => Math.ceil(g.tasks.length / cols) * cell + inner * 2);
+  const bodyW = cols * cell + inner * 2; // every tower is as wide as its columns, so height reads as count
+  const win = Math.max(3, cell * 0.68);
+
+  const ground = node("g", {}, svg);
+  node("rect", { class: "ground", x: 0, y: groundY, width: W, height: groundH }, ground);
+  goals.forEach((g, gi) => {
+    const lot = pad + gi * (bw + gap), x0 = lot + (bw - bodyW) / 2, h = heights[gi], top = groundY - h;
+    const list = tasksOf(g), needs = list.filter(x => RANK[x.st] <= 4).length, hot = list.some(x => x.st === "hot");
+    const b = node("g", {}, svg);
+    node("rect", { class: "bldg", x: x0.toFixed(1), y: top.toFixed(1), width: bodyW.toFixed(1), height: (h + 1).toFixed(1) }, b);
+    // rooftop sign on a short mast; text drops to shorter names until it fits the lot
+    const roomW = bw + gap - 6, cnt = needs ? ` ${needs}` : "";
+    const label = signTiers(g).find(s => textW(s + cnt, signPx) + 14 <= roomW) || "";
+    const shown = label || cut(signTiers(g).pop(), Math.max(2, Math.floor((roomW - 14 - textW(cnt, signPx)) / (signPx * 0.6))));
+    const sw = Math.min(roomW, textW(shown + cnt, signPx) + 14), sx = x0 + bodyW / 2 - sw / 2, sy = top - mastH - signH;
+    const sg = node("g", { class: "sign" + (needs ? " hasneed" : "") }, b);
+    node("line", { class: "mast", x1: x0 + bodyW / 2, x2: x0 + bodyW / 2, y1: top, y2: top - mastH }, sg);
+    node("rect", { x: sx.toFixed(1), y: sy.toFixed(1), width: sw.toFixed(1), height: signH, rx: 3 }, sg);
+    const st = node("text", { x: (x0 + bodyW / 2).toFixed(1), y: (sy + signH / 2 + signPx * 0.36).toFixed(1), "text-anchor": "middle", "font-size": signPx }, sg);
+    const t1 = node("tspan", {}, st); t1.textContent = shown;
+    if (needs) { const t2 = node("tspan", { class: "n" + (hot ? " hotn" : ""), "font-weight": 700 }, st); t2.textContent = cnt; }
+    sg.addEventListener("mousemove", e => OW.showTip(e, g.title, `${needs} need you · ${list.filter(x => x.st === "work").length} working · ${g.tasks.length} open items`));
+    sg.addEventListener("mouseleave", OW.hideTip);
+    // windows: needs-you on the lower floors (oldest first), then working, then idle
+    const gx = x0 + inner + (cell - win) / 2;
+    list.forEach(({ t, st: s }, i) => {
+      const r = Math.floor(i / cols), c = i % cols;
+      const wx = gx + c * cell, wy = groundY - inner - (r + 1) * cell + (cell - win) / 2;
+      const w = node("g", { class: "blip" + (t.id === selected ? " sel" : ""), "data-id": t.id }, b);
+      node("rect", { class: "hit", x: (wx - (cell - win) / 2).toFixed(1), y: (wy - (cell - win) / 2).toFixed(1), width: cell, height: cell }, w);
+      const attrs = { class: "bi w-" + s, x: wx.toFixed(1), y: wy.toFixed(1), width: win.toFixed(1), height: (win * 1.15 > cell ? win : win * 1.1).toFixed(1), rx: 1 };
+      if (s === "a2" || s === "a3" || s === "hot") attrs.filter = "url(#glow)";
+      // irregular, unsynced flicker and a continuous pulse phase across redraws
+      if (s === "hot") { const dur = 2.4 + hash(t.id) * 2.2; attrs.style = `animation-duration:${dur.toFixed(2)}s;animation-delay:-${((Date.now() / 1000) % dur).toFixed(2)}s`; }
+      if (s === "work") attrs.style = `animation-delay:-${((Date.now() / 1000 + hash(t.id) * 2.4) % 2.4).toFixed(2)}s`;
+      node("rect", attrs, w);
+      w.addEventListener("mousemove", e => OW.showTip(e, t.title, tipLine(t, s)));
+      w.addEventListener("mouseleave", OW.hideTip);
+      w.addEventListener("click", e => { e.stopPropagation(); OW.hideTip(); OW.open(t.id); });
+    });
+  });
+  node("line", { class: "street", x1: 0, x2: W, y1: groundY + 0.5, y2: groundY + 0.5 }, ground);
+  svg.append(ground);
+
+  // ---- legend in the street ----
+  const lg = node("g", { class: "legend" }, svg);
+  const items = usable >= 820
+    ? [["lg-lit", "needs you (brighter = older)"], ["lg-hot", "over 7 days"], ["lg-work", "working"], ["lg-idle", "idle"]]
+    : [["lg-lit", "needs you"], ["lg-hot", "7d+"], ["lg-work", "working"], ["lg-idle", "idle"]];
+  let lx = pad; const ly = groundY + groundH / 2;
+  for (const [cls, txt] of items) {
+    node("rect", { class: cls, x: lx, y: ly - 5, width: 9, height: 10, rx: 1 }, lg);
+    const tx = node("text", { x: lx + 14, y: ly + 4 }, lg); tx.textContent = txt;
+    lx += 14 + textW(txt, 12, 400) + 16;
+  }
+  svg.setAttribute("aria-label", `${data.stale} asks waiting over 24h, ${data.asks.length} need you now, across ${n} goals`);
+}
+
+svg.addEventListener("click", () => OW.close());
+addEventListener("resize", () => { if (OW.data) render(OW.data, { selected: OW.selected }); });
+OW.start("Overworld · Night City", "city", render);
+</script></body></html>
