@@ -1478,8 +1478,16 @@ def cothread(link):
     surfaces = {sf["id"]: (ws, sf) for w in tree["windows"] for ws in w["workspaces"] for p in ws["panes"] for sf in p["surfaces"]}
     if threads.get(key) in surfaces:
         ws, sf = surfaces[threads[key]]
-        return {"routed": "continued", "message": f"Already open in {ws['title']} / {sf['title']}", "reason": "this thread already has a tab",
-                "surface": threads[key], "workspace": ws["id"], "key": key}
+        tab = next((t for t in live_tabs(state()).values() if t["id"] == threads[key] and t["agent"] == "claude"), None)
+        if tab:  # hand the tab the request: reporting "already open" alone left it unaware (2026-12-16, Amber thread)
+            out = subprocess.run([CMUX, "paste", "--workspace", ws["id"], "--surface", threads[key], "--submit", "-"],
+                                 input="/cothread " + link, capture_output=True, text=True, timeout=10,
+                                 env={**os.environ, "CMUX_QUIET": "1"})
+            if out.returncode == 0:
+                print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> sent to {threads[key]}", flush=True)
+                return {"routed": "continued", "message": f"Sent /cothread to {ws['title']} / {sf['title']}",
+                        "reason": "this thread already has a tab", "surface": threads[key], "workspace": ws["id"], "key": key}
+            print(f"{time.strftime('%H:%M:%S')} cothread: send to {threads[key]} failed ({out.stderr.strip()[:200]}); new tab", flush=True)
     scratch = next(ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == SCRATCH)
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
                "--command", f"{NEW_SESSION_COMMAND} {shlex.quote('/cothread ' + link)}", "--focus", "false")
@@ -1837,7 +1845,12 @@ def resume(item_id, prompt="", transcript=None):
     tr, m = metas[0]
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
     wss = {ws["id"]: ws for w in tree["windows"] for ws in w["workspaces"]}
-    ws = wss.get(m["workspace"]) or next(x for x in wss.values() if x["title"] == SCRATCH)
+    ws = wss.get(m["workspace"])
+    if not ws:  # its workspace was closed: open in Scratch, then the session files itself the way a new capture does
+        ws = next(x for x in wss.values() if x["title"] == SCRATCH)
+        rules = CAPTURE_RULES.split("2. ", 1)[1].split("\n3. ", 1)[0]
+        prompt = (f"This session was reopened in Scratch because its old workspace is gone. First file this tab:\n{rules}\n"
+                  f"Workspaces by group (ref | title | tabs):\n{capture_listing(tree)}\n\n{prompt}")
     cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem}" + (f" {shlex.quote(prompt)}" if prompt else "")
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", m.get("cwd") or str(Path.home()),
                        "--command", cmd, "--focus", "false")
