@@ -18,7 +18,9 @@ local function place()
   -- Closed, the page stays 1 px and invisible, not hidden: macOS suspends a hidden page's timers. The menu bar item shows the count.
   island.view:frame({x = full.x + (full.w - w) / 2, y = usable.y, w = w, h = size.open and size.h or 1})
   island.view:alpha(size.open and 1 or 0)
-  island.view:show()
+  -- show() makes the island the key window. Called on every size report, it took the keyboard from the capture box
+  -- mid-sentence. Show it once; opening focuses it on purpose (the "opened" message).
+  if not island.view:isVisible() then island.view:show() end
   -- Short title: a long one gets pushed behind the notch. Full text in the tooltip.
   local n = size.text and size.text:match("(%d+) to decide")
   island.menu:setTitle(n and ("◆ " .. n) or (size.text and size.text ~= "" and "◆ !" or ""))
