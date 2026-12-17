@@ -400,6 +400,84 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Found after: the pinned Overworld pane shows `/classic`, not Rings, so the fixes are not in the page Robert looks at, and the 0-verbs reading in view-log may only mean classic does not log verbs. Waits on: Robert picks which page the pane shows.
 - 2026-11-29: Robert switched the pinned pane to Rings (`/`). Next: read view-log.jsonl in a week for verb use; until now classic did not log verbs.
 
+2026-12-05 (retro sweep): spinoff.sh now finds a moved tab's pane itself: it scans `cmux list-workspaces` / `list-panes` / `list-pane-surfaces --id-format uuids` for CMUX_SURFACE_ID before falling back to the SPINOFF_PANE override. Tested against a stub cmux only (moved tab, not found, override); not yet run in a live cmux tab. If the live list commands print a different format, the scan finds nothing and the old error returns. Ships with the Monday setup-sync.
+- 2026-12-10 (later): CSS colours as :root tokens. Garden: each ask that leaves the queue (seen last load, gone now) plants a flower on the island, bright for 7 days; pill "Garden · N cleared · M this week"; stored in localStorage `ow.island.garden` (per browser, starts empty; a closed session counts as cleared). Walkthrough shots research/island-{1-open,2-ask-open,3-return,4-garden}.png. Waits on Robert trying it for a day.
+
+## 2026-12-11 (capture box: paste and remove screenshots)
+- Cmd+V in the open capture box attaches the clipboard image as a chip (several allowed, the same image is not attached twice); every chip, screenshot or link, has a larger × that drops it. If the clipboard also holds text, Cmd+V pastes the text only. A removed screenshot's file stays in `~/.overworld/captures/`, it is just not sent.
+- Verified in the live box with sending stubbed: paste, no duplicate, second image, remove screenshot and link, sent text lists only what is left, plain text paste same as before.
+- Testing: `hs -c 'dofile(...)'` of the full config hangs the `hs` client (it reloads `hs.ipc`) although the code runs; wrap it in an alarm and read the log with a second `hs -c`.
+
+## 2026-12-11 (notch island directions, prototype only)
+- Robert: the Vorssaint island's agent panel (cost, tokens, running timers) does not help him act. Prototype: `/proto/notch.html` (A Next decision, B Three piles, C Catch-up, D Only when it matters). Reads live `/api/state`; every action is simulated.
+- Measured 2026-12-11: 43 of 75 tabs need him; 16 are decisions, 11 of those with ready-made options.
+- Finding: worked-out options are not always exclusive (List Building Fixes lists three separate approvals), so A uses pick-then-send, never one-press send.
+- Vorssaint 3.4.6: no way found to add a custom panel (checked its binary and settings, not its source). Planned route is a Hammerspoon webview at the notch, like the capture box, using the existing `/api/send` and `/api/focus`.
+- Waits on: Robert picks a direction.
+
+## 2026-12-11 (Farm concept, prototype only)
+- `/proto/farm.html`: each goal is a fenced field (sized by item count, squarified to fill the viewport), each open work item a plant. Ripe = ask waiting (age tag, click opens the reply panel), wilting = ask over 7 days (brown, drooping, red tag), growing = agent working (sways), seedling = open, nothing needed. Hypothesis: growth states read at a glance, and the barn tally ("N harvested · M this week", localStorage `ow.farm.barn`) is a reward that brings Robert back.
+- Harvest is keyed by session, not by session+ask time: keying by ask time (as the island garden does) counted 7 of 11 "harvests" in 2 minutes that were agents finishing another turn while still asking. An ask back within 60s (Undo, failed send) leaves the barn again. The island garden still has that false-count bug.
+- Verified at 1440x900 and 900x700: 0 console errors besides favicon 404, 0 tag/sign overlaps, no scroll. Shots research/farm-{1-open,2-panel,3-900}.png. Harvest tested with a fake entry in the test browser only, then removed.
+- 2026-12-11: island garden fixed to key by session (same false-count bug Farm found). Waits on: Robert demos island/harbor/farm/city and picks which to keep.
+
+## 2026-12-11 (agent island, live trial of A + D)
+- Robert picked A + D. Live: `hammerspoon/island.lua` (window, hotkey ctrl+alt+cmd+I, focus return) shows `/proto/notch-live.html` under the notch, or top centre on a monitor without one. `hammerspoon/init.lua` loads it; `~/.hammerspoon/init.lua` is a copy of that file (backup `init.lua.bak-2026-12-11`).
+- Closed: first alert + decisions left. Open: alerts (finished in the last 30 min, or a turn past 10 min), then one decision. Numbers pick, Enter sends after 5 s, Z undoes. Before sending it re-reads the session and refuses if that question is no longer the latest reply.
+- Left out: Stop (the server has no route for it; Open tab + Esc does it), weekly limit, asks of kind "action" and exited agents (both stay in Overworld).
+- Server fix: a local command such as /reload-plugins counted as Robert's reply in `last_reply`, which hid the tab's open ask. Two new cases in `evals/test_last_reply.py`. Such tabs can still read "working" on the map; the island ignores them because their newest turn is the assistant's.
+- Verified on a throwaway Haiku tab: pick, undo (never arrived), answer (arrived), stale answer refused, click / Esc / hotkey, focus returns to cmux. Not tested: the notch itself (Robert plugged in a monitor mid-test), "Ask for status" on a running agent, full-screen apps.
+- The window stays 1 px tall when empty, because macOS suspends a hidden page's timers.
+- Vorssaint: `notchAgentsEnabled` set to false, rest untouched. Settings backup `~/.overworld/vorssaint-settings-2026-12-11.plist`. Undo: `defaults write com.vorssaint.utils notchAgentsEnabled -bool true`, then restart Vorssaint.
+- 2026-12-12: both islands hide over a full-screen app or video. Agent island: `place()` sets alpha 0 and 1 px when the main screen's Space is full screen; the hotkey should still open it there (not tested). Vorssaint: `notchHideInFullscreen` set to true (backup `~/.overworld/vorssaint-settings-2026-12-12.plist`). Verified with a full-screen web video in Chrome, on the built-in display only. A player that covers the screen without macOS full screen is not detected by the agent island.
+- Trial: on 2026-12-18 count `island` / `answer sent` rows in `~/.overworld/view-log.jsonl` (the first two on 2026-12-11 are tests). Almost none = drop it.
+
+## 2026-12-12 (captures no longer pull cmux forward)
+- Cause, from the macOS log (`log show`, SETFRONT lines) and `view-log.jsonl`: after Send, Hammerspoon stayed the front app, so the next keys typed went to the closed island. Its key handler ran anyway: "o" = Open tab, which focused cmux (08:41:14). "s", digits and Enter could also have acted on a decision.
+- Fix: the island ignores keys unless it is open (`proto/notch-live.html`); closing the capture box gives the keyboard back to the app used before (`island.giveBack` in `hammerspoon/island.lua`), and does nothing if Robert already switched apps or a new box is open.
+- White Hammerspoon Console window: opens when `open -a Hammerspoon` runs while it is already running. `hs.openConsoleOnDockClick(false)` stops that. Restart it in the background with `open -g -a Hammerspoon`.
+- New tabs from a capture did not change the front app (08:41:09 capture, same log).
+- Verified: stubbed page test (closed: 1, Enter, s, o send nothing; open: o opens the tab), hand-back in 4 simulated cases, console stays closed on reopen. Not verified: a real capture followed by typing in another app.
+- Vorssaint "Focus follows mouse" turned off 2026-12-14 (Robert's decision). Vorssaint made switches on 12-12 (08:41:04 Chrome, 08:42:17 cmux) and on 12-14 at 09:02:14 (Chrome, while the capture box was open; 1 s later the box was in front again). That fits capture wd765585f, "attention changes while I'm writing". Not proven that the setting, rather than its app switcher, made them: confirm with a long typed capture. Backup of all settings: `~/.overworld/vorssaint-settings-2026-12-14.plist`; undo: quit Vorssaint, `defaults write com.vorssaint.utils focusFollowsMouseEnabled -bool true`, reopen.
+
+## 2026-12-13 (Village concept, prototype only)
+- Robert rejected Island, Harbor, Farm and Night City: "none of them have enough motion to really feel alive". New page `/proto/village.html` (2D canvas, no libraries): every moving thing is a session.
+- Motion = data. Working: labours at its hut, and the motion follows its last tool call (`/api/steps`: command = hammer, edit = bricks, read = lens); each new tool call throws one brick. New ask: walks to your door and joins the line, oldest first. Answered: takes a letter and walks back; dismissed or blocked: leaves without one; closed: walks off the map. Age: fidget under a day, wave from 1 day, jump with both arms from 3 days. Open an ask and that person steps up to you. Smoke = item touched in 24h, small runners = running subagents.
+- Arrivals since the last visit walk in on load (`localStorage ow.village.seen`). The page polls `/api/state` itself every 3s, because common.js leaves out working sessions whose item is dormant.
+- Verified at 1440x900 and 900x700: arrival, answer, dismiss and close staged on the live feed with sends blocked; held verb key does nothing; 60 fps; still under prefers-reduced-motion; 0 console errors. Screenshot and screencast in `.shots/` (gitignored: they show session names and this repo is public).
+- Found in common.js, worked around in village.html only (Rings and the other views still have it): after the panel has been open through one 5s refresh with the reply box focused, a verb acts on a stale copy of the ask, so it clears but the panel does not move on to the next ask.
+- Return visits open with "Since you last looked: N new at your door, M left the line"; a first visit says which key to press.
+- Waits on: Robert demos it. Then ask whether to delete the four older concepts. Kill check: `village` opens in `~/.overworld/view-log.jsonl` near zero after a week = drop it.
+
+## 2026-12-14 (step queue: approved plans run themselves)
+- Robert approved three habits from Kun Chen's workflow video (rules: `~/.claude/workflow-doctrine.md` §3b). This is the third: `steps.py` queues a plan's steps; each opens its own tab when the steps before it report done with proof.
+- Event-driven: the finishing session runs `steps.py done`, which opens what it unblocked. No server thread. State in `~/.overworld/steps.json`. Adding a step to a running plan clears its approval until `start` is run again.
+- Rings draws each waiting step as a dashed dot with a line to every session it waits on, in the nearest clear spot.
+- Verified: `evals/test_steps.py`; a real two-step run in live tabs (step 2 opened 0.3 s after step 1 reported done and used its result); map drawn at 900 px in both layouts with staged steps.
+- Known limit: the classic map and the notch island do not draw waiting steps.
+- Check on 2026-12-28: no plans queued in `steps.json` by then = drop it.
+
+## 2026-12-14 (Village in 3D, with links between sessions)
+- Robert: how do we see sessions interact, above all spin-offs; and the page was "still too 2D". `/proto/village.html` is now a three.js scene (same page, same state logic): stepped land, shadows, drag to turn, scroll to zoom, `0` resets. Names and ages stay flat text on top. Needs the jsdelivr CDN, like Island.
+- Spin-offs: a dotted arc runs parent to child for every pair with both tabs open; hover or open one and its family lights up. Opening shows a "Linked sessions" card: who it came from or started, state, and the Goal line of the brief handed over. A new spin-off walks out of its parent. Source: `edges` in `/api/state`.
+- Messages: a letter flies when a working session's newest tool call is SendMessage and the address matches an open tab's name. Not drawn: messages sent to a socket address, subagents, or a name that has since changed; and past messages.
+- Measured: 73 spin-offs on record, 6 with both tabs listed (1 of those a dead shell). The rest are closed tabs, not lost ids (checked against transcripts).
+- Verified at 1440x900 and 900x700: spin-off, message, arrival, dismiss and undo staged with sends blocked; one real spin-off drawn live; 60 fps, 4.3 ms per frame; still under reduced motion; 0 console errors.
+- Found, not fixed: a "needs you" session with no readable last reply cannot be dismissed (no text to key the dismissal on).
+
+## 2026-12-14 (a closed step tab is flagged)
+- Closes the known limit above. The server checks every 15 s while a plan has running steps; a tab missing on two checks in a row marks its step closed, logs it, and sends one cmux notification on the Overworld tab. Pages built on `proto/common.js` (Rings, Village and the other concepts) show a bar with Reopen and Stop plan. The classic map does not.
+- Reopen resumes the step's own session from its launch folder (claude only finds it there), or restarts from the brief if there is no transcript. Resuming it by hand in any tab also clears the flag.
+- Log: `~/.overworld/steps-log.jsonl` (opened, done, closed, reopened, stopped).
+- Not flagged: a tab still open whose agent has exited.
+- Audit by Fable 5.2 (same day; read-only, writes blocked), 12 findings, all applied in `village.html`; `common.js` untouched. Robert's question was "how do I know the direction of the spinoff?": arcs now have a dot at the parent and an arrowhead at the new session, readable in a still and under reduced motion; lit families say "Parent" or "Spin-off 4.6d ago"; the card is grouped "Came from" / "Started N" and sits in the empty part of the side panel; links pass through closed sessions and say how many.
+- Also from it: door at the head of the line with a "Next" tag, captions avoid the age tags, full-width staggered names, opening a session frames its whole family, "quiet for 31m" in red when a working session's last step was a reply over 10 min ago, messages stay as blue arcs for 10 min, left-drag moves and right-drag turns, `Z` undoes, empty houses step back. Arcs are drawn only while the page is open: it does not know about earlier messages.
+- Not taken as written: verb letters on the panel buttons and reopening the ask after undo (both need common.js, which the live Rings view loads).
+
+## 2026-12-14 (agent island off the tab strip)
+- Robert: the closed island pill ("13 to decide") hung below the menu bar and covered Chrome's tabs. Closed state now lives in a Hammerspoon menu bar item ("◆ 13", full text in its tooltip); click it or ctrl+alt+cmd+I to open the panel. Closed, the webview stays 1 px at alpha 0 so its timers keep running. The open panel is unchanged.
+- The item sits left of Vorssaint's "<<" hide toggle, so Vorssaint hides it until Robert cmd-drags it to the right of "<<".
+
 ## 2026-12-10 (phone view, branch feat/mobile-view)
 - Done means: `/m` on the same server renders at 390x844 with no sideways scroll; the your-turn queue comes first (title, workspace, who asked, the ask, answer chips); a chip sends through the same `/api/send` call the desktop chips use (verified against the stubbed test server, never a live session); the other sessions follow grouped by workspace with status and a one-line recap, read-only; desktop `/` and `/classic` unchanged; bind host configurable by env var, default still 127.0.0.1.
 - Built: `mobile.html`, served at `/m`. Reads `/api/state` and `/api/triage` every 5s (no new endpoint). Your-turn queue first, oldest first like the Rings queue: title, workspace, age, "asked by" (latest `asked_by` on the tab's work item, from `/api/work/sender`), Decision/Action tag, the worked-out ask, answer chips, a reply box, and the full last reply folded. A chip takes two taps (arm, then send) like the desktop chips and posts `/api/send {workspace, surface, text}`, the same call and body as `proto/common.js`. The card leaves at once; a failed send brings it back with the reason in a toast and the draft kept. Asks dismissed or blocked on the desktop stay out of the queue (same ask key); they and sent ones show in the lower list as "Your turn, dismissed/blocked/sent". Below: agent sessions grouped by workspace with status, age and a one-line recap, read-only; plain shells counted, not listed. Light and dark themes.

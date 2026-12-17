@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import steps
+
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
 HOST = os.environ.get("OVERWORLD_HOST", "127.0.0.1")
@@ -357,7 +359,14 @@ def last_reply(transcript):
         f.seek(max(0, path.stat().st_size - 400_000))
         lines = f.read().splitlines()
     text, turn_at, turn_role, full = "", None, None, ""
+    local = set()  # ids of commands Claude Code ran itself (/reload-plugins, /model): their output record points back at them
     for raw in reversed(lines):
+        if b'"local_command"' in raw:
+            try:
+                local.add(json.loads(raw).get("parentUuid"))
+            except json.JSONDecodeError:
+                pass  # first line of the tail can be cut mid-record
+            continue
         if b'"assistant"' not in raw and b'"user"' not in raw:
             continue
         try:
@@ -368,6 +377,8 @@ def last_reply(transcript):
             continue  # a compaction summary or injected meta record is not a turn: the reply before it is still unanswered
         if e["type"] == "user" and (e.get("origin") or {}).get("kind") not in (None, "human", "peer"):
             continue  # harness-injected text (a background task's notification) is not Robert answering
+        if e.get("uuid") in local:
+            continue  # a local command starts no turn: the reply before it is still unanswered
         if turn_at is None:
             turn_at, turn_role = e.get("timestamp"), e["type"]
             if turn_role == "assistant" and any(isinstance(c, dict) and c.get("type") == "tool_use" for c in e.get("message", {}).get("content", [])):
@@ -1422,7 +1433,8 @@ Robert sent this with the capture hotkey:
    "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation."
 3. {sender}
 4. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
-   Never post to Slack, email, or Jira without Robert's yes for that post.
+   Never post to Slack, email, or Jira without Robert's yes for that post. A note that says to send something to a named person is that yes:
+   send it and show him what went out, unless the text needs facts or commitments he didn't give.
 
 Workspaces by group (ref | title | tabs):
 {workspaces}
@@ -2415,6 +2427,59 @@ def keep_asks():
         time.sleep(ASKS_EVERY)
 
 
+def watch_steps():
+    """Flag a queued step whose tab was closed before it finished (steps.py), with one notification each."""
+    raw = cmux("--json", "--id-format", "both", "tree", "--all")
+    if not raw.strip():
+        return  # cmux is not running: nothing was closed by hand
+    agents = agent_sessions()
+    tabs = {sf["id"]: {"transcript": (agents.get(sf["id"]) or {}).get("transcript"), "workspace": ws["id"]} for w in json.loads(raw)["windows"] for ws in w["workspaces"]
+            for pane in ws["panes"] for sf in pane["surfaces"] if sf["type"] == "terminal"}
+    if not tabs:
+        return  # cmux is still restoring its tabs
+    for s in steps.watch(tabs):
+        print(f"{time.strftime('%H:%M:%S')} step closed before it finished: {s['plan']}/{s['id']}", flush=True)
+        # named by surface: with --workspace alone cmux posts to the tab this server was started from
+        ow = next(sf["id"] for w in json.loads(raw)["windows"] for ws in w["workspaces"] if ws["title"] == "Overworld"
+                  for pane in ws["panes"] for sf in pane["surfaces"])
+        waiting = f"Waiting on it: {', '.join(s['blocks'])}. " if s["blocks"] else ""
+        cmux("notify", "--surface", ow, "--title", f"{s['title']} was closed before it finished",
+             "--body", f"{waiting}Reopen it or stop the plan in Overworld.")
+
+
+def keep_steps():
+    while True:
+        try:
+            if steps.active():
+                watch_steps()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, StopIteration, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} step watch failed: {e!r}"[:400], flush=True)
+        time.sleep(ENSURE_EVERY)
+
+
+def reopen_step(plan, sid):
+    """Bring a closed step back in a new background tab: its own session if the transcript is there, else from its brief."""
+    s = steps.load()[plan]["steps"][sid]
+    if s["state"] != "closed":
+        raise RuntimeError(f"{s['title']} is already {s['state']}")
+    tr, cwd = s.get("transcript"), s["cwd"]
+    if tr and Path(tr).is_file():
+        # claude only finds a session from the folder it was launched in (~ for tabs opened through claude-home)
+        cwd = next(e["cwd"] for e in map(json.loads, Path(tr).open()) if e.get("cwd"))
+        cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem} " + shlex.quote("Your tab was closed before this step finished. Continue from where you left off.")
+    else:
+        cmd = f"{NEW_SESSION_COMMAND} " + shlex.quote(f"Read {steps.HOME / 'handoffs' / f'step-{plan}-{sid}.md'}, then do that step.")
+    wss = [ws for w in json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))["windows"] for ws in w["workspaces"]]
+    ws = next((x for x in wss if x["id"] == s.get("workspace")), None) or next(x for x in wss if x["title"] == SCRATCH)
+    out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", cwd, "--command", cmd, "--focus", "false")
+    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    if not surface:
+        raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
+    cmux("rename-tab", "--workspace", ws["id"], "--surface", surface.group(0), "--", s["title"])
+    steps.moved_to(plan, sid, surface.group(0))
+    return {"title": s["title"], "workspace_title": ws["title"]}
+
+
 def asks_history(days=7):
     try:
         rows = [json.loads(l) for l in ASKS_LOG.read_text().splitlines() if l.strip()]
@@ -2447,6 +2512,7 @@ class Handler(BaseHTTPRequestHandler):
             st = state()
             st["work"] = work_view(st) if st["regions"] else {"seeded": False, "items": [], "unsorted": [], "proposal": None}
             st["captures"] = recent_captures()
+            st["steps"], st["steps_closed"] = steps.waiting(), steps.closed()
             st["page"] = (HERE / "index.html").stat().st_mtime  # the page reloads itself when this changes
             self._send(200, st)
         elif self.path.startswith("/api/action?surface="):
@@ -2576,6 +2642,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, triage_write(body))
             except KeyError as e:
                 return self._send(400, {"error": repr(e)})
+        elif self.path in ("/api/steps/reopen", "/api/steps/stop"):
+            try:
+                return self._send(200, reopen_step(body["plan"], body["id"]) if self.path.endswith("reopen") else steps.stop(body["plan"]))
+            except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, StopIteration, RuntimeError, OSError) as e:
+                print(f"{time.strftime('%H:%M:%S')} {self.path} failed: {e!r}"[:400], flush=True)
+                return self._send(502, {"error": str(e)[:300]})
         elif self.path == "/api/capture":
             try:
                 return self._send(200, capture_logged(body["text"].strip()))
@@ -2639,4 +2711,5 @@ if __name__ == "__main__":
     threading.Thread(target=keep_work, daemon=True).start()
     threading.Thread(target=keep_came_from, daemon=True).start()
     threading.Thread(target=keep_asks, daemon=True).start()
+    threading.Thread(target=keep_steps, daemon=True).start()
     httpd.serve_forever()
