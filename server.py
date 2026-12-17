@@ -1408,16 +1408,7 @@ SLACK_LINK = re.compile(r"https://[\w-]+\.slack\.com/archives/(\w+)/p(\d{10})(\d
 SENDER_STEP = ("Once you have read the source, record who is asking (their name as written in Slack, email or Jira), unless the note is "
                "Robert's own idea with no one asking: curl -s -X POST http://127.0.0.1:7717/api/work/sender -d "
                "\"{\\\"surface\\\": \\\"$CMUX_SURFACE_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
-CAPTURE_RULES = """# Quick capture {at}
-
-Robert sent this with the capture hotkey:
-
-> {text}
-
-1. If the note has a Slack, Gmail, or Jira link, read the source first with your connector. For Slack, read the whole thread, plus the channel from that message onward
-   (at least 20 messages or 24 hours), because replies are often unthreaded.
-   If it names a screenshot file, open it with Read first.
-2. File this tab, always, even when the note says to do nothing else. Groups (Work, Personal) are folders, not workspaces:
+FILING_STEP = """File this tab, always, even when the note says to do nothing else. Groups (Work, Personal) are folders, not workspaces:
    never move a tab into a group itself, only into a workspace listed under it.
    a. A workspace below fits: move there.
       cmux move-surface --surface "$CMUX_SURFACE_ID" --workspace "<workspace ref>" --focus false
@@ -1430,7 +1421,17 @@ Robert sent this with the capture hotkey:
    cmux rename-tab --surface "$CMUX_SURFACE_ID" "<2-4 word title>"
    Never rename a workspace or group.
    If the tab moved or was renamed, the first line of your reply says so:
-   "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation."
+   "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation.\""""
+CAPTURE_RULES = """# Quick capture {at}
+
+Robert sent this with the capture hotkey:
+
+> {text}
+
+1. If the note has a Slack, Gmail, or Jira link, read the source first with your connector. For Slack, read the whole thread, plus the channel from that message onward
+   (at least 20 messages or 24 hours), because replies are often unthreaded.
+   If it names a screenshot file, open it with Read first.
+2. {filing}
 3. {sender}
 4. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
    Never post to Slack, email, or Jira without Robert's yes for that post. A note that says to send something to a named person is that yes:
@@ -1467,11 +1468,24 @@ def capture_listing(tree):
     return "\n".join("\n".join(lines) for lines in [*sections.values(), loose])
 
 
-COTHREAD = re.compile(r"^\s*/?cothread\s+(" + SLACK_LINK.pattern + r")\s*$", re.I)
+COTHREAD = re.compile(r"^\s*/?cothread\s+(?P<link>" + SLACK_LINK.pattern + r")(?P<note>.*)$", re.I | re.S)
+COTHREAD_RULES = """# Cothread setup {at}
+
+Robert started this cothread with the capture hotkey{noted}
+
+Do these right after you read the thread (cothread Start step 2), before the kickoff post. They are local, so they never wait for a yes.
+1. If the note names a screenshot file, open it with Read. Use the note and screenshots as Robert's framing of the job.
+2. {filing}
+   The tab title names the job in this thread (e.g. "Mari Outreach Template"), not "Cothread".
+
+Workspaces by group (ref | title | tabs):
+{workspaces}
+"""
 
 
-def cothread(link):
-    """'cothread <Slack thread link>' -> a new Claude tab that runs /cothread on it, unless a tab already owns that thread."""
+def cothread(link, note=""):
+    """'cothread <Slack thread link> [note, screenshots]' -> a new Claude tab that runs /cothread on it, unless a tab already owns
+    that thread. A new tab also gets a brief (the note plus the capture filing and naming steps), so it renames itself for the job."""
     key = slack_thread(link)
     threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
@@ -1481,7 +1495,7 @@ def cothread(link):
         tab = next((t for t in live_tabs(state()).values() if t["id"] == threads[key] and t["agent"] == "claude"), None)
         if tab:  # hand the tab the request: reporting "already open" alone left it unaware (2026-12-16, Amber thread)
             out = subprocess.run([CMUX, "paste", "--workspace", ws["id"], "--surface", threads[key], "--submit", "-"],
-                                 input="/cothread " + link, capture_output=True, text=True, timeout=10,
+                                 input="/cothread " + link + (f"\n\nNote from Robert: {note}" if note else ""), capture_output=True, text=True, timeout=10,
                                  env={**os.environ, "CMUX_QUIET": "1"})
             if out.returncode == 0:
                 print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> sent to {threads[key]}", flush=True)
@@ -1489,15 +1503,23 @@ def cothread(link):
                         "reason": "this thread already has a tab", "surface": threads[key], "workspace": ws["id"], "key": key}
             print(f"{time.strftime('%H:%M:%S')} cothread: send to {threads[key]} failed ({out.stderr.strip()[:200]}); new tab", flush=True)
     scratch = next(ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == SCRATCH)
+    CAPTURES.mkdir(parents=True, exist_ok=True)
+    brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}-cothread.md"
+    brief.write_text(COTHREAD_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), noted=":\n\n> " + note.replace("\n", "\n> ") if note else " (no note).",
+                                           filing=FILING_STEP, workspaces=capture_listing(tree)))
+    # The link stays first: the cothread guard takes the thread from the first Slack link in this typed prompt.
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
-               "--command", f"{NEW_SESSION_COMMAND} {shlex.quote('/cothread ' + link)}", "--focus", "false")
+               "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'/cothread {link}{chr(10)*2}Tab setup: read {brief} and follow it.')}",
+               "--focus", "false")
     surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
-    cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--", "Cothread")
+    # Placeholder until the session renames itself after reading the thread.
+    cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--",
+         "Cothread: " + (re.sub(r"https?://\S+|Screenshot: \S+", "", note).strip()[:30] or "reading thread"))
     threads[key] = surface.group(0)
     THREADS.write_text(json.dumps(threads, indent=1))
-    print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> {surface.group(0)}", flush=True)
+    print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> {surface.group(0)} ({brief.name})", flush=True)
     return {"routed": "new", "message": "Started a Cothread tab in Scratch. Approve its first post in that tab", "surface": surface.group(0),
             "workspace": scratch["id"], "reason": "cothread", "key": key}
 
@@ -1508,7 +1530,7 @@ def capture(text, route=True):
     'cothread <Slack thread link>' skips all of that and starts /cothread on the thread."""
     m = COTHREAD.match(text)
     if m:
-        return cothread(m.group(1))
+        return cothread(m.group("link"), m.group("note").strip())
     key = slack_thread(text)
     threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
@@ -1532,7 +1554,8 @@ def capture(text, route=True):
     listing = capture_listing(tree)
     CAPTURES.mkdir(parents=True, exist_ok=True)
     brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
-    brief.write_text(CAPTURE_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), workspaces=listing, sender=SENDER_STEP))
+    brief.write_text(CAPTURE_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), workspaces=listing, sender=SENDER_STEP,
+                                         filing=FILING_STEP))
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
                # The note itself leads the first prompt, so the tab shows what was asked without opening the brief.
                "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'Capture: {text}{chr(10)*2}Routing rules: read {brief} and follow it.')}",
