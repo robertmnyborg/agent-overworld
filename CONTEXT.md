@@ -519,3 +519,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - A job is a work item with `prs` ({url: title}). Match order: PR already on a job, then PRs Claude Code recorded in the job's sessions (`pr-link` records), then one Haiku call (about $0.001).
 - Real-PR check: 638 and 639 matched 634's job; three unrelated PRs did not. Frontend 1386 was missed when only 634 was on the job, so a frontend half can open its own tab.
 - Not yet seen: a real reviewer comment arriving through it, and a real tab closing after a merge.
+- Live since 15:34 (PR #40, server restarted). 634, 638, 639, 642 and frontend 1386 are one job, "One-Model Reports", in the tab that had 634; the finished 638 tab was closed (resumable from its transcript). Job list backup: `~/.overworld/work.json.bak-2026-12-21-prs`.
