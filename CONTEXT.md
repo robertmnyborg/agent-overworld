@@ -513,3 +513,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Verified live with a throwaway spin-off: labels, scope line, an out-of-scope request passed to MAIN, and "✓" after approval. Auto-name checked with stubs. Not tested: a real cmux relaunch, MAIN closed, `/clear` in a spin-off (new session id, so it loses its scope line).
 - Deal Stage Audit pair moved over: the Monday tab is "✓", MAIN owns the 5 unsent AE DMs (waiting on Robert).
 - Undo: remove the `spinoff_role.py hook` entry in `~/.claude/settings.json` (backup `settings.json.bak-2026-12-21-spinoff`).
+
+## 2026-12-21 (PR Replies, one tab per job: built)
+- Robert picked one tab per job. `pr_reply()` in server.py handles notes about reviewer feedback on his own PRs; how it behaves is in README.md, checks are in `evals/test_pr_replies.py`.
+- A job is a work item with `prs` ({url: title}). Match order: PR already on a job, then PRs Claude Code recorded in the job's sessions (`pr-link` records), then one Haiku call (about $0.001).
+- Real-PR check: 638 and 639 matched 634's job; three unrelated PRs did not. Frontend 1386 was missed when only 634 was on the job, so a frontend half can open its own tab.
+- Not yet seen: a real reviewer comment arriving through it, and a real tab closing after a merge.

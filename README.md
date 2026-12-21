@@ -10,6 +10,7 @@ A live map of every cmux workspace (region) and tab (session), with each Claude/
 - `steps.py`: runs an approved plan. Each step opens its own tab when the steps before it finish (`steps.py -h`). The map draws waiting steps as dashed dots.
 
 - `hammerspoon/init.lua`: copy to `~/.hammerspoon/init.lua`. ctrl+alt+cmd+N opens the quick-capture box; the note (plus any Slack link or clipboard screenshot) goes to the server, which routes it to the matching work item or opens a new session.
+- PR replies: a note about reviewer feedback on one of Robert's own PRs (from pr-autopilot or the capture box) goes to the PR Replies workspace, one tab per job. Related PRs share a tab; an unsure match opens a new one, and "Wrong? Fix it in Overworld" moves it. A tab closes once all its PRs are merged or closed, it asks nothing, and it has been quiet for 10 minutes. Notes with a Slack link follow the thread instead.
 
 Work view (default, `w` toggles to the tab map): tabs map to work items (`~/.overworld/work.json`), and items map to goals. Park an item to close its tabs with a note and next step; resume reopens the same session.
 
