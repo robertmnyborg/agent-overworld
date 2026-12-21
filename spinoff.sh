@@ -29,7 +29,10 @@ child=$(cmux --id-format uuids new-surface --type terminal --workspace "$ws" --p
   | awk '/^OK/{print $2}')
 [[ -n "$child" ]] || { echo "new-surface failed; nothing renamed or sent" >&2; exit 1; }
 cmux rename-tab --surface "$child" "$title" >/dev/null
-cmux send --surface "$child" "claude \"Read $brief, then continue that thread from where it leaves off.\"\n" >/dev/null
+# A session id chosen here lets the MAIN/spin-off link survive a cmux relaunch, which changes tab ids.
+sid=$(uuidgen | tr 'A-Z' 'a-z')
+python3 "${0:A:h}/spinoff_role.py" register "$sid" "$child" "$title" "$brief"
+cmux send --surface "$child" "claude --session-id $sid \"Read $brief, then continue that thread from where it leaves off.\"\n" >/dev/null
 
 mkdir -p ~/.overworld
 python3 -c 'import json,sys,time; print(json.dumps({"parent": sys.argv[1], "child": sys.argv[2], "workspace": sys.argv[3], "title": sys.argv[4], "brief": sys.argv[5], "at": time.time()}))' \

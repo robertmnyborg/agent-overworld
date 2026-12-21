@@ -496,3 +496,20 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Tried and dropped: preloading a hidden box. The page was never the slow part.
 - `hammerspoon/island.lua` has the same `hswindow()` call when the island opens; not changed.
 - Testing: `hs -c` clients leave Hammerspoon's ipc "already recursing", which breaks opening the box from later test calls. Test from a temporary `dofile` line in init.lua instead, then restart Hammerspoon. Backup: `init.lua.bak-2026-12-18`.
+
+## 2026-12-21 (which tab do I go to: main vs spin-off)
+- Robert: hours after a /spinoff, "Deal Stage Audit" and "Weekly Deal Stage Audit" look like two equal tabs; he can't tell where new questions go. He asked for options.
+- Found: the child finished its brief (the Monday job), then kept taking new work (per-AE tabs, AE DMs) while the parent also took edits. Labels alone do not fix that; the child also needs a scope rule.
+- Trial labels applied by hand to that pair: "MAIN: Deal Stage Audit" and "↳ Monday run + AE DMs". Nothing else changed: spinoff.sh, the /spinoff skill, the status line and auto-name are as before. Auto-name would overwrite the labels.
+- Options given: A labels only; B labels + one front door (recommended); C no visible child tab. Robert picked B the same day.
+
+## 2026-12-21 (where PR reply tabs go)
+- Robert: "PR 634" and "PR 638" sat in Connect/Discover next to unrelated work; he proposed one space for all PR replies.
+- Cause: pr-autopilot sends a reviewer question it cannot settle to `/api/capture`. That opens or resumes a tab in Scratch, and the tab files itself by `FILING_STEP`, which only says "a workspace below fits", so it matched on product (Discover).
+- Trial, by hand: new workspace "PR Replies" in the Work group holding both tabs. No code changed, so the next PR tab still files by topic.
+- Also seen: 634 and 638 are one job (one-model reports). Both tabs are changing which earlier report a new one is compared with, and both PRs edit `coordinator.ts`.
+- Options given: A) PR Replies, one tab per PR; B) PR Replies, one tab per job, titled by the question, closed at merge (recommended); C) file by job, no PR space. Robert picked B the same day.
+- Built B: `spinoff_role.py` (register / tell-main / done / hook), one file per spin-off in `~/.overworld/spinoffs/<session id>.json`. `spinoff.sh` labels the tabs and picks the child's session id, so the link does not depend on cmux tab ids, which change on relaunch. The status line shows the scope; a UserPromptSubmit hook repeats it every prompt; auto-name keeps the marks. Skill rules updated.
+- Verified live with a throwaway spin-off: labels, scope line, an out-of-scope request passed to MAIN, and "✓" after approval. Auto-name checked with stubs. Not tested: a real cmux relaunch, MAIN closed, `/clear` in a spin-off (new session id, so it loses its scope line).
+- Deal Stage Audit pair moved over: the Monday tab is "✓", MAIN owns the 5 unsent AE DMs (waiting on Robert).
+- Undo: remove the `spinoff_role.py hook` entry in `~/.claude/settings.json` (backup `settings.json.bak-2026-12-21-spinoff`).

@@ -1254,7 +1254,7 @@ def usage():
 def autoname(workspace=None):
     """Name workspaces (all, or one) and their agent tabs from session content, one Haiku call per workspace in parallel."""
     agents = agent_sessions()
-    targets, payloads = {}, []
+    targets, payloads, titles = {}, [], {}
     for i, r in enumerate(state()["regions"]):
         if workspace not in (None, r["id"]):
             continue
@@ -1266,6 +1266,7 @@ def autoname(workspace=None):
             prompts = sess.get("prompts") or recent_prompts(sess.get("transcript"))  # agy sessions carry their prompts
             key = f"t{i}_{j}"
             targets[key] = (r["id"], t["id"])
+            titles[t["id"]] = t["title"]
             tabs.append({"key": key, "current_name": t["title"], "recent_prompts": prompts, "last_reply": t["recap"]})
         if tabs:
             if not r["scratch"]:  # Scratch keeps its name; only its tabs get named
@@ -1281,6 +1282,10 @@ def autoname(workspace=None):
             ws, surface = targets[entry["key"]]
             name = " ".join(entry["name"].strip().strip('."\'').split()[:NAME_WORDS[entry["key"][0]]])
             if surface:
+                if titles[surface].startswith(("↳ ", "✓ ")):
+                    continue  # a spin-off is named for its one job (spinoff_role.py)
+                if titles[surface].startswith("MAIN: "):
+                    name = "MAIN: " + name.removeprefix("MAIN: ")
                 cmux("rename-tab", "--workspace", ws, "--surface", surface, "--", name)
             else:
                 cmux("workspace-action", "--workspace", ws, "--action", "rename", "--title", name)
