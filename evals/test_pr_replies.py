@@ -46,8 +46,9 @@ FAILS = []
 s.save_work({"seeded": True, "items": {}, "skip": [], "proposal": None})
 
 for text, want in ((URL + "1" + NOTE, True), (URL + "1#issuecomment-5 what now?", True), (URL + "1 make the updates and re request review", True),
+                   ("new reviewer comment on " + URL + "1", True), ("after " + URL + "7 see " + URL + "1#issuecomment-5", True),
                    (URL + "1 fix the conflicts", False), ("fix the login page", False)):
-    check(f"is a PR reply = {want}: {text[-40:]}", bool(s.PR_REPLY.search(text)) == want)
+    check(f"is a PR reply = {want}: {text[-40:]}", (s.pr_reply_url(text) == URL + "1") == want)
 
 r1 = s.capture(URL + "1" + NOTE)
 check("first comment opens a tab", r1["routed"] == "new" and len(OPENED) == 1 and OPENED[0][1] == "pick models for a run")
@@ -74,6 +75,14 @@ tr3.write_text("")
 LIVE["3"] = tab("SURF2", str(tr3))
 s.attach_pr_tabs(s.state())
 
+def age_jobs():
+    w = s.load_work()
+    for i in w["items"].values():
+        i["updated"] = 0
+    s.save_work(w)
+
+
+age_jobs()
 STATES.update({URL + "1": "MERGED", URL + "2": "MERGED", URL + "3": "MERGED"})
 LIVE["3"]["needs"] = True
 s.close_merged_jobs()
@@ -88,10 +97,15 @@ LIVE["1"]["turn_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 s.close_merged_jobs()
 check("replied a moment ago: tab stays", not CLOSED)
 LIVE["1"]["turn_at"] = "2026-01-01T00:00:00Z"
+s.capture(URL + "1" + NOTE)
+s.close_merged_jobs()
+check("a comment was just delivered: tab stays", not CLOSED)
+age_jobs()
 s.close_merged_jobs()
 check("all merged and quiet: tab closes, job done", [c for c in CLOSED if "SURF1" in c] and s.load_work()["items"][r1["job"]]["state"] == "done"
       and not any("SURF2" in c for c in CLOSED))
-s.capture(URL + "1" + NOTE)
+check("the closed job remembers the PR its tab opened", URL + "4" in s.load_work()["items"][r1["job"]]["prs"])
+s.capture(URL + "4" + NOTE)
 check("a later comment reopens the job", s.load_work()["items"][r1["job"]]["state"] == "active")
 
 if "--model" in sys.argv:

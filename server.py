@@ -994,7 +994,7 @@ def agent_sessions():
     for s in agy.values():
         cur = out.get(s["surfaceId"])
         # A live Claude keeps its tab: an agy review it runs inside the tab must not take it over.
-        if cur is None or (not alive(cur["pid"]) and (s.get("updatedAt") or 0) > (cur.get("updated") or 0)):
+        if cur is None or (not (cur["agent"] == "claude" and alive(cur["pid"])) and (s.get("updatedAt") or 0) > (cur.get("updated") or 0)):
             prompts, text, turn_at, turn_role = agy_turns(s.get("transcriptPath"))
             out[s["surfaceId"]] = {"agent": "agy", "lifecycle": s.get("agentLifecycle"), "recap": text, "transcript": s.get("transcriptPath"),
                                    "cwd": s.get("cwd"), "updated": s.get("updatedAt"), "pid": s.get("pid"),
@@ -1541,8 +1541,9 @@ def capture(text, route=True):
     m = COTHREAD.match(text)
     if m:
         return cothread(m.group("link"), m.group("note").strip())
-    if PR_REPLY.search(text) and not SLACK_LINK.search(text):
-        pr = pr_info(PR_LINK.search(text).group(0))
+    url = pr_reply_url(text)
+    if url:
+        pr = pr_info(url)
         if pr["mine"]:
             return pr_reply(text, pr, route)
     key = slack_thread(text)
@@ -1593,7 +1594,8 @@ PR_SPACE = "PR Replies"
 PR_GROUP = "Work"
 PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 # A PR link plus a comment anchor, or a word that says this is about review feedback. The autopilot's notes always match.
-PR_REPLY = re.compile(PR_LINK.pattern + r"(?:#(?:issuecomment|discussion_r|pullrequestreview)|.*\b(?:comment|review|feedback))", re.I | re.S)
+PR_ANCHOR = re.compile(r"(" + PR_LINK.pattern + r")#(?:issuecomment|discussion_r|pullrequestreview)")
+PR_WORDS = re.compile(r"\b(?:comment|review|feedback)", re.I)
 PR_CLOSE_EVERY = 600  # seconds between checks for jobs whose PRs are all merged or closed
 PR_QUIET = 600  # a job's tab must have been quiet this long before it is closed
 _pr_lock = threading.Lock()  # one PR capture at a time, or two comments on related PRs would each start a job
@@ -1626,6 +1628,16 @@ def gh(*args):
     if out.returncode:
         raise RuntimeError(f"gh {args[0]} {args[1]}: {out.stderr.strip()[:200]}")
     return out.stdout
+
+
+def pr_reply_url(text):
+    """The PR a note about reviewer feedback is on, or None when the note is about something else."""
+    if SLACK_LINK.search(text):
+        return None
+    anchored, link = PR_ANCHOR.search(text), PR_LINK.search(text)
+    if anchored:
+        return anchored.group(1)
+    return link.group(0) if link and PR_WORDS.search(PR_LINK.sub("", text)) else None
 
 
 def pr_info(url):
@@ -1693,6 +1705,8 @@ def attach_pr_tabs(st):
     with _work_lock:
         w = load_work()
         pending = w.get("pending_prs", {})
+        for surface in [k for k, i in pending.items() if i not in w["items"]]:
+            del pending[surface]
         for tr, t in live.items():
             item = w["items"].get(pending.get(t["id"]))
             if item and t["agent"] == "claude":
@@ -1723,6 +1737,8 @@ def pr_reply(text, pr, route=True):
                 save_work(w)
             item, reason = None, "its tab never started"
         if item:
+            if time.time() - item.get("reopened", 0) < 60 and not any(tr in live_tabs(state()) for tr in item["sessions"]):
+                raise RuntimeError(f"the tab for {item['title']} is still starting; send this again in a minute")
             r = deliver_to_item(item, text, None)
             with _work_lock:
                 w = load_work()
@@ -1731,7 +1747,7 @@ def pr_reply(text, pr, route=True):
                 save_work(w)
             return {**r, "reason": reason, "item": item["id"], "item_title": item["title"], "key": None, "pr": pr["url"]}
         CAPTURES.mkdir(parents=True, exist_ok=True)
-        brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}-pr.md"
+        brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{new_id()}-pr.md"
         brief.write_text(PR_BRIEF.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), naming=PR_NAMING, sender=SENDER_STEP))
         title = " ".join(re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", pr["title"]).split()[:7])
         workspace, surface = open_in_pr_space(
@@ -1758,7 +1774,8 @@ def pr_tab_closable(t, now):
 
 def close_merged_jobs():
     """Close a job's tab once every PR it covers is merged or closed. The transcript stays, so a later comment reopens it."""
-    jobs = [i for i in load_work()["items"].values() if i.get("prs") and i["state"] != "done" and i["sessions"]]
+    jobs = [i for i in load_work()["items"].values() if i.get("prs") and i["state"] != "done" and i["sessions"]
+            and time.time() - i["updated"] > PR_QUIET]  # a comment just delivered may not show in its tab yet
     if not jobs:
         return
     st = state()
@@ -1770,7 +1787,11 @@ def close_merged_jobs():
         if not all(pr_tab_closable(t, time.time()) for t in tabs):
             continue
         urls = set(item["prs"]) | linked_prs(item)
-        if any(json.loads(gh("pr", "view", u, "--json", "state"))["state"] == "OPEN" for u in urls):
+        try:
+            if any(json.loads(gh("pr", "view", u, "--json", "state"))["state"] == "OPEN" for u in urls):
+                continue
+        except RuntimeError as e:  # one unreadable PR keeps its own tab open, not the others'
+            print(f"{time.strftime('%H:%M:%S')} pr job left open, {item['title']}: {e}", flush=True)
             continue
         with _pr_lock, _work_lock:
             w = load_work()
@@ -1779,6 +1800,8 @@ def close_merged_jobs():
                 continue  # a comment arrived while this looked
             for t in tabs:
                 checked_cmux("close-surface", "--surface", t["id"], "--workspace", t["workspace"], "--force")
+            for u in urls:
+                it["prs"].setdefault(u, "")  # so a later comment on any of them finds this job
             it.update(state="done", updated=time.time())
             save_work(w)
         print(f"{time.strftime('%H:%M:%S')} pr job finished, tab closed: {item['title']} ({len(urls)} PRs)", flush=True)
@@ -2093,7 +2116,7 @@ def resume(item_id, prompt="", transcript=None):
         workspace, surface = open_in_pr_space(cmd, m.get("cwd") or str(Path.home()), m["title"])
         with _work_lock:
             w = load_work()
-            w["items"][item_id].update(state="active", updated=time.time())
+            w["items"][item_id].update(state="active", updated=time.time(), reopened=time.time())
             save_work(w)
         return {"workspace": workspace, "surface": surface, "title": m["title"], "workspace_title": PR_SPACE}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
