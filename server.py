@@ -993,7 +993,8 @@ def agent_sessions():
     agy = load_json(CMUXTERM / "antigravity-hook-sessions.json").get("sessions", {})
     for s in agy.values():
         cur = out.get(s["surfaceId"])
-        if cur is None or (s.get("updatedAt") or 0) > (cur.get("updated") or 0):
+        # A live Claude keeps its tab: an agy review it runs inside the tab must not take it over.
+        if cur is None or (not (cur["agent"] == "claude" and alive(cur["pid"])) and (s.get("updatedAt") or 0) > (cur.get("updated") or 0)):
             prompts, text, turn_at, turn_role = agy_turns(s.get("transcriptPath"))
             out[s["surfaceId"]] = {"agent": "agy", "lifecycle": s.get("agentLifecycle"), "recap": text, "transcript": s.get("transcriptPath"),
                                    "cwd": s.get("cwd"), "updated": s.get("updatedAt"), "pid": s.get("pid"),
@@ -1270,11 +1271,13 @@ def autoname(workspace=None):
             tabs.append({"key": key, "current_name": t["title"], "recent_prompts": prompts, "last_reply": t["recap"]})
         if tabs:
             if not r["scratch"]:  # Scratch keeps its name; only its tabs get named
-                targets[f"w{i}"] = (r["id"], None)
+                if r["title"] != PR_SPACE:  # found by its title
+                    targets[f"w{i}"] = (r["id"], None)
             payloads.append({"key": f"w{i}", "current_name": r["title"], "tabs": tabs})
     with ThreadPoolExecutor(max_workers=8) as pool:
         batches = list(pool.map(name_batch, payloads))
     renamed, cost = 0, sum(c for _, c in batches)
+    pr_tabs = {t["id"] for r in state()["regions"] if r["title"] == PR_SPACE for t in r["sessions"]}
     for names, _ in batches:
         for entry in names:
             if entry["key"] not in targets:
@@ -1284,6 +1287,8 @@ def autoname(workspace=None):
             if surface:
                 if titles[surface].startswith(("↳ ", "✓ ")):
                     continue  # a spin-off is named for its one job (spinoff_role.py)
+                if surface in pr_tabs:
+                    continue  # named for the question waiting on Robert
                 if titles[surface].startswith("MAIN: "):
                     name = "MAIN: " + name.removeprefix("MAIN: ")
                 cmux("rename-tab", "--workspace", ws, "--surface", surface, "--", name)
@@ -1536,6 +1541,11 @@ def capture(text, route=True):
     m = COTHREAD.match(text)
     if m:
         return cothread(m.group("link"), m.group("note").strip())
+    url = pr_reply_url(text)
+    if url:
+        pr = pr_info(url)
+        if pr["mine"]:
+            return pr_reply(text, pr, route)
     key = slack_thread(text)
     threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
@@ -1576,6 +1586,234 @@ def capture(text, route=True):
     print(f"{time.strftime('%H:%M:%S')} capture: {key or 'note'} -> {surface.group(0)} ({brief.name})", flush=True)
     return {"routed": "new", "message": "No work item matched: started a new tab. It will file itself.", "surface": surface.group(0),
             "workspace": scratch["id"], "reason": "no work item matched" if route else "you asked for a new tab", "key": key}
+
+
+# ---------- PR replies: reviewer comments on Robert's PRs, all in one workspace, one tab per job ----------
+# A job is a work item with "prs" ({url: title}). Related PRs share a job, so one session settles them together.
+PR_SPACE = "PR Replies"
+PR_GROUP = "Work"
+PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
+# A PR link plus a comment anchor, or a word that says this is about review feedback. The autopilot's notes always match.
+PR_ANCHOR = re.compile(r"(" + PR_LINK.pattern + r")#(?:issuecomment|discussion_r|pullrequestreview)")
+PR_WORDS = re.compile(r"\b(?:comment|review|feedback)", re.I)
+PR_CLOSE_EVERY = 600  # seconds between checks for jobs whose PRs are all merged or closed
+PR_QUIET = 600  # a job's tab must have been quiet this long before it is closed
+_pr_lock = threading.Lock()  # one PR capture at a time, or two comments on related PRs would each start a job
+PR_SCHEMA = {"type": "object", "required": ["job", "confident", "reason"], "properties": {
+    "job": {"type": "string"}, "confident": {"type": "boolean"}, "reason": {"type": "string"}}}
+PR_RULES = """A reviewer commented on one of Robert's pull requests. Pick the open job this PR belongs to.
+Return job = that job's id, or "new". confident = true only when both PRs are parts of one piece of work, so that settling them in two
+separate sessions could produce clashing changes: the same feature or fix, a stacked or follow-up PR, a backend and frontend half.
+The same product, repo or area is not enough: two unrelated fixes in one repo are two jobs.
+reason: max 10 words, naming the shared work. Input:
+"""
+PR_NAMING = ("Name this tab for the question waiting on Robert, not the PR number: cmux rename-tab --surface \"$CMUX_SURFACE_ID\" "
+             "\"<job>: <question>\" (at most 7 words, e.g. \"One-model reports: what counts?\"). Rename it again when the question changes, and "
+             "to \"<job>: waiting on review\" when nothing waits on him. If you rename it, the first line of your reply says so. "
+             "Leave the tab in the PR Replies workspace; it closes by itself once all its PRs are merged or closed.")
+PR_BRIEF = """# PR reply {at}
+
+> {text}
+
+1. Read the PR, its whole conversation and its diff first.
+2. {naming}
+3. {sender}
+4. Settle what the note asks. This tab owns every PR of this job, so later comments on related PRs arrive here too.
+   Never post to GitHub, Slack, email or Jira without Robert's yes for that post.
+"""
+
+
+def gh(*args):
+    out = subprocess.run(["/opt/homebrew/bin/gh", *args], capture_output=True, text=True, timeout=20)
+    if out.returncode:
+        raise RuntimeError(f"gh {args[0]} {args[1]}: {out.stderr.strip()[:200]}")
+    return out.stdout
+
+
+def pr_reply_url(text):
+    """The PR a note about reviewer feedback is on, or None when the note is about something else."""
+    if SLACK_LINK.search(text):
+        return None
+    anchored, link = PR_ANCHOR.search(text), PR_LINK.search(text)
+    if anchored:
+        return anchored.group(1)
+    return link.group(0) if link and PR_WORDS.search(PR_LINK.sub("", text)) else None
+
+
+def pr_info(url):
+    d = json.loads(gh("pr", "view", url, "--json", "url,title,body,headRefName,baseRefName,author"))
+    me = gh("api", "user", "-q", ".login").strip()
+    return {"url": url, "title": d["title"], "body": d["body"][:1200], "branch": d["headRefName"], "base": d["baseRefName"],
+            "mine": d["author"]["login"] == me}
+
+
+def linked_prs(item):
+    """PR urls Claude Code recorded in the job's own sessions: PRs the tab opened or worked on after it started."""
+    urls = set()
+    for tr in item["sessions"]:
+        if Path(tr).is_file():
+            with open(tr, "rb") as f:
+                urls |= {json.loads(l)["prUrl"] for l in f if l.startswith(b'{"type":"pr-link"')}
+    return urls
+
+
+def pr_job(w, pr):
+    """The job a PR belongs to -> (item, reason) or (None, reason). Known PRs match without a model call."""
+    jobs = [i for i in w["items"].values() if i.get("prs")]
+    hit = next((i for i in jobs if pr["url"] in i["prs"]), None)
+    if hit:
+        return hit, "same PR"
+    jobs = [i for i in jobs if i["state"] != "done"]
+    hit = next((i for i in jobs if pr["url"] in linked_prs(i)), None)
+    if hit:
+        return hit, "that tab already works on this PR"
+    if not jobs:
+        return None, "no open PR job"
+    payload = {"pr": {k: pr[k] for k in ("url", "title", "body", "branch", "base")},
+               "open_jobs": [{"id": i["id"], "title": i["title"], "goal": i["goal"], "prs": i["prs"]} for i in jobs]}
+    out, cost = model_call(PR_RULES, payload, PR_SCHEMA)
+    print(f"{time.strftime('%H:%M:%S')} pr job: {pr['url']} {out} ${cost:.4f}", flush=True)
+    return (next((i for i in jobs if i["id"] == out["job"]), None) if out["confident"] else None), out["reason"]
+
+
+def open_in_pr_space(command, cwd, title):
+    """New background tab in PR Replies, making the workspace (in the Work group) if it is gone. -> (workspace id, surface id)"""
+    def find(name):
+        tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
+        return next((ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == name), None)
+    ws = find(PR_SPACE)
+    out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", (ws or find(SCRATCH))["id"], "--working-directory", cwd,
+                       "--command", command, "--focus", "false")
+    m = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    if not m:
+        raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
+    surface = m.group(0)
+    if not ws:
+        checked_cmux("move-tab-to-new-workspace", "--surface", surface, "--title", PR_SPACE, "--focus", "false")
+        ws = find(PR_SPACE)
+        groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
+        group = next((g["ref"] for g in groups if g["name"] == PR_GROUP), None)
+        if group:
+            checked_cmux("workspace-group", "add", "--group", group, "--workspace", ws["ref"])
+    cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", title)
+    return ws["id"], surface
+
+
+def attach_pr_tabs(st):
+    """Put each new PR tab on the job it was opened for. By surface, so no model guesses it."""
+    live, ws_title = live_tabs(st), {r["id"]: r["title"] for r in st["regions"]}
+    with _work_lock:
+        w = load_work()
+        pending = w.get("pending_prs", {})
+        for surface in [k for k, i in pending.items() if i not in w["items"]]:
+            del pending[surface]
+        for tr, t in live.items():
+            item = w["items"].get(pending.get(t["id"]))
+            if item and t["agent"] == "claude":
+                del pending[t["id"]]
+                prev = owner_of(w, tr)
+                if prev:
+                    prev["sessions"].remove(tr)
+                item["sessions"].append(tr)
+                remember_tab(item, t, ws_title)
+                sender = w.get("pending_senders", {}).pop(t["id"], None)
+                if sender:
+                    add_sender(item, sender)
+        save_work(w)
+
+
+def pr_reply(text, pr, route=True):
+    """A reviewer's comment -> the tab already on that job, else a new tab in PR Replies."""
+    with _pr_lock:
+        attach_pr_tabs(state())
+        item, reason = pr_job(load_work(), pr) if route else (None, "you asked for a new tab")
+        if item and not item["sessions"]:
+            if time.time() - item["created"] < 180:
+                raise RuntimeError(f"the tab for {item['title']} is still starting; send this again in a minute")
+            with _work_lock:  # its tab was closed before the session started: start over
+                w = load_work()
+                del w["items"][item["id"]]
+                w["pending_prs"] = {s: i for s, i in w.get("pending_prs", {}).items() if i != item["id"]}
+                save_work(w)
+            item, reason = None, "its tab never started"
+        if item:
+            if time.time() - item.get("reopened", 0) < 60 and not any(tr in live_tabs(state()) for tr in item["sessions"]):
+                raise RuntimeError(f"the tab for {item['title']} is still starting; send this again in a minute")
+            r = deliver_to_item(item, text, None)
+            with _work_lock:
+                w = load_work()
+                w["items"][item["id"]]["prs"][pr["url"]] = pr["title"]
+                w["items"][item["id"]].update(state="active", updated=time.time())
+                save_work(w)
+            return {**r, "reason": reason, "item": item["id"], "item_title": item["title"], "key": None, "pr": pr["url"]}
+        CAPTURES.mkdir(parents=True, exist_ok=True)
+        brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{new_id()}-pr.md"
+        brief.write_text(PR_BRIEF.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), naming=PR_NAMING, sender=SENDER_STEP))
+        title = " ".join(re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", pr["title"]).split()[:7])
+        workspace, surface = open_in_pr_space(
+            f"{NEW_SESSION_COMMAND} {shlex.quote(f'PR reply: {text}{chr(10)*2}How to handle it: read {brief} and follow it.')}", str(Path.home()), title)
+        with _work_lock:
+            w = load_work()
+            item = {"id": new_id(), "title": title, "goal": f"Reviewer comments on \"{pr['title']}\" and its related PRs are settled and the PRs merge.",
+                    "people": [], "sources": [], "prs": {pr["url"]: pr["title"]}, "state": "active", "note": "", "next": "", "waits_on": "",
+                    "sessions": [], "new": True, "created": time.time(), "updated": time.time(), "group": ""}
+            w["items"][item["id"]] = item
+            w.setdefault("pending_prs", {})[surface] = item["id"]
+            save_work(w)
+        print(f"{time.strftime('%H:%M:%S')} pr reply: {pr['url']} -> new job {title!r} {surface}", flush=True)
+        return {"routed": "new", "message": f"New tab in {PR_SPACE}: {title}", "surface": surface, "workspace": workspace, "reason": reason,
+                "key": None, "pr": pr["url"], "job": item["id"]}
+
+
+def pr_tab_closable(t, now):
+    """Only a tab that has finished, asks nothing and has been quiet for a while. Unknown counts as busy."""
+    if t["status"] not in ("idle", "done", "waiting") or t["needs"] or t["docked"] or any(a["status"] == "running" for a in t["subagents"]) or not t["action"] or not t["turn_at"]:
+        return False
+    return now - datetime.fromisoformat(t["turn_at"].replace("Z", "+00:00")).timestamp() > PR_QUIET
+
+
+def close_merged_jobs():
+    """Close a job's tab once every PR it covers is merged or closed. The transcript stays, so a later comment reopens it."""
+    jobs = [i for i in load_work()["items"].values() if i.get("prs") and i["state"] != "done" and i["sessions"]
+            and time.time() - i["updated"] > PR_QUIET]  # a comment just delivered may not show in its tab yet
+    if not jobs:
+        return
+    st = state()
+    if st.get("error"):
+        return
+    live = live_tabs(st)
+    for item in jobs:
+        tabs = [live[tr] for tr in item["sessions"] if tr in live and live[tr]["status"] != "shell"]
+        if not all(pr_tab_closable(t, time.time()) for t in tabs):
+            continue
+        urls = set(item["prs"]) | linked_prs(item)
+        try:
+            if any(json.loads(gh("pr", "view", u, "--json", "state"))["state"] == "OPEN" for u in urls):
+                continue
+        except RuntimeError as e:  # one unreadable PR keeps its own tab open, not the others'
+            print(f"{time.strftime('%H:%M:%S')} pr job left open, {item['title']}: {e}", flush=True)
+            continue
+        with _pr_lock, _work_lock:
+            w = load_work()
+            it = w["items"].get(item["id"])
+            if not it or it["updated"] != item["updated"]:
+                continue  # a comment arrived while this looked
+            for t in tabs:
+                checked_cmux("close-surface", "--surface", t["id"], "--workspace", t["workspace"], "--force")
+            for u in urls:
+                it["prs"].setdefault(u, "")  # so a later comment on any of them finds this job
+            it.update(state="done", updated=time.time())
+            save_work(w)
+        print(f"{time.strftime('%H:%M:%S')} pr job finished, tab closed: {item['title']} ({len(urls)} PRs)", flush=True)
+
+
+def keep_pr_jobs():
+    while True:
+        time.sleep(PR_CLOSE_EVERY)
+        try:
+            close_merged_jobs()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} pr job check failed: {e!r}"[:400], flush=True)
 
 
 # ---------- Work items: the durable unit of work; tabs are disposable workers attached to one ----------
@@ -1736,6 +1974,7 @@ def keep_work():
             if not load_work()["seeded"]:
                 continue
             st = state()
+            attach_pr_tabs(st)
             live, ws_title = live_tabs(st), {r["id"]: r["title"] for r in st["regions"]}
             with _work_lock:
                 w = load_work()
@@ -1745,6 +1984,7 @@ def keep_work():
                             remember_tab(item, live[tr], ws_title)
                 save_work(w)
                 taken = {tr for i in w["items"].values() for tr in i["sessions"]} | set(w["skip"])
+            taken |= {tr for tr, t in live.items() if t["id"] in w.get("pending_prs", {})}
             todo = []
             for tr, t in live.items():
                 if tr in taken:
@@ -1871,6 +2111,14 @@ def resume(item_id, prompt="", transcript=None):
     if not metas:
         raise RuntimeError("no Claude session to resume on this item")
     tr, m = metas[0]
+    if item.get("prs"):
+        cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem}" + (f" {shlex.quote(prompt)}" if prompt else "")
+        workspace, surface = open_in_pr_space(cmd, m.get("cwd") or str(Path.home()), m["title"])
+        with _work_lock:
+            w = load_work()
+            w["items"][item_id].update(state="active", updated=time.time(), reopened=time.time())
+            save_work(w)
+        return {"workspace": workspace, "surface": surface, "title": m["title"], "workspace_title": PR_SPACE}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
     wss = {ws["id"]: ws for w in tree["windows"] for ws in w["workspaces"]}
     ws = wss.get(m["workspace"])
@@ -1914,6 +2162,8 @@ def work_edit(body):
             b["people"] += [p for p in a["people"] if p not in b["people"]]
             b["sources"] = sorted(set(b["sources"]) | set(a["sources"]))
             b.setdefault("meta", {}).update(a.get("meta", {}))
+            if a.get("prs"):
+                b.setdefault("prs", {}).update(a["prs"])
             if b["state"] != "active" and a["state"] == "active":
                 b["state"] = "active"
             b.pop("new", None)
@@ -1988,6 +2238,8 @@ def deliver_to_item(item, text, key):
     tabs = sorted((live[tr] for tr in item["sessions"] if tr in live and live[tr]["status"] in rank and live[tr]["agent"] == "claude"),
                   key=lambda t: rank[t["status"]])
     note = f"New capture for this work ({item['title']}): {text}\nRead the source first if it has a link. {SENDER_STEP}\nThen continue."
+    if item.get("prs"):
+        note += f"\n{PR_NAMING}\nThis tab owns every PR of this job, so check the new comment against the other PRs before you change anything."
     with _work_lock:
         w = load_work()
         if key and key not in w["items"][item["id"]]["sources"]:
@@ -2102,6 +2354,16 @@ def redirect_capture(cid, to):
             raise RuntimeError(f"could not tell the old tab to ignore it: {out.stderr.strip()[:200]}")
     else:  # resumed or new: the tab exists only because of this capture
         checked_cmux("close-surface", "--surface", rec["surface"], "--workspace", rec["workspace"], "--force")
+    if rec.get("pr"):
+        with _work_lock:
+            w = load_work()
+            for i in w["items"].values():
+                if i["id"] != to and i.get("prs", {}).get(rec["pr"]):
+                    del i["prs"][rec["pr"]]
+            w.get("pending_prs", {}).pop(rec["surface"], None)
+            if rec.get("job") and rec["job"] != to:  # made only for this capture
+                w["items"].pop(rec["job"], None)
+            save_work(w)
     key = rec.get("key")
     if key:
         with _work_lock:
@@ -2123,6 +2385,12 @@ def redirect_capture(cid, to):
     else:
         item = load_work()["items"][to]
         r = {**deliver_to_item(item, rec["text"], key), "reason": "you moved it here", "item": item["id"], "item_title": item["title"], "key": key}
+        if rec.get("pr") and item.get("prs"):
+            r["pr"] = rec["pr"]
+            with _work_lock:
+                w = load_work()
+                w["items"][to]["prs"][rec["pr"]] = pr_info(rec["pr"])["title"]
+                save_work(w)
     row = {"id": new_id(), "at": time.time(), "text": rec["text"], "redirected_from": cid, **r}
     with _capture_lock, open(CAPTURE_LOG, "a") as f:
         f.write(json.dumps(row) + "\n")
@@ -2137,7 +2405,6 @@ DORMANT_DAYS = 5  # an item with no session activity for this long and no live t
 HOME = str(Path.home())
 NOISE_PATHS = ("/tmp/", "/private/tmp/", "/private/var/", f"{HOME}/.claude/projects/", f"{HOME}/.overworld/captures/")
 GENERIC_FILE_ITEMS = 6  # a file touched by more items than this (a global CLAUDE.md, MEMORY.md) links nothing
-PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _facts_lock = threading.Lock()
 _facts = None
@@ -2740,4 +3007,5 @@ if __name__ == "__main__":
     threading.Thread(target=keep_came_from, daemon=True).start()
     threading.Thread(target=keep_asks, daemon=True).start()
     threading.Thread(target=keep_steps, daemon=True).start()
+    threading.Thread(target=keep_pr_jobs, daemon=True).start()
     httpd.serve_forever()
