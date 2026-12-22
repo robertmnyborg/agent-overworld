@@ -526,3 +526,10 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Not MAIN/↳ tabs: one tab owns the whole job. The tree is `pr_tree()` in server.py, drawn by `prTree()` in `proto/common.js`.
 - Checked on the real job: 7 (tools-discover-ops) > 634 > 638 > 1386, 639, and 642, the only one built on another's branch.
 - 2026-12-21, later: the tree is not visible to Robert yet. The pinned tab is on `/classic` (Galaxy), and the tree is only in the `proto/` views. He is also unsure about the Rings radar. Moved to the spin-off "Overworld main view" (`~/.overworld/handoffs/2026-12-21-overworld-main-view.md`); waits on his pick of a view there.
+
+## 2026-12-21 (main view: context board and a rough list)
+- `plans/main-view-context.html`: goals, jobs, questions, project questions, success signal and no-gos for the main view, in the format of a design team's context board Robert pointed to. Ends with how Galaxy, Rings, Village and the new list answer each question.
+- Rough candidate `proto/list.html`: the ask itself on each row, ranked by people involved, decisions, quick replies, longer work, then over 14 days and restarted sessions with no question recorded. PR count on the row, PR tree in the panel. Spin-off links are not shown yet.
+- Found: Galaxy's "Next need" opens a recent ask, not the oldest, and its Inbox shows ages from the last cmux relaunch (a 26-day ask reads "3d").
+- Same brief given blind to a second model (branch `proto/main-view-agy`).
+- Waits on: Robert picks the direction. `/` and the pinned tab are unchanged.
