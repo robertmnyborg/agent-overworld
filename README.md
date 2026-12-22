@@ -4,14 +4,15 @@ A live map of every cmux workspace (region) and tab (session), with each Claude/
 
 - `server.py`: stdlib-only Python server on `127.0.0.1:7717`. Reads cmux's records in `~/.cmuxterm/` and drives cmux through its CLI.
 - `mobile.html`: phone view at `/m`: your-turn queue with answer chips, then the other sessions by workspace. `OVERWORLD_HOST` sets the bind address (default 127.0.0.1).
-- `index.html`: the map. Click a session to jump to it, drag a session onto another region to move it, `+` starts a new Claude session in a region, `×` twice closes one.
+- `proto/list.html`: the main view at `/`. Every open ask, ranked, with the reply panel beside it. `n` next, up/down to move, `/` to find.
+- `index.html`: the map at `/classic` ("Map" in the list's header). Click a session to jump to it, drag a session onto another region to move it, `+` starts a new Claude session in a region, `×` twice closes one.
 - `autostart.zsh`: source it from `~/.zshrc`. It starts the server from the first cmux shell, because cmux's socket only accepts processes launched inside cmux.
 - `spinoff.sh`: backs the `/spinoff` skill. It opens a child session from a handoff brief and records the parent link.
 - `steps.py`: runs an approved plan. Each step opens its own tab when the steps before it finish (`steps.py -h`). The map draws waiting steps as dashed dots.
 
 - `hammerspoon/init.lua`: copy to `~/.hammerspoon/init.lua`. ctrl+alt+cmd+N opens the quick-capture box; the note (plus any Slack link or clipboard screenshot) goes to the server, which routes it to the matching work item or opens a new session.
 - PR replies: a note about reviewer feedback on one of Robert's own PRs (from pr-autopilot or the capture box) goes to the PR Replies workspace, one tab per job. Related PRs share a tab; an unsure match opens a new one, and "Wrong? Fix it in Overworld" moves it. A tab closes once all its PRs are merged or closed, it asks nothing, and it has been quiet for 10 minutes. Notes with a Slack link follow the thread instead.
-- PR tree: a job with two or more PRs lists them as a tree in its side panel (the Rings view and the other `proto/` views, not `/classic` or `/m`), refreshed from GitHub every 2 minutes. A solid line means built on the PR above, which merges first (from the base branch). A dashed line means it came out of the PR above, read from its description, so it can be wrong. PRs by other people are left out.
+- PR tree: a job with two or more PRs lists them as a tree in its side panel (the list and the other `proto/` views, not `/classic` or `/m`), refreshed from GitHub every 2 minutes. A solid line means built on the PR above, which merges first (from the base branch). A dashed line means it came out of the PR above, read from its description, so it can be wrong. PRs by other people are left out.
 
 Work view (default, `w` toggles to the tab map): tabs map to work items (`~/.overworld/work.json`), and items map to goals. Park an item to close its tabs with a note and next step; resume reopens the same session.
 

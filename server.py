@@ -2900,7 +2900,7 @@ class Handler(BaseHTTPRequestHandler):
             st["work"] = work_view(st) if st["regions"] else {"seeded": False, "items": [], "unsorted": [], "proposal": None}
             st["captures"] = recent_captures()
             st["steps"], st["steps_closed"] = steps.waiting(), steps.closed()
-            st["page"] = (HERE / "index.html").stat().st_mtime  # the page reloads itself when this changes
+            st["page"] = max(f.stat().st_mtime for f in (HERE / "index.html", HERE / "proto" / "list.html", HERE / "proto" / "common.js"))  # the pages reload themselves when this changes
             self._send(200, st)
         elif self.path.startswith("/api/action?surface="):
             # On demand, for the reply view on a session the background pass skips (not "your turn").
@@ -2943,8 +2943,10 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self._send(404, {"error": "not found"})
             self._send(200, f.read_bytes(), "application/javascript" if f.suffix == ".js" else "text/html; charset=utf-8")
-        elif self.path in ("/", "/rings"):
-            # default view (Robert's pick 2026-11-27): Rings, distance = lanes; the earlier map lives at /classic
+        elif self.path in ("/", "/list"):
+            # default view (Robert's pick 2026-12-21): the ranked list; the map lives at /classic
+            self._send(200, (HERE / "proto" / "list.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/rings":
             self._send(200, (HERE / "proto" / "rings.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/m", "/m/"):
             # phone view: your-turn queue with answer chips, then the other sessions by workspace

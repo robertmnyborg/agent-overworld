@@ -29,13 +29,13 @@ await send("Page.enable"); await send("Runtime.enable");
 ws.addEventListener("message",m=>{const d=JSON.parse(m.data); if(d.method==="Runtime.exceptionThrown") errs.push(d.params.exceptionDetails.exception?.description); if(d.method==="Runtime.consoleAPICalled"&&d.params.type==="error") errs.push(JSON.stringify(d.params.args.map(a=>a.value)));});
 for (const W of [1440,900]) {
  await send("Emulation.setDeviceMetricsOverride",{width:W,height:900,deviceScaleFactor:1,mobile:false});
- await send("Page.navigate",{url:BASE+"/"}); await sleep(3500);
+ await send("Page.navigate",{url:BASE+"/rings"}); await sleep(3500);
  await run(`localStorage.setItem('ow.rings.mode','one');localStorage.setItem('ow.rings.dist2','lanes')`);
- await send("Page.navigate",{url:BASE+"/"}); await sleep(3500);
+ await send("Page.navigate",{url:BASE+"/rings"}); await sleep(3500);
  out["layout_"+W]=await run(layout); await shot(`iq2-rings-${W}`);
 }
 await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-await send("Page.navigate",{url:BASE+"/"}); await sleep(3500);
+await send("Page.navigate",{url:BASE+"/rings"}); await sleep(3500);
 // open the oldest ask with n
 await key("n"); await sleep(100);
 out.afterN=await run(`({panel:!document.querySelector('.ow-panel').hidden, focus:document.activeElement.className, titles:[...document.querySelectorAll('.ow-ask')[0].querySelectorAll('.ow-verbs .ow-btn')].map(b=>b.title)})`);
@@ -63,7 +63,7 @@ out.view=await run(`(async()=>{const d=document.querySelector('.view'); d.queryS
   d.querySelector('button[data-m=split]').click(); await new Promise(r=>setTimeout(r,100)); const r={open1, closedAfter:!d.open, split:localStorage.getItem('ow.rings.mode')};
   d.querySelector('summary').click(); d.querySelector('button[data-m=one]').click(); return r})()`);
 // done since you looked
-await send("Page.navigate",{url:BASE+"/"}); await sleep(3500); await run(`localStorage.setItem('ow.seenAt', Date.now()-6*3600e3); document.dispatchEvent(new Event('visibilitychange'))`); await sleep(300);
+await send("Page.navigate",{url:BASE+"/rings"}); await sleep(3500); await run(`localStorage.setItem('ow.seenAt', Date.now()-6*3600e3); document.dispatchEvent(new Event('visibilitychange'))`); await sleep(300);
 out.done=await run(`({doneBlips:document.querySelectorAll('.blip .done').length, sub:document.querySelector('.ow-sub').textContent})`);
 await shot("iq2-done");
 }catch(e){out.err=String(e)}

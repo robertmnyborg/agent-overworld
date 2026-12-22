@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Overworld main view: project context</title>
+<style>
+body{margin:0;background:#fff;color:#3d3a50;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;padding:40px}
+h1{font-size:28px;font-weight:600;margin:0 0 14px} .lead{max-width:1100px;color:#615e70;font-size:15px;margin:0 0 26px}
+.cols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px;align-items:start} .c{border-radius:10px;padding:20px}
+h2{font-size:16px;font-weight:600;margin:0 0 12px} h3{font-size:14px;font-weight:600;margin:14px 0 2px} p{margin:0} .c p{color:#615e70;font-size:13px}
+.g{background:#e6faf6}.j{background:#f2efff}.q{background:#e4eeff}.a{background:#fff8ea}.s{background:#f3f3f4}
+table{border-collapse:collapse;margin-top:10px;width:100%;max-width:1300px} th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid #e3e1ea} th{font-weight:600} td:first-child{font-weight:600}
+.y{color:#17694f}.n{color:#a03d2a} .sec{margin:36px 0 4px}
+@media(max-width:1100px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}body{padding:24px}} @media(max-width:620px){.cols{grid-template-columns:1fr}}
+</style></head><body>
+<h1>Overworld main view · Project context</h1>
+<p class="lead">Read before sketching. Every sketch should answer the questions Robert brings to this page and serve a target job. Items marked "proposed" are Claude's and wait for Robert's yes. Sources: BUILD-SHEET.md, PRODUCT.md, CONTEXT.md, the usage log and live data on 2026-12-21.</p>
+<div class="cols">
+<section class="c g"><h2>Goals</h2>
+<h3>G1 · See what needs me (primary)</h3><p>One glance shows which session needs me and what it belongs to. One click goes there and back (build sheet, 2026-09-22).</p>
+<h3>G2 · Clear asks before they go stale</h3><p>24 of 27 open asks have waited over 24 hours. The page's own goal line is under 5.</p>
+<h3>G3 · Keep the thread of the work</h3><p>Which goal a session serves, what it came from, and which pull requests belong to it.</p></section>
+<section class="c j"><h2>Target jobs (JTBD)</h2>
+<h3>J1 · Pick the next one</h3><p>When I look up mid-work, I want the ask that matters most, so I don't scan 41 tabs.</p>
+<h3>J2 · Answer in place</h3><p>When an ask is a quick decision, I want to answer from here, so I don't lose my place.</p>
+<h3>J3 · Get back into a job</h3><p>When I return after days, I want to find the last thing I was working on by name.</p>
+<h3>J4 · Follow a job's pull requests</h3><p>When one job has several, I want to see which came from which and what each waits on.</p>
+<h3>J5 · Know which tab owns it</h3><p>When work was spun off, I want to know where a new question goes.</p></section>
+<section class="c q"><h2>What Robert comes here to answer</h2><p>The UX core: the first screen should answer these.</p>
+<h3>"What needs me first?"</h3><p>First in his priority order (2026-09-22).</p>
+<h3>"What is the action or decision?"</h3><p>He wants the ask itself, not where the session left off (CONTEXT.md).</p>
+<h3>"What was I working on last?"</h3><p>Names "don't help me find the last thing that I was working on" (CONTEXT.md).</p>
+<h3>"What does this session serve?"</h3><p>The card grid "doesn't achieve its goals"; he wants open sessions and what they serve.</p>
+<h3>"Which tab do I go to?"</h3><p>A main tab and its spin-off looked like equals (2026-12-21).</p>
+<h3>"Where are my PR replies?"</h3><p>He asked for one place (2026-12-21).</p></section>
+<section class="c a"><h2>What we need to answer (project)</h2>
+<h3>Does a map help J1 to J5, or does a list do it better?</h3><p>The usage log has 26 panel opens on the map pages and 0 answers sent from them. It does not cover the classic page.</p>
+<h3>What puts him off the radar?</h3><p>The look, what distance means, or finding things. Not asked yet.</p>
+<h3>What does "first" mean?</h3><p>People involved, then decisions, then age? Or oldest first?</p>
+<h3>One view, or one default plus a map?</h3><p>The tab has gone back to the classic page twice. Cause of the second time unknown.</p>
+<h3>Where does lineage go in a list?</h3><p>The rough list does not show spin-off links yet.</p></section>
+<section class="c s"><h2>Success signal &amp; no-gos</h2>
+<h3>Success signal (proposed)</h3><p>Asks waiting over 24 hours: from 24 to under 5 within 14 days. Answers sent from the main view: from 0 recorded to at least 1 on most workdays.</p>
+<h3>No-go · Themed scenes without life</h3><p>Island, Harbor, Farm and Night City rejected 2026-12-13.</p>
+<h3>No-go · Cost, token and timer panels</h3><p>They do not help him act (2026-12-11).</p>
+<h3>No-go · Different counts in different views</h3><p>One truth across every view (PRODUCT.md).</p>
+<h3>No-go · Closing tabs without a confirm</h3><p>PRODUCT.md.</p>
+<h3>Parked (proposed)</h3><p>Phone view, notch island, new 3D scenes.</p></section>
+</div>
+<h2 class="sec">How each view does today, on the same live data</h2>
+<table><tr><th>Question</th><th>Galaxy (what the tab shows)</th><th>Rings</th><th>Village</th><th>List (new, rough)</th></tr>
+<tr><td>What needs me first?</td><td class="n">27 orange dots, no names. "Next need" opened a 6-hour-old ask, not the 37-day one</td><td>Names, but some labels overlap or are missing</td><td class="y">Named queue, oldest first</td><td class="y">Named, ranked by kind, then oldest first</td></tr>
+<tr><td>What is the ask?</td><td class="n">1 click</td><td class="n">1 click</td><td class="n">1 click</td><td class="y">On load</td></tr>
+<tr><td>Where is the PR tree?</td><td class="n">Not there</td><td>1 click, if you can find the job</td><td>1 click, if you can find the job</td><td class="y">PR count on load, tree in 1 click</td></tr>
+<tr><td>What came from what?</td><td class="y">Lines</td><td class="n">Not shown</td><td class="y">Arrows</td><td class="n">Not shown yet</td></tr></table>
+</body></html>
