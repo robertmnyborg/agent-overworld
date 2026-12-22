@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import steps
+import steps, tab_marks
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
@@ -51,6 +51,11 @@ SCRATCH = "Scratch"
 
 
 def cmux(*args):
+    """Tab titles come back without the working mark (tab_marks.py), so names are read and rewritten clean."""
+    return cmux_raw(*args).replace(tab_marks.MARK, "") if "tree" in args else cmux_raw(*args)
+
+
+def cmux_raw(*args):
     out = subprocess.run([CMUX, *args], capture_output=True, text=True, timeout=10,
                          env={**os.environ, "CMUX_QUIET": "1"})
     if out.returncode and out.stderr:
@@ -3208,4 +3213,5 @@ if __name__ == "__main__":
     threading.Thread(target=keep_pr_jobs, daemon=True).start()
     threading.Thread(target=keep_pr_trees, daemon=True).start()
     threading.Thread(target=keep_parking, daemon=True).start()
+    threading.Thread(target=tab_marks.Marks(cmux_raw).run, daemon=True).start()
     httpd.serve_forever()

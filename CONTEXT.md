@@ -537,3 +537,11 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Live 2026-12-21 (PR #42, server restarted): the pinned tab is on `http://127.0.0.1:7717/`. The second model's blind version was also a ranked list with the panel beside it, sorted mostly by age; copy in `.scratch/main-view-agy.html`. The second-model review found 8 bugs in the list, all fixed before merge.
 - Read back 2027-01-04: `verb` rows in `~/.overworld/view-log.jsonl` after an `open` / `list`, and asks waiting over 24h (24 of 27 on 2026-12-21, aim under 5). No verbs = the list did not help either.
 - Live 2026-12-21 19:27: PR #43 merged into main and into PR #39's branch (conflicts in FILING_STEP and the thread list resolved, both kept); server restarted from that branch.
+
+## 2026-12-21 (working mark on tabs)
+- Robert likes the ↳ and ✓ marks and asked for a symbol or animation while a tab is working.
+- Built `tab_marks.py`, a server thread: "⟳ " goes in front of the title while the agent works, and comes off when the turn ends or it needs him. Within about 3 s. `cmux()` strips the mark from every tree it returns, and `spinoff_role.py` and the action-rail sidebar strip it too, so names stay clean.
+- Not animated: cmux's own tab spinner is only wired to browser tabs (`isLoading` in `Workspace.swift`), a rename takes about 1.1 s, and each one adds a line to the event log the map reads statuses from.
+- Status source is `program_status.changed`, not hook events: hooks left finished tabs as "working" after a late SubagentStop ("MAIN: Ask the system" was one). The map's own `status()` still uses hooks.
+- Verified live with a throwaway session (on at start, off at end); `evals/test_tab_marks.py` covers mid-turn renames and log rotation. Not tested: Esc mid-turn, a cmux relaunch.
+- Undo: remove the `tab_marks` thread line in `server.py`, restart the server, and rename any tab still marked.
