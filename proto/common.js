@@ -146,7 +146,7 @@ const OW = (() => {
   .ow-prs ul{list-style:none;margin:0;padding:0} .ow-prs li{position:relative;padding:3px 0} .ow-prs li ul{padding-left:22px}
   .ow-prs li li::before{content:"";position:absolute;left:-14px;top:-4px;width:10px;height:19px;border:solid var(--mut);border-width:0 0 1.5px 1.5px}
   .ow-prs li li:not(:last-child)::after{content:"";position:absolute;left:-14px;top:12px;bottom:0;border-left:1.5px solid var(--mut)}
-  .ow-prs li li.from::before,.ow-prs li li:has(+ .from)::after{border-style:dashed}
+  .ow-prs li li.from::before{border-style:dashed} .ow-prs li li:has(+ .from)::after{border-left-style:dashed}
   .ow-prs a{color:var(--fg);text-decoration:none;font-size:13px;line-height:1.4} .ow-prs a:hover,.ow-prs a:focus-visible{text-decoration:underline}
   .ow-pr-meta{color:var(--mut);font-size:12px}
   .ow-stuck{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:5;display:grid;gap:6px;max-width:min(680px,calc(100vw - 32px))}

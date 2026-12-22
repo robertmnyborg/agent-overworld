@@ -1810,6 +1810,8 @@ def close_merged_jobs():
 PR_TREE_EVERY = 120  # seconds between GitHub reads for the PR trees
 PR_TREE_FIELDS = """url number title body state isDraft createdAt baseRefName headRefName reviewDecision
  author{login} repository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
+PR_MENTION = re.compile(r"(?:([\w.-]+/[\w.-]+)(?:#|/pull/)|(?<![\w/&-])#)(\d+)\b")
+SHARED_BRANCH = re.compile(r"^((.*/)?(main|master|trunk)|([^/]+[-_])?(dev|develop|development|qa|uat|stage|staging|canary|prod|production)|(release|hotfix)[/-].*)$", re.I)
 _pr_trees = {}  # item id -> rows for the page, parents before children
 
 
@@ -1839,15 +1841,17 @@ def pr_tree(prs):
             up = parent.get(up["url"])
         return False
     for d in prs:
-        up = next((u for u in prs if u is not d and u["repository"] == d["repository"] and u["headRefName"] == d["baseRefName"]), None)
+        below = [u for u in prs if u is not d and u["repository"] == d["repository"] and u["headRefName"] == d["baseRefName"]]
+        # a reused branch name: the open PR, else the newest. A shared branch heads release PRs, so it is not a stack.
+        up = None if SHARED_BRANCH.search(d["baseRefName"]) else max(below, key=lambda u: (u["state"] == "OPEN", u["createdAt"]), default=None)
         if up and not under(d, up):
             parent[d["url"]], link[d["url"]] = up, "built on"
     for i, d in enumerate(prs):
         if d["url"] in parent:
             continue
-        for n in re.findall(r"(?:#|/pull/)(\d+)\b", d["body"]):
-            named = [u for u in prs[:i] if u["number"] == int(n)]
-            up = next((u for u in named if u["repository"] == d["repository"]), named[0] if named else None)
+        for repo, n in PR_MENTION.findall(d["body"]):  # a bare #12 means this repo
+            repo = (repo or d["repository"]["nameWithOwner"]).lower()
+            up = next((u for u in prs[:i] if u["number"] == int(n) and u["repository"]["nameWithOwner"].lower() == repo), None)
             if up and not under(d, up):
                 parent[d["url"]], link[d["url"]] = up, "came from"
                 break
@@ -1868,17 +1872,22 @@ def pr_tree(prs):
 
 
 def refresh_pr_trees():
-    jobs = {i["id"]: sorted(set(i["prs"]) | linked_prs(i)) for i in load_work()["items"].values() if i.get("prs") and i["state"] == "active"}
+    global _pr_trees
+    jobs = {i["id"]: set(i["prs"]) | linked_prs(i) for i in load_work()["items"].values() if i.get("prs") and i["state"] == "active"}
     urls = sorted({u for us in jobs.values() for u in us})
     if not urls:
-        return _pr_trees.clear()
-    q = "{viewer{login} " + " ".join(f'p{n}: resource(url:"{u}"){{... on PullRequest{{{PR_TREE_FIELDS}}}}}' for n, u in enumerate(urls)) + "}"
-    data = json.loads(gh("api", "graphql", "-f", "query=" + q))["data"]
+        _pr_trees = {}
+        return
+    q = "{viewer{login} " + " ".join(f"p{n}: resource(url:{json.dumps(u)}){{... on PullRequest{{{PR_TREE_FIELDS}}}}}" for n, u in enumerate(urls)) + "}"
+    out = subprocess.run(["/opt/homebrew/bin/gh", "api", "graphql", "-f", "query=" + q], capture_output=True, text=True, timeout=20)
+    data = json.loads(out.stdout or "{}").get("data")  # gh exits 1 when one PR is unreadable, but still prints the others
+    if not data:
+        raise RuntimeError(f"gh api graphql: {out.stderr.strip()[:200]}")
+    if out.returncode:
+        print(f"{time.strftime('%H:%M:%S')} pr tree: some PRs unreadable: {out.stderr.strip()[:200]}", flush=True)
     me = data["viewer"]["login"]
-    got = {u: data[f"p{n}"] for n, u in enumerate(urls) if data[f"p{n}"] and (data[f"p{n}"]["author"] or {}).get("login") == me}
-    trees = {i: pr_tree([got[u] for u in us if u in got]) for i, us in jobs.items()}
-    _pr_trees.clear()
-    _pr_trees.update(trees)
+    got = {u: data[f"p{n}"] for n, u in enumerate(urls) if data[f"p{n}"] and (data[f"p{n}"].get("author") or {}).get("login") == me}
+    _pr_trees = {i: pr_tree(list({got[u]["url"]: got[u] for u in us if u in got}.values())) for i, us in jobs.items()}  # one row per PR
 
 
 def keep_pr_trees():

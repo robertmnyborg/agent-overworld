@@ -121,6 +121,13 @@ check("tree: nothing to wait for once the one below merged", rows[1]["waits"] is
 rows = s.pr_tree([pr(1, base="b2"), pr(2, base="b1", body="#1")])
 check("tree: PRs based on each other still show once each", sorted(r["number"] for r in rows) == [1, 2])
 
+rows = s.pr_tree([pr(1, state="CLOSED"), {**pr(2), "headRefName": "b1"}, pr(3, base="b1")])
+check("tree: a reused branch hangs from the open PR", next(r for r in rows if r["number"] == 3)["parent"] == 2)
+rows = s.pr_tree([{**pr(1, base="main"), "headRefName": "x-dev"}, pr(2, base="x-dev")])
+check("tree: a release PR from a shared branch is not a parent", all(r["depth"] == 0 for r in rows))
+rows = s.pr_tree([pr(1), pr(2, repo="o/web", body="step #1, colour &#1; and o/other#1")])
+check("tree: a bare or foreign #1 does not link across repos", all(r["depth"] == 0 for r in rows))
+
 if "--model" in sys.argv:
     s.model_call = real_model
     info = {n: json.loads(s.subprocess.run(["gh", "pr", "view", str(n), "-R", "peek-tech/" + repo, "--json", "url,title,body,headRefName,baseRefName"],
