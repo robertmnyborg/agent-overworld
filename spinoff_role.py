@@ -14,7 +14,7 @@ ROLES = Path(os.environ.get("SPINOFF_ROLES", Path.home() / ".overworld" / "spino
 SESSIONS = Path(os.environ.get("CMUX_SESSIONS", Path.home() / ".cmuxterm" / "claude-hook-sessions.json"))
 CMUX = os.environ.get("CMUX_BIN", "/Applications/cmux.app/Contents/Resources/bin/cmux")
 MAIN, CHILD, DONE = "MAIN: ", "↳ ", "✓ "
-WORKING = "⟳ "  # tab_marks.py puts it in front of any of these while a turn runs
+WORKING = "🔄 "  # tab_marks.py puts it in front of any of these while a turn runs
 ME = f"python3 {Path(__file__).resolve()}"
 
 

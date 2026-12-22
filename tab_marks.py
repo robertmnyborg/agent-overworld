@@ -1,4 +1,4 @@
-"""Put "⟳ " in front of a tab's title while its agent is working, and take it off when the turn ends or it needs Robert.
+"""Put "🔄 " in front of a tab's title while its agent is working, and take it off when the turn ends or it needs Robert.
 
 Reads the status each agent reports to cmux (program_status.changed in ~/.cmuxterm/events.jsonl), not the hook events: a
 SubagentStop hook after the last reply would leave a finished tab marked. A static mark, not an animation: one rename takes
@@ -7,7 +7,7 @@ about a second and every rename is a line in the event log that the map reads it
 import json, re, time
 from pathlib import Path
 
-MARK = "⟳ "
+MARK = "🔄 "
 LOG = Path.home() / ".cmuxterm" / "events.jsonl"
 EVERY = 2  # seconds between looks at the event log
 RECHECK = 15  # seconds between full checks, for tabs renamed mid-turn and marks left by a restart

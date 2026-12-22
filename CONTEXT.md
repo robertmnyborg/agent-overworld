@@ -545,3 +545,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Status source is `program_status.changed`, not hook events: hooks left finished tabs as "working" after a late SubagentStop ("MAIN: Ask the system" was one). The map's own `status()` still uses hooks.
 - Verified live with a throwaway session (on at start, off at end); `evals/test_tab_marks.py` covers mid-turn renames and log rotation. Not tested: Esc mid-turn, a cmux relaunch.
 - Undo: remove the `tab_marks` thread line in `server.py`, restart the server, and rename any tab still marked.
+- Later the same day: Robert found "⟳" too small. Now "🔄", about twice the size at the same tab font; the title is plain text, so one character cannot get its own size.

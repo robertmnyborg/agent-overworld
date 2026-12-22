@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tab_marks import Marks  # noqa: E402
 
-titles = {"a": "↳ Job", "b": "MAIN: Big", "c": "✳ Claude Code", "d": "⟳ Left over"}
+titles = {"a": "↳ Job", "b": "MAIN: Big", "c": "✳ Claude Code", "d": "🔄 Left over"}
 
 
 def cmux(*args):
@@ -33,17 +33,17 @@ def look():
 
 
 report("a", "working"), report("b", "working"), report("c", "working")
-assert look() == {"a": "⟳ ↳ Job", "b": "⟳ MAIN: Big", "c": "✳ Claude Code", "d": "Left over"}, titles
+assert look() == {"a": "🔄 ↳ Job", "b": "🔄 MAIN: Big", "c": "✳ Claude Code", "d": "Left over"}, titles
 titles["a"] = "✓ Job"  # renamed mid-turn
-assert look()["a"] == "⟳ ✓ Job", titles
+assert look()["a"] == "🔄 ✓ Job", titles
 report("a", "done"), report("b", "blocked")
 assert (look()["a"], titles["b"]) == ("✓ Job", "MAIN: Big"), titles
 report("a", "working")
 log.rename(log.with_name("events.jsonl.1"))  # rotated before the last line was read
 log.touch()
 report("b", "working")
-assert (look()["a"], titles["b"]) == ("⟳ ✓ Job", "⟳ MAIN: Big"), titles
+assert (look()["a"], titles["b"]) == ("🔄 ✓ Job", "🔄 MAIN: Big"), titles
 with log.open("a") as f:
     f.write('{"name":"program_status.changed","surf')  # half-written line
-assert look()["a"] == "⟳ ✓ Job"
+assert look()["a"] == "🔄 ✓ Job"
 print("ok")
