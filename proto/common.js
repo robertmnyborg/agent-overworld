@@ -80,7 +80,7 @@ const OW = (() => {
     recount();
     return data;
   }
- // spin-off links per session: { up: [...], down: [...] }, each { title, task } (task = null once the tab is closed)
+  // spin-off links per session: { up: [...], down: [...] }, each { title, task } (task = null once the tab is closed)
   function familyOf(edges, bySurface, goals) {
     const taskOf = {}, titles = {}, fam = {};
     for (const g of goals) for (const t of g.tasks) for (const s of t.live) taskOf[s.id] = t.id;
@@ -454,5 +454,5 @@ const OW = (() => {
   function showTip(e, title, line) { if (!tip.isConnected) document.body.append(tip); tip.hidden = false; tip.replaceChildren(el("b", null, title), el("span", null, line || "")); tip.style.left = Math.min(innerWidth - 340, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
   function hideTip() { tip.hidden = true; }
 
-  return { family, log, showTip, hideTip, start, open, close, ago, DAY, get data() { return data; }, get selected() { return openId; } };
+  return { family, get drafting() { return Object.values(drafts).some(Boolean); }, log, showTip, hideTip, start, open, close, ago, DAY, get data() { return data; }, get selected() { return openId; } };
 })();

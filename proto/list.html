@@ -33,7 +33,7 @@ h2{font-size:13px;font-weight:600;margin:20px 20px 4px} h2 span{color:var(--mut)
 const STALE = 14 * OW.DAY, bar = document.querySelector(".bar"), list = document.getElementById("list");
 let version = null, goal = null, find = "", first = true, shown = "", moreOpen = false;
 const E = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const others = t => [...new Set([...(t.askedBy || []), ...(t.people || [])].map(p => p[0].toUpperCase() + p.slice(1)))];
+const others = t => [...new Set([...(t.askedBy || []), ...(t.people || [])].filter(Boolean).map(p => p[0].toUpperCase() + p.slice(1)))];
 // A session cmux restarted has no recorded reply, so its "ask" is a leftover status line, not a question.
 const GROUPS = [
   ["Other people involved", t => others(t).length],
@@ -41,9 +41,11 @@ const GROUPS = [
   ["Quick replies", t => t.openAsks.some(a => a.effort === "quick")],
   ["Needs a longer sitting", () => true],
 ];
+// the ask a row shows: its oldest recorded one
+const lead = t => t.openAsks.filter(a => a.session.turn_at).sort((a, b) => a.at - b.at)[0] || t.openAsks[0];
 const groupOf = t => {
   if (t.openAsks.every(a => !a.session.turn_at)) return "Restarted, no question recorded";
-  if (Date.now() - t.oldest > STALE) return "Waiting over 14 days";
+  if (Date.now() - lead(t).at > STALE) return "Waiting over 14 days";
   return GROUPS.find(([, test]) => test(t))[0];
 };
 const ORDER = [...GROUPS.map(g => g[0]), "Waiting over 14 days", "Restarted, no question recorded"];
@@ -53,7 +55,7 @@ function prLine(prs) {
   return `${prs.length} pull requests: ` + Object.entries(n).map(([s, c]) => `${c} ${s}`).join(", ");
 }
 function row(t, selected, quiet) {
-  const b = E("button", "row" + (quiet ? " quiet" : "")), ask = t.openAsks[0], at = ask ? t.oldest : t.lastActive;
+  const b = E("button", "row" + (quiet ? " quiet" : "")), ask = lead(t), at = ask ? ask.at : t.lastActive;
   b.dataset.id = t.id; b.setAttribute("aria-current", t.id === selected);
   const recorded = ask && ask.session.turn_at;
   // without a recorded reply the only time known is the restart, so no age is shown
@@ -76,19 +78,20 @@ function section(title, tasks, selected, quiet) {
 function render(data, { selected }) {
   // a new version of the page reloads the tab, but never over a reply being written
   version = version || data.page;
-  if (data.page !== version && ![...document.querySelectorAll("textarea")].some(t => t.value)) return location.reload();
-  document.body.classList.toggle("open", !!selected);
+  if (data.page !== version && !OW.drafting) return location.reload();
+  document.body.classList.toggle("open", data.goals.some(g => g.tasks.some(t => t.id === selected))); // the panel hides when its job is gone
   // "n" and the jump after an answer follow this page's order, not oldest first
   const rank = a => ORDER.indexOf(groupOf(a.task));
-  data.asks.sort((a, b) => rank(a) - rank(b) || a.task.oldest - b.task.oldest);
+  data.asks.sort((a, b) => rank(a) - rank(b) || lead(a.task).at - lead(b.task).at);
   const key = JSON.stringify([selected, goal, find, Math.floor(Date.now() / 60000), data.goals.map(g => g.tasks.map(t => [t.id, t.title, t.status, t.lastActive, t.openAsks.map(a => a.text), t.prs, OW.family(t)]))]);
   if (key === shown) return; // keep focus and scroll through the 5s refresh
   shown = key;
   const focused = document.activeElement.dataset && document.activeElement.dataset.id;
   bar.querySelectorAll("button").forEach(b => b.remove());
+  if (goal && !data.goals.some(g => g.id === goal)) goal = null; // the filtered goal is gone
   for (const g of [null, ...data.goals]) {
     const n = g ? g.tasks.reduce((s, t) => s + t.openAsks.length, 0) : data.asks.length;
-    if (g && !n) continue;
+    if (g && !n && g.id !== goal) continue;
     const b = E("button", null, `${g ? g.title : "All"} ${n}`);
     b.setAttribute("aria-pressed", goal === (g && g.id)); b.onclick = () => { goal = g && g.id; render(OW.data, { selected: OW.selected }); };
     bar.append(b);
@@ -96,14 +99,15 @@ function render(data, { selected }) {
   const all = data.goals.filter(g => !goal || g.id === goal).flatMap(g => g.tasks)
     .filter(t => !find || [t.title, t.goalTitle, ...t.asks.map(a => a.text + a.title), ...(t.prs || []).map(p => `#${p.number} ${p.title}`)].join(" ").toLowerCase().includes(find));
   list.replaceChildren();
-  const need = all.filter(t => t.openAsks.length).sort((a, b) => a.oldest - b.oldest);
+  const need = all.filter(t => t.openAsks.length).sort((a, b) => lead(a).at - lead(b).at);
   for (const name of ORDER) { const ts = need.filter(t => groupOf(t) === name); if (ts.length) section(name, ts, selected); }
   const busy = all.filter(t => !t.openAsks.length && t.status === "working");
   if (busy.length) section("Working, nothing needed", busy, selected, true);
   const rest = all.filter(t => !t.openAsks.length && t.status !== "working").sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
   if (rest.length) {
-    const d = E("details"); d.open = moreOpen || !!find; d.ontoggle = () => { moreOpen = d.open; };
-    d.append(E("summary", null, `Open, nothing needed ${rest.length}`), ...rest.map(t => row(t, selected, true))); list.append(d);
+    const d = E("details"); d.open = moreOpen || !!find; const sum = E("summary", null, `Open, nothing needed ${rest.length}`);
+    sum.onclick = () => { moreOpen = !d.open; };
+    d.append(sum, ...rest.map(t => row(t, selected, true))); list.append(d);
   }
   if (!all.length) list.append(E("p", "empty", find ? `Nothing matches "${find}".` : "Nothing is waiting on you."));
   if (focused) { const f = list.querySelector(`[data-id="${CSS.escape(focused)}"]`); if (f) f.focus({ preventScroll: true }); }
@@ -111,10 +115,10 @@ function render(data, { selected }) {
   else if (selected) { const r = list.querySelector("[aria-current=true]"); if (r) r.scrollIntoView({ block: "nearest" }); }
 }
 const box = E("input"); box.type = "search"; box.placeholder = "Find a job or PR ( / )"; box.setAttribute("aria-label", "Find a job or pull request");
-box.oninput = () => { find = box.value.trim().toLowerCase(); render(OW.data, { selected: OW.selected }); };
+box.oninput = () => { find = box.value.trim().toLowerCase(); if (OW.data) render(OW.data, { selected: OW.selected }); };
 bar.append(box);
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("textarea,input")) return;
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.target.closest("textarea,input")) return;
   if (e.key === "/") { e.preventDefault(); box.focus(); return; }
   const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key]; if (!step) return;
   e.preventDefault();
