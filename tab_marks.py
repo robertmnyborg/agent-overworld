@@ -8,6 +8,7 @@ import json, re, time
 from pathlib import Path
 
 MARK = "🔄 "
+OLD = {"↳ ": "🌱 ", "✓ ": "✅ "}  # marks before 2026-12-21; saved titles of closed tabs still carry them
 LOG = Path.home() / ".cmuxterm" / "events.jsonl"
 EVERY = 2  # seconds between looks at the event log
 RECHECK = 15  # seconds between full checks, for tabs renamed mid-turn and marks left by a restart
@@ -49,6 +50,7 @@ class Marks:
 
     def wanted(self, tab, title):
         bare = title.replace(MARK, "")
+        bare = OLD.get(bare[:2], bare[:2]) + bare[2:]
         return title if OWN_SPINNER.match(bare) else MARK + bare if tab in self.working else bare
 
     def apply(self):

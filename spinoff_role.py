@@ -3,7 +3,7 @@
 
   spinoff_role.py register <child session> <child tab id> <job title> <brief>   (spinoff.sh, run in the parent)
   spinoff_role.py tell-main <text|->      from a spin-off: hand something to the MAIN session
-  spinoff_role.py done <summary|->        from a spin-off: report to MAIN, mark this tab "✓"
+  spinoff_role.py done <summary|->        from a spin-off: report to MAIN, mark this tab "✅"
   spinoff_role.py hook                    UserPromptSubmit: remind a spin-off of its scope
 One file per spin-off: ~/.overworld/spinoffs/<session id>.json. The status line reads the same file.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 ROLES = Path(os.environ.get("SPINOFF_ROLES", Path.home() / ".overworld" / "spinoffs"))
 SESSIONS = Path(os.environ.get("CMUX_SESSIONS", Path.home() / ".cmuxterm" / "claude-hook-sessions.json"))
 CMUX = os.environ.get("CMUX_BIN", "/Applications/cmux.app/Contents/Resources/bin/cmux")
-MAIN, CHILD, DONE = "MAIN: ", "↳ ", "✓ "
+MAIN, CHILD, DONE = "MAIN: ", "🌱 ", "✅ "
 WORKING = "🔄 "  # tab_marks.py puts it in front of any of these while a turn runs
 ME = f"python3 {Path(__file__).resolve()}"
 
