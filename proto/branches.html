@@ -12,6 +12,9 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.
 main{position:fixed;top:45px;left:0;right:0;bottom:0;overflow:auto}
 body.open main{right:var(--pw)} aside.ow-panel{width:var(--pw);box-sizing:border-box;box-shadow:none}
 .bar{position:sticky;top:0;left:0;z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 20px;border-bottom:1px solid var(--line);color:var(--mut);font-size:13px}
+.side{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:30px} .side b{color:var(--fg)}
+.side button{border:1px solid var(--line);background:var(--chip);color:var(--fg);border-radius:7px;padding:5px 10px;font:13px var(--ui);cursor:pointer}
+.side button:hover{border-color:var(--mut)} .side button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .key{display:inline-flex;align-items:center;gap:6px}
 .key i{width:10px;height:10px;border-radius:50%;box-sizing:border-box;border:2px solid var(--mut)}
 .key i.needs{background:var(--hot);border-color:var(--hot)} .key i.working{background:var(--acc);border-color:var(--acc)}
@@ -27,10 +30,10 @@ text{fill:var(--fg);font-size:13px;paint-order:stroke;stroke:var(--bg);stroke-wi
 .node.needs .dot{fill:var(--hot);stroke:var(--hot)} .node.needs text{font-weight:600}
 .node.working .dot{fill:var(--acc);stroke:var(--acc)}
 .node:hover .hit{fill:var(--chip)} .node:hover text{stroke:var(--chip)}
-.node:focus-visible .hit{stroke:var(--acc);stroke-width:2} .node.sel .hit{stroke:var(--mut);stroke-width:1.5}
+.node:focus-visible .hit{stroke:var(--acc);stroke-width:2} .node.sel .hit{fill:var(--chip);stroke:var(--fg);stroke-width:1.5}
 </style></head><body>
 <main><div class="bar"><span class="key"><i class="needs"></i>needs you</span><span class="key"><i class="working"></i>working</span><span class="key"><i></i>quiet</span><span class="key"><i class="spin"></i>spin-off</span>
-  <span>Click a session that needs you to answer it here. Any other opens its tab.</span></div>
+  <span class="side" role="status"></span></div>
 <div id="map"></div></main>
 <script src="/proto/common.js"></script>
 <script>
@@ -76,14 +79,42 @@ function model(data) {
   return folders;
 }
 
-function act(n) {
-  if (n.task) OW.open(n.task);
-  else fetch("/api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspace: n.s.workspace, surface: n.s.id }) })
-    .then(r => { if (!r.ok) throw new Error(r.status); })
-    .catch(e => { document.querySelector(".ow-metric").textContent = `Could not open the tab: ${e.message}`; });
+// A click brings the session's real tab into the pane right of this map; the one already there goes home first.
+let wanted, note = "", turn = 0; // wanted: where a click still on its way will leave the pane; undefined = no click pending
+const beside = () => wanted !== undefined ? wanted : OW.data.docked;
+const session = id => OW.data.regions.flatMap(r => r.sessions).find(s => s.id === id);
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+}
+async function run(target, busy, failed, steps) {
+  const mine = ++turn;
+  wanted = target; note = busy; redraw();
+  let msg = "";
+  try { await steps(); } catch (e) { msg = `${failed}: ${e.message}`; }
+  await OW.refresh();
+  if (mine !== turn) return; // a later click took over
+  wanted = undefined; note = msg; redraw();
+}
+const act = n => run(n.s.id, `Opening ${name(n.s)}…`, `Could not open ${name(n.s)}`, () => post("/api/dock", { surface: n.s.id }));
+const sendBack = () => run(null, "Sending back…", "Could not send it back", () => post("/api/undock", {}));
+const goTo = id => run(null, "Going to the session…", "Could not go to it", async () => {
+  await post("/api/undock", {});
+  await OW.refresh(); // its home may have changed while it was here
+  const s = session(id); if (!s) throw new Error("that tab is closed");
+  await post("/api/focus", { workspace: s.workspace, surface: id });
+});
+function paintSide() {
+  const box = document.querySelector(".side"), s = wanted === undefined && OW.data.docked && session(OW.data.docked);
+  const key = note + "|" + (s ? s.id + s.title : ""); if (box.dataset.key === key) return;
+  box.dataset.key = key; box.replaceChildren();
+  if (note) box.append(note);
+  if (!s) { if (!note) box.append("Click a session to open it beside the map."); return; }
+  const b = document.createElement("b"); b.textContent = clip(name(s), 34); box.append(b);
+  for (const [label, fn] of [["Send back", sendBack], ["Go to session", () => goTo(s.id)]]) { const x = document.createElement("button"); x.textContent = label; x.onclick = fn; box.append(x); }
 }
 function node(G, n, space, x, y, side, chars, selected) {
-  const g = S("g", { class: `node ${n.state}${n.task && n.task === selected ? " sel" : ""}`, tabindex: 0, role: "button", "data-id": n.s.id, "aria-label": `${name(n.s)}, ${n.state === "needs" ? "needs you" : n.state}${n.spin ? ", spin-off" : ""}, in ${space.title}` }, G);
+  const g = S("g", { class: `node ${n.state}${n.s.id === beside() ? " sel" : ""}`, tabindex: 0, role: "button", "data-id": n.s.id, "aria-label": `${name(n.s)}, ${n.state === "needs" ? "needs you" : n.state}${n.spin ? ", spin-off" : ""}, in ${space.title}` }, G);
   const hit = S("rect", { class: "hit", rx: 6, height: ROW - 2, y: y - ROW / 2 + 1 }, g);
   S("circle", { class: "dot", cx: x, cy: y, r: n.spin ? 4 : 5.5 }, g);
   const t = S("text", { x: x + side * 13, y: y + 4.5, "text-anchor": side > 0 ? "start" : "end" }, g, clip(name(n.s), chars));
@@ -101,7 +132,7 @@ function heading(G, f, x, y, tx, ty, anchor) {
 }
 
 // Folder dot in the middle; workspaces, sessions and spin-offs trace outward on both sides, one session per line.
-const MIN = 620, GAP = 36, PAD = 24, SPACE_GAP = 8, NAMED = 690; // from NAMED px a block has room for workspace names
+const MIN = 620, GAP = 36, PAD = 24, SPACE_GAP = 8, NAMED = 760; // from NAMED px a block has room for workspace names
 const tall = side => side.reduce((h, w) => h + w.rows.length * ROW, 0) + Math.max(0, side.length - 1) * SPACE_GAP;
 function split(f) { // whole workspaces, biggest first, go to the shorter side
   const sides = [[], []];
@@ -143,17 +174,18 @@ function place(folders, cols) {
 
 function render(data, { selected }) {
   document.body.classList.toggle("open", data.goals.some(g => g.tasks.some(t => t.id === selected)));
+  paintSide();
   const folders = model(data), W = main.clientWidth;
-  const key = JSON.stringify([W, main.clientHeight, selected, folders.map(f => [f.name, f.spaces.map(w => [w.title, w.rows.map(n => [n.s.id, n.s.title, n.state, n.depth, n.task, n.s.recap])])])]);
+  const key = JSON.stringify([W, main.clientHeight, document.querySelector(".bar").offsetHeight, beside(), selected, folders.map(f => [f.name, f.spaces.map(w => [w.title, w.rows.map(n => [n.s.id, n.s.title, n.state, n.depth, n.task, n.s.recap])])])]);
   if (key === shown) return; // keep focus and hover through the 5s refresh
   shown = key;
   OW.hideTip();
   const focused = document.activeElement.dataset && document.activeElement.dataset.id;
   const full = folders.filter(f => f.rows.length), empty = folders.filter(f => !f.rows.length), foot = empty.length ? 50 : 0;
-  // the fewest columns that fit without scrolling at 85% size or more, so names get the most room; past the last column, shrink to 80% at most
+  // the fewest columns that fit without scrolling at 85% size or more, so names get the most room; past the last column, shrink to 70% at most
   const room = main.clientHeight - document.querySelector(".bar").offsetHeight - 1, most = Math.max(1, Math.floor((W - PAD * 2 + GAP) / (MIN + GAP)));
   let P; for (let c = 1; c <= most; c++) { P = place(full, c); if (P.bottom + foot <= room / 0.85) break; }
-  const zoom = Math.max(0.8, Math.min(1, room / (P.bottom + foot))), wide = Math.max(MIN * P.cols, W / zoom - 1);
+  const zoom = Math.max(0.7, Math.min(1, room / (P.bottom + foot), W / MIN)), wide = Math.max(MIN * P.cols, W / zoom - 1);
   const width = Math.min(1040, (wide - PAD * 2 + GAP) / P.cols - GAP), left = (wide - P.cols * (width + GAP) + GAP) / 2;
   const svg = S("svg", { viewBox: `0 0 ${wide} ${P.bottom + foot}`, width: wide * zoom, height: (P.bottom + foot) * zoom });
   map.replaceChildren(svg);
