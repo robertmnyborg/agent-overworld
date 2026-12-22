@@ -61,7 +61,7 @@ const OW = (() => {
       const task = { id: p.id, title: p.title, goal: p.goal, next: p.next, waits_on: p.waits_on, people: p.people,
         status: asks.length ? "needs" : live.some(s => s.status === "working") ? "working" : "open",
         lastActive: ts(p.last_active), live, sessions: p.sessions, asks: [],
-        askedBy: ((workById[p.id] || {}).asked_by || []).map(x => x.person), people: p.people || [] };
+        askedBy: ((workById[p.id] || {}).asked_by || []).map(x => x.person), people: p.people || [], prs: (workById[p.id] || {}).prs || [] };
       task.asks = asks.map(s => mkAsk(s, task));
       (goals.get(p.group) || unfiled).tasks.push(task);
     }
@@ -142,6 +142,13 @@ const OW = (() => {
   .ow-btn:hover{border-color:var(--fg)} .ow-btn.primary{background:var(--acc);color:var(--onacc);border-color:var(--acc)} .ow-btn.ghost{background:none}
   .ow-full summary{color:var(--mut);font-size:12px;cursor:pointer;margin-top:6px}
   .ow-full pre{white-space:pre-wrap;font:12px/1.5 var(--mono);color:var(--mut);max-height:320px;overflow:auto}
+  .ow-prs{border-top:1px solid var(--line);margin-top:14px;padding:12px 0 14px} .ow-prs h3{margin:0 0 8px;font-size:13px;font-weight:600}
+  .ow-prs ul{list-style:none;margin:0;padding:0} .ow-prs li{position:relative;padding:3px 0} .ow-prs li ul{padding-left:22px}
+  .ow-prs li li::before{content:"";position:absolute;left:-14px;top:-4px;width:10px;height:19px;border:solid var(--mut);border-width:0 0 1.5px 1.5px}
+  .ow-prs li li:not(:last-child)::after{content:"";position:absolute;left:-14px;top:12px;bottom:0;border-left:1.5px solid var(--mut)}
+  .ow-prs li li.from::before,.ow-prs li li:has(+ .from)::after{border-style:dashed}
+  .ow-prs a{color:var(--fg);text-decoration:none;font-size:13px;line-height:1.4} .ow-prs a:hover,.ow-prs a:focus-visible{text-decoration:underline}
+  .ow-pr-meta{color:var(--mut);font-size:12px}
   .ow-stuck{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:5;display:grid;gap:6px;max-width:min(680px,calc(100vw - 32px))}
   .ow-stuck[hidden]{display:none}
   .ow-stuck>div{display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:10px;background:var(--panel);color:var(--fg);border:1px solid var(--hot);font:13px/1.4 var(--ui)}
@@ -248,12 +255,29 @@ const OW = (() => {
       if (t.next) panel.append(el("p", "ow-p-meta", "Next: " + t.next));
     }
     for (const a of t.openAsks) panel.append(askBlock(a));
+    if (t.prs && t.prs.length > 1) panel.append(prTree(t.prs));
     const tabs = t.live.filter(s => s.agent);
     if (tabs.length && !t.openAsks.length) {
       const b = el("button", "ow-btn", "Open tab");
       b.onclick = () => post("/api/focus", { workspace: tabs[0].workspace, surface: tabs[0].id });
       panel.append(b);
     }
+  }
+
+  // The job's pull requests. Solid line: built on the one above, which merges first. Dashed: came out of it (read from its description).
+  function prTree(rows) {
+    const box = el("section", "ow-prs"), root = el("ul"), lists = [root], repos = [];
+    const mixed = rows.some(r => r.repo !== rows[0].repo);
+    box.append(el("h3", null, "Pull requests"), root);
+    for (const r of rows) {
+      const li = el("li", r.link === "built on" ? "on" : r.link ? "from" : ""), a = el("a", null, `#${r.number} ${r.title}`);
+      a.href = r.url; a.target = "_blank"; a.rel = "noreferrer";
+      const why = r.waits ? `merges after #${r.parent}` : r.link ? `${r.link} #${r.parent}` : "";
+      li.append(a, el("div", "ow-pr-meta", [r.status, why, mixed && r.repo !== repos[r.depth - 1] ? r.repo : ""].filter(Boolean).join(" · ")));
+      const kids = el("ul"); li.append(kids);
+      lists[r.depth].append(li); lists[r.depth + 1] = kids; repos[r.depth] = r.repo;
+    }
+    return box;
   }
 
   function askBlock(a) {

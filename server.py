@@ -1807,6 +1807,89 @@ def close_merged_jobs():
         print(f"{time.strftime('%H:%M:%S')} pr job finished, tab closed: {item['title']} ({len(urls)} PRs)", flush=True)
 
 
+PR_TREE_EVERY = 120  # seconds between GitHub reads for the PR trees
+PR_TREE_FIELDS = """url number title body state isDraft createdAt baseRefName headRefName reviewDecision
+ author{login} repository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
+_pr_trees = {}  # item id -> rows for the page, parents before children
+
+
+def pr_status(d):
+    if d["state"] != "OPEN":
+        return d["state"].lower()
+    roll = d["commits"]["nodes"] and d["commits"]["nodes"][0]["commit"]["statusCheckRollup"]
+    if d["isDraft"]:
+        return "draft"
+    if d["reviewDecision"] == "CHANGES_REQUESTED":
+        return "changes requested"
+    if roll and roll["state"] in ("FAILURE", "ERROR"):
+        return "checks failing"
+    return "approved" if d["reviewDecision"] == "APPROVED" else "waiting on review"
+
+
+def pr_tree(prs):
+    """GitHub records -> rows in tree order. link "built on": its base is the parent's branch, so the parent merges first (certain).
+    link "came from": its description names an earlier PR of the job (inferred)."""
+    prs = sorted(prs, key=lambda d: d["createdAt"])
+    parent, link = {}, {}
+
+    def under(d, up):  # is `up` already below `d`? then d cannot hang from it
+        while up:
+            if up["url"] == d["url"]:
+                return True
+            up = parent.get(up["url"])
+        return False
+    for d in prs:
+        up = next((u for u in prs if u is not d and u["repository"] == d["repository"] and u["headRefName"] == d["baseRefName"]), None)
+        if up and not under(d, up):
+            parent[d["url"]], link[d["url"]] = up, "built on"
+    for i, d in enumerate(prs):
+        if d["url"] in parent:
+            continue
+        for n in re.findall(r"(?:#|/pull/)(\d+)\b", d["body"]):
+            named = [u for u in prs[:i] if u["number"] == int(n)]
+            up = next((u for u in named if u["repository"] == d["repository"]), named[0] if named else None)
+            if up and not under(d, up):
+                parent[d["url"]], link[d["url"]] = up, "came from"
+                break
+    rows = []
+
+    def walk(d, depth):
+        up = parent.get(d["url"])
+        rows.append({"url": d["url"], "number": d["number"], "repo": d["repository"]["nameWithOwner"].split("/")[1], "depth": depth,
+                     "title": re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", d["title"]), "status": pr_status(d), "link": link.get(d["url"]),
+                     "parent": up and up["number"], "waits": bool(up and link[d["url"]] == "built on" and up["state"] == "OPEN" and d["state"] == "OPEN")})
+        for c in prs:
+            if parent.get(c["url"]) is d:
+                walk(c, depth + 1)
+    for d in prs:
+        if d["url"] not in parent:
+            walk(d, 0)
+    return rows
+
+
+def refresh_pr_trees():
+    jobs = {i["id"]: sorted(set(i["prs"]) | linked_prs(i)) for i in load_work()["items"].values() if i.get("prs") and i["state"] == "active"}
+    urls = sorted({u for us in jobs.values() for u in us})
+    if not urls:
+        return _pr_trees.clear()
+    q = "{viewer{login} " + " ".join(f'p{n}: resource(url:"{u}"){{... on PullRequest{{{PR_TREE_FIELDS}}}}}' for n, u in enumerate(urls)) + "}"
+    data = json.loads(gh("api", "graphql", "-f", "query=" + q))["data"]
+    me = data["viewer"]["login"]
+    got = {u: data[f"p{n}"] for n, u in enumerate(urls) if data[f"p{n}"] and (data[f"p{n}"]["author"] or {}).get("login") == me}
+    trees = {i: pr_tree([got[u] for u in us if u in got]) for i, us in jobs.items()}
+    _pr_trees.clear()
+    _pr_trees.update(trees)
+
+
+def keep_pr_trees():
+    while True:
+        try:
+            refresh_pr_trees()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:  # the page keeps the last tree
+            print(f"{time.strftime('%H:%M:%S')} pr tree read failed: {e!r}"[:400], flush=True)
+        time.sleep(PR_TREE_EVERY)
+
+
 def keep_pr_jobs():
     while True:
         time.sleep(PR_CLOSE_EVERY)
@@ -2052,7 +2135,7 @@ def work_view(st):
             a = asking[0].get("action")
             nxt = (a and a.get("action")) or asking[0].get("ask") or nxt
         items.append({k: i[k] for k in ("id", "title", "goal", "people", "state", "note", "waits_on", "updated")} |
-                     {"group": i.get("group", ""), "asked_by": i.get("asked_by", [])[-3:]} |
+                     {"group": i.get("group", ""), "asked_by": i.get("asked_by", [])[-3:], "prs": _pr_trees.get(i["id"], [])} |
                      {"next": nxt, "needs": needs, "tabs": [t["id"] for t in tabs], "status": roll, "new": i.get("new", False),
                       "sessions": len(i["sessions"]), "resumable": any(m["agent"] == "claude" for m in i.get("meta", {}).values()),
                       "where": sorted({m["workspace_title"] for m in i.get("meta", {}).values() if m.get("workspace_title")})})
@@ -3008,4 +3091,5 @@ if __name__ == "__main__":
     threading.Thread(target=keep_asks, daemon=True).start()
     threading.Thread(target=keep_steps, daemon=True).start()
     threading.Thread(target=keep_pr_jobs, daemon=True).start()
+    threading.Thread(target=keep_pr_trees, daemon=True).start()
     httpd.serve_forever()
