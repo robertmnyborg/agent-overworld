@@ -1418,12 +1418,14 @@ SLACK_LINK = re.compile(r"https://[\w-]+\.slack\.com/archives/(\w+)/p(\d{10})(\d
 SENDER_STEP = ("Once you have read the source, record who is asking (their name as written in Slack, email or Jira), unless the note is "
                "Robert's own idea with no one asking: curl -s -X POST http://127.0.0.1:7717/api/work/sender -d "
                "\"{\\\"surface\\\": \\\"$CMUX_SURFACE_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
-FILING_STEP = """File this tab, always, even when the note says to do nothing else. Groups (Work, Personal) are folders, not workspaces:
+FILING_STEP = """File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
+   (Peek eng, Discover, Sales, Insights, Harness, Content, Career), not workspaces:
    never move a tab into a group itself, only into a workspace listed under it.
-   a. A workspace below fits: move there.
+   a. A workspace below fits, including one in Parked: move there. A parked workspace returns to its folder on its own.
       cmux move-surface --surface "$CMUX_SURFACE_ID" --workspace "<workspace ref>" --focus false
-   b. None fits, but the work clearly belongs to a group: turn this tab into a new workspace named for the work (2-4 words),
-      then add that workspace to the group. Never use `cmux new-workspace` here: it opens an extra blank shell tab.
+   b. None fits: pick the area folder the work belongs to, turn this tab into a new workspace named for the work (2-4 words),
+      then add that workspace to that folder. Never add to Parked, and never create, rename or delete a folder.
+      Never use `cmux new-workspace` here: it opens an extra blank shell tab.
       cmux move-tab-to-new-workspace --surface "$CMUX_SURFACE_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
       cmux workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
    c. Neither: stay in Scratch.
@@ -2814,6 +2816,108 @@ def keep_asks():
         time.sleep(ASKS_EVERY)
 
 
+FOLDERS = ["Peek eng", "Discover", "Sales", "Insights", "Harness", "Content", "Career", "Parked"]  # sidebar folders, in order
+PARKED = "Parked"  # folder for workspaces nobody has touched in PARK_AFTER; they return to their folder when touched again
+PARK_STATE = Path.home() / ".overworld" / "parked.json"  # workspace id -> {"from": folder name or None, "at": epoch}
+PARK_AFTER = 5 * 86400  # a workspace with no session activity this long moves to Parked
+SCRATCH_PARK_AFTER = 2 * 86400  # a Scratch tab with no activity this long becomes its own workspace in Parked
+UNPARK_WITHIN = 3600  # activity this recent brings a parked workspace back
+PARK_EVERY = 600  # seconds between parking passes
+
+
+def last_activity(surface_id, agents):
+    """Epoch of a tab's last turn (prompt, reply or tool call), else the session's updatedAt. None for a tab with no session.
+    Not the transcript's mtime: /reload-plugins, idle compaction and restores touch every transcript without anyone working."""
+    a = agents.get(surface_id)
+    if not a:
+        return None
+    if a.get("turn_at"):
+        return datetime.fromisoformat(a["turn_at"].replace("Z", "+00:00")).timestamp()
+    return a.get("updated")
+
+
+def ensure_folders():
+    """Recreate any missing FOLDERS (cmux deletes a folder when its last workspace leaves) and return the group list."""
+    groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
+    names = {g["name"] for g in groups}
+    missing = [f for f in FOLDERS if f not in names]
+    for name in missing:
+        cmux("workspace-group", "create", "--name", name)
+        print(f"recreated folder {name!r}", flush=True)
+    if not missing:
+        return groups
+    groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
+    # A new folder lands wherever cmux puts it: lay the sidebar out again as loose workspaces, then each folder in FOLDERS order.
+    tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all") or "{}")
+    refs = [ws["ref"] for w in tree.get("windows", [])[:1] for ws in w["workspaces"]]
+    by_name = {g["name"]: g for g in groups}
+    grouped = {r for g in groups for r in g["member_workspace_refs"]}
+    order = [r for r in refs if r not in grouped]
+    for g in [by_name[n] for n in FOLDERS if n in by_name] + [g for g in groups if g["name"] not in FOLDERS]:
+        order += [g["anchor_workspace_ref"]] + [r for r in refs if r in g["member_workspace_refs"] and r != g["anchor_workspace_ref"]]
+    cmux("reorder-workspaces", "--order", ",".join(order))
+    return groups
+
+
+def parking_pass(now=None):
+    """Move idle workspaces into Parked and touched ones back. Never parks the focused workspace, Overworld, Scratch, a folder header,
+    a workspace with an unread notification (it is waiting on you), or one whose tabs have no session to date them."""
+    now = now or time.time()
+    tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all") or "{}")
+    if not tree.get("windows"):
+        return
+    groups = ensure_folders()
+    park = next(g for g in groups if g["name"] == PARKED)
+    by_name = {g["name"]: g for g in groups}
+    group_of = {ref: g for g in groups for ref in g["member_workspace_refs"]}
+    anchors = {g["anchor_workspace_ref"] for g in groups}
+    agents, unread = agent_sessions(), notifications()
+    state = load_json(PARK_STATE)
+    for window in tree["windows"]:
+        for ws in window["workspaces"]:
+            if ws["title"] == "Overworld" or ws["ref"] in anchors or ws.get("selected"):
+                continue
+            surfaces = [sf for pane in ws["panes"] for sf in pane["surfaces"]]
+            times = [t for t in (last_activity(sf["id"], agents) for sf in surfaces) if t]
+            waiting = any(sf["id"] in unread for sf in surfaces)
+            if ws["title"] == SCRATCH:
+                for sf in surfaces:
+                    t = last_activity(sf["id"], agents)
+                    if len(surfaces) > 1 and t and now - t > SCRATCH_PARK_AFTER and sf["id"] not in unread and not sf.get("focused"):
+                        out = cmux("move-tab-to-new-workspace", "--surface", sf["ref"], "--title", sf["title"] or "Parked tab", "--focus", "false")
+                        made = re.search(r"created_workspace=(\S+)", out)
+                        if made:
+                            cmux("workspace-group", "add", "--group", park["ref"], "--workspace", made.group(1))
+                            print(f"parked Scratch tab {sf['title']!r}", flush=True)
+                        surfaces = [s for s in surfaces if s is not sf]
+                continue
+            in_park = group_of.get(ws["ref"]) is park
+            if in_park and times and now - max(times) < UNPARK_WITHIN:
+                home = by_name.get((state.get(ws["id"]) or {}).get("from") or "")
+                if home and home is not park:
+                    cmux("workspace-group", "add", "--group", home["ref"], "--workspace", ws["ref"])
+                else:
+                    cmux("workspace-group", "remove", "--workspace", ws["ref"])
+                state.pop(ws["id"], None)
+                print(f"unparked {ws['title']!r} -> {home['name'] if home else 'no folder'}", flush=True)
+            elif not in_park and times and not waiting and now - max(times) > PARK_AFTER:
+                was = group_of.get(ws["ref"])
+                cmux("workspace-group", "add", "--group", park["ref"], "--workspace", ws["ref"])
+                state[ws["id"]] = {"from": was["name"] if was else None, "at": now}
+                print(f"parked {ws['title']!r} from {was['name'] if was else 'no folder'}", flush=True)
+    PARK_STATE.write_text(json.dumps(state, indent=1))
+    ensure_folders()  # parking a folder's last workspace makes cmux delete that folder
+
+
+def keep_parking():
+    while True:
+        try:
+            parking_pass()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} parking pass failed: {e!r}"[:400], flush=True)
+        time.sleep(PARK_EVERY)
+
+
 def watch_steps():
     """Flag a queued step whose tab was closed before it finished (steps.py), with one notification each."""
     raw = cmux("--json", "--id-format", "both", "tree", "--all")
@@ -3103,4 +3207,5 @@ if __name__ == "__main__":
     threading.Thread(target=keep_steps, daemon=True).start()
     threading.Thread(target=keep_pr_jobs, daemon=True).start()
     threading.Thread(target=keep_pr_trees, daemon=True).start()
+    threading.Thread(target=keep_parking, daemon=True).start()
     httpd.serve_forever()
