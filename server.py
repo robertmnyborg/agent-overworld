@@ -1290,7 +1290,7 @@ def autoname(workspace=None):
             ws, surface = targets[entry["key"]]
             name = " ".join(entry["name"].strip().strip('."\'').split()[:NAME_WORDS[entry["key"][0]]])
             if surface:
-                if titles[surface].startswith(("🌱 ", "✅ ")):
+                if titles[surface].startswith(("🧵 ", "✅ ")):
                     continue  # a spin-off is named for its one job (spinoff_role.py)
                 if surface in pr_tabs:
                     continue  # named for the question waiting on Robert

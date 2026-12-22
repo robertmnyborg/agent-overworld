@@ -1,4 +1,4 @@
-"""python3 evals/test_tab_marks.py: the working mark goes on, comes off, and keeps MAIN / 🌱 / ✅ and new names intact, and old ↳ / ✓ marks are updated."""
+"""python3 evals/test_tab_marks.py: the working mark goes on, comes off, and keeps MAIN / 🧵 / ✅ and new names intact, and old ↳ / ✓ marks are updated."""
 import json, sys, tempfile
 from pathlib import Path
 
@@ -33,7 +33,7 @@ def look():
 
 
 report("a", "working"), report("b", "working"), report("c", "working")
-assert look() == {"a": "🔄 🌱 Job", "b": "🔄 MAIN: Big", "c": "✳ Claude Code", "d": "Left over"}, titles
+assert look() == {"a": "🔄 🧵 Job", "b": "🔄 MAIN: Big", "c": "✳ Claude Code", "d": "Left over"}, titles
 titles["a"] = "✓ Job"  # renamed mid-turn
 assert look()["a"] == "🔄 ✅ Job", titles
 report("a", "done"), report("b", "blocked")

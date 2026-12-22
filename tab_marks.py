@@ -10,7 +10,7 @@ import json, re, time
 from pathlib import Path
 
 MARKS = {"working": "🔄 ", "blocked": "🚨 "}
-OLD = {"↳ ": "🌱 ", "✓ ": "✅ "}  # marks before 2026-12-21; saved titles of closed tabs still carry them
+OLD = {"↳ ": "🧵 ", "🌱 ": "🧵 ", "✓ ": "✅ "}  # marks before 2026-12-21; saved titles of closed tabs still carry them
 
 
 def clean(text):

@@ -15,7 +15,7 @@ from tab_marks import clean  # titles without the 🔄 / 🚨 status mark
 ROLES = Path(os.environ.get("SPINOFF_ROLES", Path.home() / ".overworld" / "spinoffs"))
 SESSIONS = Path(os.environ.get("CMUX_SESSIONS", Path.home() / ".cmuxterm" / "claude-hook-sessions.json"))
 CMUX = os.environ.get("CMUX_BIN", "/Applications/cmux.app/Contents/Resources/bin/cmux")
-MAIN, CHILD, DONE = "MAIN: ", "🌱 ", "✅ "
+MAIN, CHILD, DONE = "MAIN: ", "🧵 ", "✅ "
 ME = f"python3 {Path(__file__).resolve()}"
 
 

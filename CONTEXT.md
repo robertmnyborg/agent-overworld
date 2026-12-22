@@ -548,3 +548,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Later the same day: Robert found "⟳" too small. Now "🔄", about twice the size at the same tab font; the title is plain text, so one character cannot get its own size.
 - Then Robert asked for colored marks: finished spin-off "✅" (was "✓"), open spin-off "🌱" (was "↳"), in the titles, status line, skill text and left rail. While working, 🔄 goes in front of either one. `tab_marks.py` updates old marks it finds, because saved titles of closed tabs still carry them.
 - Then "🚨" for tabs that need him. Only while a session is stopped on a question or permission prompt. A finished reply that asks something gets none: 24 sessions had one open that night, so the alarm would sit on most tabs. The Overworld list covers those.
+- Robert then picked "🧵" for spin-offs over "🌱". Old 🌱 titles update themselves the same way.
