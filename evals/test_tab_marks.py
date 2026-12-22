@@ -37,7 +37,9 @@ assert look() == {"a": "🔄 🌱 Job", "b": "🔄 MAIN: Big", "c": "✳ Claude 
 titles["a"] = "✓ Job"  # renamed mid-turn
 assert look()["a"] == "🔄 ✅ Job", titles
 report("a", "done"), report("b", "blocked")
-assert (look()["a"], titles["b"]) == ("✅ Job", "MAIN: Big"), titles
+assert (look()["a"], titles["b"]) == ("✅ Job", "🚨 MAIN: Big"), titles
+report("b", "idle")
+assert look()["b"] == "MAIN: Big", titles
 report("a", "working")
 log.rename(log.with_name("events.jsonl.1"))  # rotated before the last line was read
 log.touch()

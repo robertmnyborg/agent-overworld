@@ -10,11 +10,12 @@ One file per spin-off: ~/.overworld/spinoffs/<session id>.json. The status line 
 import json, os, subprocess, sys
 from pathlib import Path
 
+from tab_marks import clean  # titles without the 🔄 / 🚨 status mark
+
 ROLES = Path(os.environ.get("SPINOFF_ROLES", Path.home() / ".overworld" / "spinoffs"))
 SESSIONS = Path(os.environ.get("CMUX_SESSIONS", Path.home() / ".cmuxterm" / "claude-hook-sessions.json"))
 CMUX = os.environ.get("CMUX_BIN", "/Applications/cmux.app/Contents/Resources/bin/cmux")
 MAIN, CHILD, DONE = "MAIN: ", "🌱 ", "✅ "
-WORKING = "🔄 "  # tab_marks.py puts it in front of any of these while a turn runs
 ME = f"python3 {Path(__file__).resolve()}"
 
 
@@ -41,7 +42,7 @@ def save(role):
 def open_tabs():
     """Tab id -> (workspace id, title) for every tab open now."""
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
-    return {s["id"]: (w["id"], s["title"].removeprefix(WORKING)) for win in tree["windows"] for w in win["workspaces"] for p in w["panes"] for s in p["surfaces"]}
+    return {s["id"]: (w["id"], clean(s["title"])) for win in tree["windows"] for w in win["workspaces"] for p in w["panes"] for s in p["surfaces"]}
 
 
 def tab_of(session, tabs):

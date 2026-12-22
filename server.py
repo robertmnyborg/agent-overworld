@@ -51,8 +51,8 @@ SCRATCH = "Scratch"
 
 
 def cmux(*args):
-    """Tab titles come back without the working mark (tab_marks.py), so names are read and rewritten clean."""
-    return cmux_raw(*args).replace(tab_marks.MARK, "") if "tree" in args else cmux_raw(*args)
+    """Tab titles come back without the status mark (tab_marks.py), so names are read and rewritten clean."""
+    return tab_marks.clean(cmux_raw(*args)) if "tree" in args else cmux_raw(*args)
 
 
 def cmux_raw(*args):

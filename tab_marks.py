@@ -1,4 +1,6 @@
-"""Put "🔄 " in front of a tab's title while its agent is working, and take it off when the turn ends or it needs Robert.
+"""Put "🔄 " in front of a tab's title while its agent is working, "🚨 " while it is stopped on a question or permission, and nothing otherwise.
+
+A finished reply that asks something gets no alarm: 24 of about 38 sessions had one open on 2026-12-21. The Overworld list ranks those.
 
 Reads the status each agent reports to cmux (program_status.changed in ~/.cmuxterm/events.jsonl), not the hook events: a
 SubagentStop hook after the last reply would leave a finished tab marked. A static mark, not an animation: one rename takes
@@ -7,8 +9,16 @@ about a second and every rename is a line in the event log that the map reads it
 import json, re, time
 from pathlib import Path
 
-MARK = "🔄 "
+MARKS = {"working": "🔄 ", "blocked": "🚨 "}
 OLD = {"↳ ": "🌱 ", "✓ ": "✅ "}  # marks before 2026-12-21; saved titles of closed tabs still carry them
+
+
+def clean(text):
+    for mark in MARKS.values():
+        text = text.replace(mark, "")
+    return text
+
+
 LOG = Path.home() / ".cmuxterm" / "events.jsonl"
 EVERY = 2  # seconds between looks at the event log
 RECHECK = 15  # seconds between full checks, for tabs renamed mid-turn and marks left by a restart
@@ -18,7 +28,7 @@ OWN_SPINNER = re.compile(r"[✳⠀-⣿]")  # an unnamed tab shows Claude's own t
 class Marks:
     def __init__(self, cmux, log=LOG):
         self.cmux, self.log = cmux, log  # cmux(*args) -> raw stdout, marks included
-        self.inode, self.offset, self.working = None, 0, set()
+        self.inode, self.offset, self.status = None, 0, {}  # status: tab id -> a key of MARKS
 
     def _scan(self, path, start):
         with open(path, "rb") as f:
@@ -27,8 +37,8 @@ class Marks:
                 start = f.tell()
                 if b'"program_status.changed"' in raw:
                     e = json.loads(raw)
-                    busy = any(r["state"] == "working" for r in e["payload"].get("records") or [])
-                    (self.working.add if busy else self.working.discard)(e["surface_id"])
+                    states = {r["state"] for r in e["payload"].get("records") or []}
+                    self.status[e["surface_id"]] = "blocked" if "blocked" in states else "working" if "working" in states else None
         return start
 
     def read(self):
@@ -39,7 +49,7 @@ class Marks:
                 self._scan(old, self.offset if old.stat().st_ino == self.inode else 0)
             self.inode, self.offset = inode, 0
         self.offset = self._scan(self.log, self.offset)
-        return set(self.working)
+        return dict(self.status)
 
     def tabs(self):
         raw = self.cmux("--json", "--id-format", "both", "tree", "--all")
@@ -49,9 +59,9 @@ class Marks:
                 for p in ws["panes"] for s in p["surfaces"] if s["type"] == "terminal"}
 
     def wanted(self, tab, title):
-        bare = title.replace(MARK, "")
+        bare = clean(title)
         bare = OLD.get(bare[:2], bare[:2]) + bare[2:]
-        return title if OWN_SPINNER.match(bare) else MARK + bare if tab in self.working else bare
+        return title if OWN_SPINNER.match(bare) else MARKS.get(self.status.get(tab), "") + bare
 
     def apply(self):
         stale = [tab for tab, (_, title) in self.tabs().items() if self.wanted(tab, title) != title]
