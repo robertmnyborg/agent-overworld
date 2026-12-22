@@ -525,3 +525,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Robert asked whether PR tabs should show parent and child like spin-offs, then said "both": the tree here, and a merge-order fix in pr-autopilot (its CONTEXT.md).
 - Not MAIN/↳ tabs: one tab owns the whole job. The tree is `pr_tree()` in server.py, drawn by `prTree()` in `proto/common.js`.
 - Checked on the real job: 7 (tools-discover-ops) > 634 > 638 > 1386, 639, and 642, the only one built on another's branch.
+- 2026-12-21, later: the tree is not visible to Robert yet. The pinned tab is on `/classic` (Galaxy), and the tree is only in the `proto/` views. He is also unsure about the Rings radar. Moved to the spin-off "Overworld main view" (`~/.overworld/handoffs/2026-12-21-overworld-main-view.md`); waits on his pick of a view there.
