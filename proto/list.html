@@ -31,7 +31,7 @@ h2{font-size:13px;font-weight:600;margin:20px 20px 4px} h2 span{color:var(--mut)
 <script>
 "use strict";
 const STALE = 14 * OW.DAY, bar = document.querySelector(".bar"), list = document.getElementById("list");
-let goal = null, find = "", first = true, shown = "", moreOpen = false;
+let version = null, goal = null, find = "", first = true, shown = "", moreOpen = false;
 const E = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const others = t => [...new Set([...(t.askedBy || []), ...(t.people || [])].map(p => p[0].toUpperCase() + p.slice(1)))];
 // A session cmux restarted has no recorded reply, so its "ask" is a leftover status line, not a question.
@@ -55,11 +55,15 @@ function prLine(prs) {
 function row(t, selected, quiet) {
   const b = E("button", "row" + (quiet ? " quiet" : "")), ask = t.openAsks[0], at = ask ? t.oldest : t.lastActive;
   b.dataset.id = t.id; b.setAttribute("aria-current", t.id === selected);
-  b.append(E("span", "age" + (ask && Date.now() - at > OW.DAY ? " old" : ""), at ? OW.ago(at) : ""));
   const recorded = ask && ask.session.turn_at;
+  // without a recorded reply the only time known is the restart, so no age is shown
+  b.append(E("span", "age" + (ask && Date.now() - at > OW.DAY ? " old" : ""), at && (recorded || !ask) ? OW.ago(at) : ""));
   b.append(E("span", "ask", recorded ? ask.text : t.title));
   const bits = [recorded && t.title, t.openAsks.length > 1 && `${t.openAsks.length} asks`, others(t).join(", "), !goal && t.goalTitle].filter(Boolean);
   b.append(E("span", "meta", bits.join(" · ")));
+  const fam = OW.family(t), names = rs => [...new Set(rs.filter(r => r.live).map(r => r.title))].join(", ");
+  const links = [names(fam.up) && "Came from " + names(fam.up), names(fam.down) && "Spun off " + names(fam.down)].filter(Boolean).join(" · ");
+  if (links) b.append(E("span", "meta", links));
   if (t.prs && t.prs.length > 1) b.append(E("span", "meta prs", prLine(t.prs)));
   b.onclick = () => OW.open(t.id);
   return b;
@@ -70,11 +74,14 @@ function section(title, tasks, selected, quiet) {
 }
 
 function render(data, { selected }) {
+  // a new version of the page reloads the tab, but never over a reply being written
+  version = version || data.page;
+  if (data.page !== version && ![...document.querySelectorAll("textarea")].some(t => t.value)) return location.reload();
   document.body.classList.toggle("open", !!selected);
   // "n" and the jump after an answer follow this page's order, not oldest first
   const rank = a => ORDER.indexOf(groupOf(a.task));
   data.asks.sort((a, b) => rank(a) - rank(b) || a.task.oldest - b.task.oldest);
-  const key = JSON.stringify([selected, goal, find, Math.floor(Date.now() / 60000), data.goals.map(g => g.tasks.map(t => [t.id, t.title, t.status, t.lastActive, t.openAsks.map(a => a.text), t.prs]))]);
+  const key = JSON.stringify([selected, goal, find, Math.floor(Date.now() / 60000), data.goals.map(g => g.tasks.map(t => [t.id, t.title, t.status, t.lastActive, t.openAsks.map(a => a.text), t.prs, OW.family(t)]))]);
   if (key === shown) return; // keep focus and scroll through the 5s refresh
   shown = key;
   const focused = document.activeElement.dataset && document.activeElement.dataset.id;

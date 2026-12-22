@@ -75,10 +75,28 @@ const OW = (() => {
     const all = [...goals.values()].filter(g => g.tasks.length);
     for (const g of all) for (const t of g.tasks) t.goalTitle = g.title;
     const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
-    data = { steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
+    data = { page: st.page, family: familyOf(st.edges, bySurface, all), steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
       hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
     recount();
     return data;
+  }
+ // spin-off links per session: { up: [...], down: [...] }, each { title, task } (task = null once the tab is closed)
+  function familyOf(edges, bySurface, goals) {
+    const taskOf = {}, titles = {}, fam = {};
+    for (const g of goals) for (const t of g.tasks) for (const s of t.live) taskOf[s.id] = t.id;
+    for (const e of edges) titles[e.child] = e.title;
+    const end = id => ({ title: (bySurface[id] || {}).title || titles[id] || "a closed tab", live: !!bySurface[id], task: taskOf[id] || null });
+    for (const e of edges) {
+      if (!bySurface[e.child] && !bySurface[e.parent]) continue;
+      (fam[e.child] = fam[e.child] || { up: [], down: [] }).up.push(end(e.parent));
+      (fam[e.parent] = fam[e.parent] || { up: [], down: [] }).down.push(end(e.child));
+    }
+    return fam;
+  }
+  function family(task) {
+    const out = { up: [], down: [] };
+    for (const s of task.live) for (const k of ["up", "down"]) for (const r of ((data.family[s.id] || {})[k] || [])) if (r.task !== task.id) out[k].push(r);
+    return out;
   }
   // open asks, oldest ask, the queue and the stale count, from each ask's hide flag
   function recount() {
@@ -148,6 +166,7 @@ const OW = (() => {
   .ow-prs li li:not(:last-child)::after{content:"";position:absolute;left:-14px;top:12px;bottom:0;border-left:1.5px solid var(--mut)}
   .ow-prs li li.from::before{border-style:dashed} .ow-prs li li:has(+ .from)::after{border-left-style:dashed}
   .ow-prs a{color:var(--fg);text-decoration:none;font-size:13px;line-height:1.4} .ow-prs a:hover,.ow-prs a:focus-visible{text-decoration:underline}
+  .ow-fam{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:8px} .ow-fam h3{margin:0;width:76px}
   .ow-pr-meta{color:var(--mut);font-size:12px}
   .ow-stuck{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:5;display:grid;gap:6px;max-width:min(680px,calc(100vw - 32px))}
   .ow-stuck[hidden]{display:none}
@@ -167,7 +186,8 @@ const OW = (() => {
     h.innerHTML = `<b class="ow-title"></b><span class="ow-metric"></span><span class="ow-trend"><svg class="ow-spark" width="84" height="20"></svg><span class="ow-delta"></span></span><span class="ow-sub"></span><span class="ow-flex"></span><nav class="ow-nav"></nav>`;
     h.querySelector(".ow-title").textContent = title;
     const nav = h.querySelector(".ow-nav");
-    const live = document.createElement("a"); live.href = "/classic"; live.textContent = "Classic map"; nav.appendChild(live);
+    const live = document.createElement("a"); live.href = "/classic"; live.textContent = "Map"; nav.appendChild(live);
+    if (viewName !== "list") { const li = document.createElement("a"); li.href = "/"; li.textContent = "List"; nav.prepend(li); }
     document.body.prepend(h);
   }
   let shownStale = null;
@@ -256,6 +276,8 @@ const OW = (() => {
     }
     for (const a of t.openAsks) panel.append(askBlock(a));
     if (t.prs && t.prs.length > 1) panel.append(prTree(t.prs));
+    const fam = family(t);
+    if (fam.up.length || fam.down.length) panel.append(familyBox(fam));
     const tabs = t.live.filter(s => s.agent);
     if (tabs.length && !t.openAsks.length) {
       const b = el("button", "ow-btn", "Open tab");
@@ -280,6 +302,20 @@ const OW = (() => {
     return box;
   }
 
+  function familyBox(fam) {
+    const box = el("section", "ow-prs");
+    for (const [label, rows] of [["Came from", fam.up], ["Spun off", fam.down]]) {
+      if (!rows.length) continue;
+      const line = el("div", "ow-fam"); line.append(el("h3", null, label));
+      for (const r of rows) {
+        if (r.task) { const b = el("button", "ow-btn", r.title); b.onclick = () => open(r.task); line.append(b); }
+        else line.append(el("span", "ow-pr-meta", r.title + (r.live || r.title === "a closed tab" ? "" : " (closed)")));
+      }
+      box.append(line);
+    }
+    return box;
+  }
+
   function askBlock(a) {
     const box = el("section", "ow-ask");
     const head = el("div", "ow-ask-head");
@@ -295,8 +331,9 @@ const OW = (() => {
       cleared = Math.max(0, cleared - 1); sessionStorage.setItem("ow.proto.cleared", cleared); refresh();
     });
     // a verb hides the ask at once; the server call runs behind it and brings the ask back with a message if it fails
+    const setHide = (x, v) => { for (const y of [x, ...data.goals.flatMap(g => g.tasks.flatMap(t => t.asks))]) if (y.id === x.id) y.hide = v; }; // the panel can hold an ask from before the last refresh
     const act = (verb, label, undoable, call) => {
-      pending[a.id] = key; a.hide = "pending"; typing = false;
+      pending[a.id] = key; setHide(a, "pending"); typing = false;
       const t = findTask(a.task.id), last = !t || t.openAsks.length <= 1;
       animateOut(last ? a.task.id : null).then(() => {
         recount(); paintHeader(); if (renderFn) renderFn(data, { selected: openId }); paintPanel();
@@ -310,7 +347,7 @@ const OW = (() => {
         toast(label, undoable ? undo : null);
         refresh();
       }, e => {
-        delete pending[a.id]; a.hide = null;
+        delete pending[a.id]; setHide(a, null);
         recount(); paintHeader(); if (renderFn) renderFn(data, { selected: openId }); paintPanel();
         toast(`Not sent (${a.title}): ${e.message}`);
       });
@@ -340,7 +377,7 @@ const OW = (() => {
     v("Do it yourself", "d", () => act("do-it-yourself", "Handed back: the agent will finish and report", false, send(DIY_TEXT)));
     const blk = v("Block time ▾", "b", () => { menu.hidden = !menu.hidden; if (!menu.hidden) menu.firstChild.focus(); });
     v("Dismiss", "x", () => act("dismiss", "Dismissed until a new reply", true, () => post("/api/triage", { id: a.id, ask: key, verb: "dismiss" })));
-    const fo = v(a.exited ? "Open tab to resume" : "Open tab", "o", () => post("/api/focus", { workspace: a.session.workspace, surface: a.id }).catch(e => toast("Could not open the tab: " + e.message)), a.exited ? "primary" : "ghost");
+    const fo = v(a.exited ? "Open tab to resume" : "Open tab", "o", () => post("/api/focus", { workspace: a.session.workspace, surface: a.id }).catch(e => toast("Could not open the tab: " + e.message)), a.exited ? "primary" : "ghost"); fo.dataset.walk = "open-need";
     if (a.exited) { verbs.querySelectorAll("button").forEach(b => { if (b !== fo && b !== blk && b.dataset.key !== "x") b.disabled = true; }); ta.disabled = true; box.querySelectorAll(".ow-chip").forEach(c => c.disabled = true); verbs.firstChild.classList.remove("primary"); }
     const menu = el("div", "ow-menu"); menu.hidden = true;
     menu.onkeydown = e => { const bs = [...menu.children], i = bs.indexOf(document.activeElement);
@@ -417,5 +454,5 @@ const OW = (() => {
   function showTip(e, title, line) { if (!tip.isConnected) document.body.append(tip); tip.hidden = false; tip.replaceChildren(el("b", null, title), el("span", null, line || "")); tip.style.left = Math.min(innerWidth - 340, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
   function hideTip() { tip.hidden = true; }
 
-  return { log, showTip, hideTip, start, open, close, ago, DAY, get data() { return data; }, get selected() { return openId; } };
+  return { family, log, showTip, hideTip, start, open, close, ago, DAY, get data() { return data; }, get selected() { return openId; } };
 })();

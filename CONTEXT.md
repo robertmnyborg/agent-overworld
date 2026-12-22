@@ -532,4 +532,6 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Rough candidate `proto/list.html`: the ask itself on each row, ranked by people involved, decisions, quick replies, longer work, then over 14 days and restarted sessions with no question recorded. PR count on the row, PR tree in the panel. Spin-off links are not shown yet.
 - Found: Galaxy's "Next need" opens a recent ask, not the oldest, and its Inbox shows ages from the last cmux relaunch (a 26-day ask reads "3d").
 - Same brief given blind to a second model (branch `proto/main-view-agy`).
-- Waits on: Robert picks the direction. `/` and the pinned tab are unchanged.
+- Robert picked the list with a map one click away (over Village and a repaired Rings). `/` now serves `proto/list.html`; Galaxy stays at `/classic` ("Map"), Rings at `/rings`. The map now links back to the list; before, nothing led back, which is a likely reason the pinned tab kept ending up on `/classic` (not proven).
+- Added for it: "Came from" / "Spun off" on rows and in the shared panel; the list reloads itself when the page files change, never over a half-written reply; a verb pressed after a 5 s refresh now clears the ask at once in every `proto/` view.
+- Read back 2027-01-04: `verb` rows in `~/.overworld/view-log.jsonl` after an `open` / `list`, and asks waiting over 24h (24 of 27 on 2026-12-21, aim under 5). No verbs = the list did not help either.
