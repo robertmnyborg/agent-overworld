@@ -108,6 +108,26 @@ check("the closed job remembers the PR its tab opened", URL + "4" in s.load_work
 s.capture(URL + "4" + NOTE)
 check("a later comment reopens the job", s.load_work()["items"][r1["job"]]["state"] == "active")
 
+def pr(n, base="dev", body="", repo="o/r", state="OPEN", review=None):
+    return {"url": f"https://github.com/{repo}/pull/{n}", "number": n, "title": f"fix(a): t{n}", "body": body, "state": state, "isDraft": False, "createdAt": f"2026-01-{n:02}",
+            "baseRefName": base, "headRefName": f"b{n}", "reviewDecision": review, "repository": {"nameWithOwner": repo}, "commits": {"nodes": []}}
+
+
+rows = s.pr_tree([pr(5, body="names o/r#2", repo="o/web"), pr(4, base="b1", body="after #2"), pr(3, body="see #1"), pr(2, body="from #1"), pr(1, body="later: #2 #3")])
+check("tree: order, depth and links", [(r["number"], r["depth"], r["link"], r["waits"]) for r in rows] ==
+      [(1, 0, None, False), (2, 1, "came from", False), (5, 2, "came from", False), (3, 1, "came from", False), (4, 1, "built on", True)])
+rows = s.pr_tree([pr(1, state="MERGED"), pr(2, base="b1", review="APPROVED")])
+check("tree: nothing to wait for once the one below merged", rows[1]["waits"] is False and [r["status"] for r in rows] == ["merged", "approved"])
+rows = s.pr_tree([pr(1, base="b2"), pr(2, base="b1", body="#1")])
+check("tree: PRs based on each other still show once each", sorted(r["number"] for r in rows) == [1, 2])
+
+rows = s.pr_tree([pr(1, state="CLOSED"), {**pr(2), "headRefName": "b1"}, pr(3, base="b1")])
+check("tree: a reused branch hangs from the open PR", next(r for r in rows if r["number"] == 3)["parent"] == 2)
+rows = s.pr_tree([{**pr(1, base="main"), "headRefName": "x-dev"}, pr(2, base="x-dev")])
+check("tree: a release PR from a shared branch is not a parent", all(r["depth"] == 0 for r in rows))
+rows = s.pr_tree([pr(1), pr(2, repo="o/web", body="step #1, colour &#1; and o/other#1")])
+check("tree: a bare or foreign #1 does not link across repos", all(r["depth"] == 0 for r in rows))
+
 if "--model" in sys.argv:
     s.model_call = real_model
     info = {n: json.loads(s.subprocess.run(["gh", "pr", "view", str(n), "-R", "peek-tech/" + repo, "--json", "url,title,body,headRefName,baseRefName"],
