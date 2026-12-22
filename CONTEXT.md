@@ -549,3 +549,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Then Robert asked for colored marks: finished spin-off "✅" (was "✓"), open spin-off "🌱" (was "↳"), in the titles, status line, skill text and left rail. While working, 🔄 goes in front of either one. `tab_marks.py` updates old marks it finds, because saved titles of closed tabs still carry them.
 - Then "🚨" for tabs that need him. Only while a session is stopped on a question or permission prompt. A finished reply that asks something gets none: 24 sessions had one open that night, so the alarm would sit on most tabs. The Overworld list covers those.
 - Robert then picked "🧵" for spin-offs over "🌱". Old 🌱 titles update themselves the same way.
+
+## 2026-12-22 (Branches: dot-and-branch view, experiment)
+- Robert asked to try a dot per heading with sessions and spin-offs branching off it. Built `proto/branches.html`, linked as "Branches" in the header of the list and `proto/` views. Two layouts on live data: Tree (folder > workspace > session > spin-off, left to right) and Burst (folder dot in the middle, sessions on both sides, workspace names on hover only).
+- A session that needs him opens the shared answer panel; any other click opens its tab. Plain shells are left out. A spin-off whose recorded link went stale (cmux restart) hangs from its workspace's MAIN tab.
+- Checked on the stubbed test server: 36 sessions, both layouts, light and dark, panel open, no sideways scroll, both click paths. Not tested: a real reply or tab jump from this view.
+- `/` is still the list. Open: Robert picks Tree, Burst or neither. Recommended: Tree, replacing `/classic` as the map.

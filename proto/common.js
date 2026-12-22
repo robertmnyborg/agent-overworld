@@ -75,7 +75,7 @@ const OW = (() => {
     const all = [...goals.values()].filter(g => g.tasks.length);
     for (const g of all) for (const t of g.tasks) t.goalTitle = g.title;
     const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
-    data = { page: st.page, family: familyOf(st.edges, bySurface, all), steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
+    data = { page: st.page, groups: st.groups, regions: st.regions, edges: st.edges, family: familyOf(st.edges, bySurface, all), steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
       hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
     recount();
     return data;
@@ -188,6 +188,7 @@ const OW = (() => {
     const nav = h.querySelector(".ow-nav");
     const live = document.createElement("a"); live.href = "/classic"; live.textContent = "Map"; nav.appendChild(live);
     if (viewName !== "list") { const li = document.createElement("a"); li.href = "/"; li.textContent = "List"; nav.prepend(li); }
+    if (viewName !== "branches") { const br = document.createElement("a"); br.href = "/proto/branches.html"; br.textContent = "Branches"; nav.append(br); }
     document.body.prepend(h);
   }
   let shownStale = null;

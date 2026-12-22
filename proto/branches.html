@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overworld: Branches</title>
+<style>
+:root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;--mono:ui-monospace,Menlo,monospace;color-scheme:light dark;
+  --bg:#FAF9F5;--head:#FAF9F5;--panel:#FFFFFF;--line:#E3E0D5;--fg:#1B1B19;--mut:#66655F;--chip:#F0EEE6;--input:#FFFFFF;
+  --hot:#A34A12;--onhot:#FFFFFF;--good:#3F7043;--acc:#1F5F99;--onacc:#FFFFFF;--shadow:transparent;--limb:#BDB9AB;--pw:min(500px,46vw)}
+@media (prefers-color-scheme:dark){:root{--bg:#121214;--head:#121214;--panel:#19191C;--line:#2D2D32;--fg:#ECECEE;--mut:#A0A0A8;--chip:#26262B;--input:#101012;
+  --hot:#F0A64B;--onhot:#1A1000;--good:#7CC48A;--acc:#6FAEE8;--onacc:#0B1520;--limb:#55555E}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.45 var(--ui);overflow:hidden}
+.ow-head .ow-sub,.ow-head .ow-trend{display:none}
+main{position:fixed;top:45px;left:0;right:0;bottom:0;overflow:auto}
+body.open main{right:var(--pw)} aside.ow-panel{width:var(--pw);box-sizing:border-box;box-shadow:none}
+.bar{position:sticky;top:0;left:0;z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 20px;border-bottom:1px solid var(--line);color:var(--mut);font-size:13px}
+.bar .pick{display:flex;gap:6px}
+.bar button{border:1px solid var(--line);background:none;color:var(--mut);border-radius:7px;padding:5px 10px;font:13px var(--ui);cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--chip);color:var(--fg);border-color:var(--mut)}
+.bar button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.key{display:inline-flex;align-items:center;gap:6px}
+.key i{width:10px;height:10px;border-radius:50%;box-sizing:border-box;border:2px solid var(--mut)}
+.key i.needs{background:var(--hot);border-color:var(--hot)} .key i.working{background:var(--acc);border-color:var(--acc)}
+.key i.spin{width:18px;height:0;border:0;border-top:2px dashed var(--mut);border-radius:0}
+svg{display:block;font-family:var(--ui)}
+.limb{fill:none;stroke:var(--limb);stroke-width:1.5} .limb.spin{stroke-dasharray:3 3;stroke:var(--mut)}
+.root{fill:var(--fg)} .root.empty{fill:var(--bg);stroke:var(--mut);stroke-width:1.5}
+.joint{fill:var(--limb)}
+text{fill:var(--fg);font-size:13px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.name{font-size:15px;font-weight:650} .small{font-size:12px;fill:var(--mut)} .small.hot{fill:var(--hot)} .space{fill:var(--mut)}
+.node{cursor:pointer;outline:none} .node .hit{fill:transparent}
+.node .dot{fill:var(--bg);stroke:var(--mut);stroke-width:2} .node.quiet text{fill:var(--mut)}
+.node.needs .dot{fill:var(--hot);stroke:var(--hot)} .node.needs text{font-weight:600}
+.node.working .dot{fill:var(--acc);stroke:var(--acc)}
+.node:hover .hit{fill:var(--chip)} .node:hover text{stroke:var(--chip)}
+.node:focus-visible .hit{stroke:var(--acc);stroke-width:2} .node.sel .hit{stroke:var(--mut);stroke-width:1.5}
+</style></head><body>
+<main><div class="bar"><span class="pick" role="group" aria-label="Layout"></span>
+  <span class="key"><i class="needs"></i>needs you</span><span class="key"><i class="working"></i>working</span><span class="key"><i></i>quiet</span><span class="key"><i class="spin"></i>spin-off</span>
+  <span>Click a session that needs you to answer it here. Any other opens its tab.</span></div>
+<div id="map"></div></main>
+<script src="/proto/common.js"></script>
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg", main = document.querySelector("main"), map = document.getElementById("map"), pick = document.querySelector(".pick");
+const S = (tag, attrs, parent, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; if (parent) parent.append(e); return e; };
+const ROW = 26, LAYOUTS = { tree: "Tree", burst: "Burst" };
+let layout = localStorage.getItem("ow.branches") === "burst" ? "burst" : "tree", shown = "";
+
+const clip = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
+const isSpin = s => /^(🧵|✅)/u.test(s.title);
+const name = s => s.title.replace(/^(MAIN:|🧵|✅)\s*/u, "");
+const curve = (x1, y1, x2, y2) => `M${x1},${y1}C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`;
+
+// folders > workspaces > sessions > spin-offs. A spin-off hangs from its parent when both are in one workspace.
+function model(data) {
+  const live = new Map(data.regions.flatMap(r => r.sessions).map(s => [s.id, s]));
+  const parentOf = new Map(data.edges.map(e => [e.child, e.parent]));
+  const taskOf = new Map(data.goals.flatMap(g => g.tasks.flatMap(t => t.openAsks.map(a => [a.id, t.id]))));
+  const folders = [...data.groups.map(g => ({ id: g.id, name: g.name, spaces: [] }))];
+  const loose = { id: "_loose", name: "No folder", spaces: [] };
+  for (const r of data.regions) {
+    const ss = r.sessions.filter(s => s.agent);
+    if (!ss.length) continue;
+    const nodes = new Map(ss.map(s => [s.id, { s, kids: [], task: taskOf.get(s.id), state: taskOf.has(s.id) ? "needs" : s.status === "working" ? "working" : "quiet" }]));
+    // cmux gives tabs new ids when it restarts, so an old link falls back to the workspace's MAIN tab
+    const lead = ss.find(s => s.title.startsWith("MAIN:"));
+    const tops = [];
+    for (const n of nodes.values()) {
+      const p = parentOf.get(n.s.id), up = nodes.get(p) || (isSpin(n.s) && lead && lead !== n.s ? nodes.get(lead.id) : null);
+      n.from = p && live.has(p) ? name(live.get(p)) : null;
+      if (up) { n.spin = true; up.kids.push(n); } else tops.push(n);
+    }
+    const rows = [], seen = new Set();
+    const walk = (n, depth, up) => { if (seen.has(n)) return; seen.add(n); n.depth = depth; n.up = up; rows.push(n); n.kids.forEach(k => walk(k, depth + 1, n)); };
+    tops.forEach(n => walk(n, 0, null));
+    const space = { title: r.title, rows };
+    const f = folders.find(f => f.id === r.group);
+    if (r.scratch) folders.unshift({ id: "_scratch", name: r.title, spaces: [space] }); else (f || loose).spaces.push(space);
+  }
+  if (loose.spaces.length) folders.push(loose);
+  for (const f of folders) { f.rows = f.spaces.flatMap(w => w.rows); f.needs = f.rows.filter(n => n.state === "needs").length; }
+  return folders;
+}
+
+function act(n) {
+  if (n.task) OW.open(n.task);
+  else fetch("/api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspace: n.s.workspace, surface: n.s.id }) })
+    .then(r => { if (!r.ok) throw new Error(r.status); })
+    .catch(e => { document.querySelector(".ow-metric").textContent = `Could not open the tab: ${e.message}`; });
+}
+function node(G, n, space, x, y, side, chars, selected) {
+  const g = S("g", { class: `node ${n.state}${n.task && n.task === selected ? " sel" : ""}`, tabindex: 0, role: "button", "data-id": n.s.id, "aria-label": `${name(n.s)}, ${n.state === "needs" ? "needs you" : n.state}${n.spin ? ", spin-off" : ""}, in ${space.title}` }, G);
+  const hit = S("rect", { class: "hit", rx: 6, height: ROW - 2, y: y - ROW / 2 + 1 }, g);
+  S("circle", { class: "dot", cx: x, cy: y, r: n.spin ? 4 : 5.5 }, g);
+  const t = S("text", { x: x + side * 13, y: y + 4.5, "text-anchor": side > 0 ? "start" : "end" }, g, clip(name(n.s), chars));
+  const w = t.getComputedTextLength() + 30;
+  hit.setAttribute("width", w); hit.setAttribute("x", side > 0 ? x - 10 : x + 10 - w);
+  g.onclick = () => act(n);
+  g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(n); } };
+  const line = [space.title !== name(n.s) && space.title, n.spin && (n.from ? `Spin-off of ${n.from}` : "Spin-off"), n.task ? n.s.action?.action || n.s.ask : n.s.recap].filter(Boolean).join(" · ");
+  g.onmousemove = e => OW.showTip(e, name(n.s), clip(line, 220)); g.onmouseleave = OW.hideTip;
+}
+function heading(G, f, x, y, tx, ty, anchor) {
+  S("circle", { class: "root" + (f.rows.length ? "" : " empty"), cx: x, cy: y, r: 10 }, G);
+  S("text", { class: "name", x: tx, y: ty, "text-anchor": anchor }, G, f.name);
+  S("text", { class: "small" + (f.needs ? " hot" : ""), x: tx, y: ty + 16, "text-anchor": anchor }, G, f.needs ? `${f.needs} need${f.needs > 1 ? "" : "s"} you` : f.rows.length ? "nothing needed" : "empty");
+}
+
+// Folder dot on the left; workspaces, sessions and spin-offs branch to the right, one per line.
+const tree = {
+  width: 580,
+  height: f => Math.max(f.rows.length * ROW + (f.spaces.length - 1) * 8, 62),
+  draw(G, f, h, selected) {
+    const limbs = S("g", {}, G), rootY = h / 2;
+    let y = (h - f.rows.length * ROW - Math.max(0, f.spaces.length - 1) * 8) / 2 + ROW / 2;
+    for (const w of f.spaces) {
+      const ys = w.rows.map((_, i) => y + i * ROW), wy = (ys[0] + ys[ys.length - 1]) / 2;
+      S("path", { class: "limb", d: curve(20, rootY, 128, wy) }, limbs);
+      S("circle", { class: "joint", cx: 128, cy: wy, r: 3.5 }, G);
+      const t = S("text", { class: "space", x: 137, y: wy + 4.5 }, G, clip(w.title, 24));
+      const from = 143 + t.getComputedTextLength();
+      w.rows.forEach((n, i) => {
+        n.x = 340 + n.depth * 22; n.y = ys[i];
+        S("path", n.up ? { class: "limb spin", d: `M${n.up.x},${n.up.y}V${n.y - 6}Q${n.up.x},${n.y} ${n.up.x + 6},${n.y}H${n.x}` } : { class: "limb", d: curve(Math.min(from, 325), wy, n.x, n.y) }, limbs);
+        node(G, n, w, n.x, n.y, 1, 30 - n.depth * 3, selected);
+      });
+      y += w.rows.length * ROW + 8;
+    }
+    heading(G, f, 10, rootY, 0, rootY + 28, "start");
+  },
+};
+
+// Folder dot in the middle; sessions around it on both sides. Workspace names show on hover only.
+const burst = {
+  width: 620,
+  split(f) { // whole workspaces go to the emptier side
+    const sides = [[], []];
+    for (const w of [...f.spaces].sort((a, b) => b.rows.length - a.rows.length)) { const s = sides[0].length <= sides[1].length ? 0 : 1; w.rows.forEach(n => sides[s].push({ n, w })); }
+    return sides;
+  },
+  height(f) { return Math.max(110, Math.max(...this.split(f).map(s => s.length)) * ROW + 20); },
+  draw(G, f, h, selected) {
+    const cx = this.width / 2, cy = h / 2, sides = this.split(f), limbs = S("g", {}, G);
+    const R = Math.max(95, h / 2 + 15);
+    sides.forEach((list, k) => {
+      const side = k ? -1 : 1;
+      list.forEach(({ n }, i) => { const dy = (i - (list.length - 1) / 2) * ROW; n.y = cy + dy; n.x = cx + side * (Math.sqrt(R * R - dy * dy) * 0.95 + n.depth * 22); });
+      for (const w of new Set(list.map(e => e.w))) {
+        const tops = w.rows.filter(n => !n.up), my = tops.reduce((s, n) => s + n.y, 0) / tops.length;
+        const jx = cx + side * 48, jy = cy + (my - cy) * 0.6, joint = tops.length > 1;
+        if (joint) { S("path", { class: "limb", d: `M${cx},${cy}L${jx},${jy}` }, limbs); S("circle", { class: "joint", cx: jx, cy: jy, r: 3.5 }, G); }
+        for (const n of w.rows) {
+          S("path", n.up ? { class: "limb spin", d: `M${n.up.x},${n.up.y}V${n.y - 6}Q${n.up.x},${n.y} ${n.up.x + side * 6},${n.y}H${n.x}` }
+            : { class: "limb", d: joint ? curve(jx, jy, n.x, n.y) : `M${cx},${cy}L${n.x},${n.y}` }, limbs);
+        }
+      }
+      list.forEach(({ n, w }) => node(G, n, w, n.x, n.y, side, Math.floor((this.width / 2 - Math.abs(n.x - cx) - 18) / 7.2), selected));
+    });
+    heading(G, f, cx, cy, cx, cy + 27, "middle");
+  },
+};
+
+function render(data, { selected }) {
+  document.body.classList.toggle("open", data.goals.some(g => g.tasks.some(t => t.id === selected)));
+  const folders = model(data), W = main.clientWidth;
+  const key = JSON.stringify([layout, W, selected, folders.map(f => [f.name, f.spaces.map(w => [w.title, w.rows.map(n => [n.s.id, n.s.title, n.state, n.depth, n.task, n.s.recap])])])]);
+  if (key === shown) return; // keep focus and hover through the 5s refresh
+  shown = key;
+  OW.hideTip();
+  const focused = document.activeElement.dataset && document.activeElement.dataset.id;
+  const L = { tree, burst }[layout], gap = 36, pad = 24;
+  const cols = Math.max(1, Math.floor((W - pad * 2 + gap) / (L.width + gap)));
+  const tops = Array(cols).fill(pad), svg = S("svg", {});
+  map.replaceChildren(svg);
+  for (const f of folders.filter(f => f.rows.length)) {
+    const h = L.height(f), c = tops.indexOf(Math.min(...tops));
+    L.draw(S("g", { transform: `translate(${pad + c * (L.width + gap)},${tops[c]})` }, svg), f, h, selected);
+    tops[c] += h + gap;
+  }
+  let bottom = Math.max(...tops);
+  folders.filter(f => !f.rows.length).forEach((f, i) => heading(S("g", { transform: `translate(${pad + i * 150},${bottom})` }, svg), f, 10, 14, 28, 13, "start"));
+  bottom += 60;
+  svg.setAttribute("width", Math.max(W - 1, pad * 2 + cols * (L.width + gap) - gap)); svg.setAttribute("height", bottom);
+  if (focused) { const n = map.querySelector(`[data-id="${CSS.escape(focused)}"]`); if (n) n.focus({ preventScroll: true }); }
+}
+const redraw = () => { if (OW.data) render(OW.data, { selected: OW.selected }); };
+for (const [id, label] of Object.entries(LAYOUTS)) {
+  const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", id === layout);
+  b.onclick = () => { layout = id; localStorage.setItem("ow.branches", id); pick.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); OW.log("layout", "branches-" + id); redraw(); };
+  pick.append(b);
+}
+addEventListener("resize", redraw);
+OW.start("Overworld", "branches", render);
+</script></body></html>
