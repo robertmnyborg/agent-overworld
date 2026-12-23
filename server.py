@@ -1434,8 +1434,8 @@ FILING_STEP = """File this tab, always, even when the note says to do nothing el
       cmux move-tab-to-new-workspace --surface "$CMUX_SURFACE_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
       cmux workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
    c. Neither: stay in Scratch.
-   Then run:
-   cmux rename-tab --surface "$CMUX_SURFACE_ID" "<2-4 word title>"
+   Then run (the workspace is the one the tab is in now; after a move, cmux cannot find the tab without it. In Scratch use "$CMUX_WORKSPACE_ID"):
+   cmux rename-tab --workspace "<workspace ref>" --surface "$CMUX_SURFACE_ID" "<2-4 word title>"
    Never rename a workspace or group.
    If the tab moved or was renamed, the first line of your reply says so:
    "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation.\""""
@@ -1617,6 +1617,7 @@ reason: max 10 words, naming the shared work. Input:
 PR_NAMING = ("Name this tab for the question waiting on Robert, not the PR number: cmux rename-tab --surface \"$CMUX_SURFACE_ID\" "
              "\"<job>: <question>\" (at most 7 words, e.g. \"One-model reports: what counts?\"). Rename it again when the question changes, and "
              "to \"<job>: waiting on review\" when nothing waits on him. If you rename it, the first line of your reply says so. "
+             "If cmux says \"Tab not found\", the tab was moved: add --workspace with the PR Replies ref from `cmux list-workspaces`. "
              "Leave the tab in the PR Replies workspace; it closes by itself once all its PRs are merged or closed.")
 PR_BRIEF = """# PR reply {at}
 
