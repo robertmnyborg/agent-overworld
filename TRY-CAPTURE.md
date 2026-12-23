@@ -18,39 +18,43 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
    git clone https://github.com/robertmnyborg/agent-overworld ~/Projects/agent-overworld
    ```
 
-2. Add this line to the end of `~/.zshrc`:
+2. Before you start the server, set your own sidebar folders. Open `~/Projects/agent-overworld/server.py` and find the line that starts with `FOLDERS =`. Replace the folder names with the areas of your work. Keep `"Parked"` as the last name.
+
+   CAUTION: The server creates these folders in your cmux sidebar and puts the folders in this order. Every 10 minutes, the server moves a workspace with no Claude turn in 5 days into Parked. When that workspace gets a new turn, the server moves it back.
+
+3. Add this line to the end of `~/.zshrc`:
 
    ```sh
    source ~/Projects/agent-overworld/autostart.zsh
    ```
 
-3. Open a new tab in cmux. This starts the Overworld server.
+4. Open a new tab in cmux. This starts the Overworld server.
 
-   Expected result: within 15 seconds, a pinned "Overworld" workspace shows in slot 1 and a "Scratch" workspace shows in slot 2.
+   Expected result: within 15 seconds, a pinned "Overworld" workspace shows in slot 1, a "Scratch" workspace shows in slot 2, and your folders show in the sidebar.
 
-4. Install Hammerspoon:
+5. Install Hammerspoon:
 
    ```sh
    brew install --cask hammerspoon
    ```
 
-5. If you already have a `~/.hammerspoon/init.lua`, make a backup copy of the file. The next step replaces the file.
+6. If you already have a `~/.hammerspoon/init.lua`, make a backup copy of the file. The next step replaces the file.
 
    ```sh
    cp ~/.hammerspoon/init.lua ~/.hammerspoon/init.lua.bak
    ```
 
-6. Copy the hotkey script into Hammerspoon:
+7. Copy the hotkey script into Hammerspoon:
 
    ```sh
    mkdir -p ~/.hammerspoon && cp ~/Projects/agent-overworld/hammerspoon/init.lua ~/.hammerspoon/init.lua
    ```
 
-7. Open Hammerspoon. In System Settings > Privacy & Security > Accessibility, turn on Hammerspoon.
+8. Open Hammerspoon. In System Settings > Privacy & Security > Accessibility, turn on Hammerspoon. The hotkey needs Accessibility to copy a Slack link.
 
-   Expected result: Hammerspoon runs with no menu bar icon. Test 1 confirms that the hotkey works. The hotkey needs Accessibility to copy a Slack link.
+   Expected result: a new menu bar item shows how many agent sessions wait for you. This is the agent island. Press ctrl+alt+cmd+I to open the island panel below the notch. Press Esc to close the panel.
 
-8. If Hammerspoon was already open, quit Hammerspoon and open it again so it loads the new file.
+9. If Hammerspoon was already open, quit Hammerspoon and open it again so it loads the new file.
 
 ## Test
 
@@ -66,7 +70,7 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
 
 3. Open the Scratch workspace in cmux.
 
-   Expected result: a new tab named "Capture: Test capture: reply…" runs Claude Code. The session reads its brief, moves its tab to a workspace that fits, and replies.
+   Expected result: a new tab named "Capture: Test capture: reply…" runs Claude Code. The session reads its brief, moves its tab into a workspace in one of your folders, and replies.
 
 4. Close the test tab.
 
@@ -75,7 +79,7 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
 1. Open Slack. Put the mouse over a message.
 2. Press ctrl+alt+cmd+N.
 
-   Expected result: the capture box opens with the link to that message.
+   Expected result: the capture box opens with a "Slack message" chip.
 
 3. Type a short note, for example `summarize this thread`. Press Enter.
 
@@ -93,9 +97,9 @@ If the box says "No Slack message under the mouse", move the mouse onto the mess
 ### Test 4: a screenshot
 
 1. Press cmd+ctrl+shift+4 and select part of the screen. This copies the screenshot to the clipboard.
-2. Press ctrl+alt+cmd+N.
+2. Press ctrl+alt+cmd+N. You can also press Cmd+V in an open capture box to add a screenshot.
 
-   Expected result: the capture box shows "Screenshot attached".
+   Expected result: the capture box shows a "Screenshot" chip above the note.
 
 3. Type `describe this screenshot`. Press Enter.
 
@@ -109,5 +113,6 @@ If the box says "No Slack message under the mouse", move the mouse onto the mess
 
 ## Known limits
 
+- To turn off the agent island, remove the `dofile` line for `island.lua` at the end of `~/.hammerspoon/init.lua`. Then reload Hammerspoon.
 - The brief that each capture session reads names "Robert". The session still works for you. Change the text in `CAPTURE_RULES` in `server.py` if you want your own name.
 - Test 3 works without setup: the server remembers which tab owns each Slack thread. A note with no Slack link opens a new tab each time, until you set up work items in the Overworld page.
