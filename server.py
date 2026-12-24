@@ -17,6 +17,8 @@ import steps
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
 HOST = os.environ.get("OVERWORLD_HOST", "127.0.0.1")
+# More names this server may be opened by, comma separated, with the port if the URL shows one (e.g. mac.tailnet.ts.net).
+ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get("OVERWORLD_ALLOWED_HOSTS", "").split(",") if h.strip()}
 HERE = Path(__file__).parent
 CMUXTERM = Path.home() / ".cmuxterm"
 EDGES = Path.home() / ".overworld" / "edges.jsonl"
@@ -2590,6 +2592,20 @@ def log_view(body):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def parse_request(self):
+        """Every request passes here before do_GET or do_POST. Refuse ones another website caused: this server can start agents
+        and type into them. Host stops DNS rebinding; Origin stops cross-site posts. Hammerspoon and curl send no Origin."""
+        if not super().parse_request():
+            return False
+        hosts = {f"{h}:{self.server.server_port}" for h in ("127.0.0.1", "localhost", HOST.lower())} | ALLOWED_HOSTS
+        host, origin = self.headers.get("Host", "").lower(), self.headers.get("Origin")
+        if host in hosts and (origin is None or origin.lower() in {f"{scheme}://{h}" for scheme in ("http", "https") for h in hosts}):
+            return True
+        print(f"{time.strftime('%H:%M:%S')} refused {self.command} from host {host[:100]!r}, origin {(origin or '')[:100]!r}", flush=True)
+        self.close_connection = True
+        self._send(403, {"error": "refused: unknown Host or Origin"})
+        return False
+
     def _send(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
