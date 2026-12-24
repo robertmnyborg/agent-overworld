@@ -7,14 +7,14 @@
   spinoff_role.py hook                    UserPromptSubmit: remind a spin-off of its scope
 One file per spin-off: ~/.overworld/spinoffs/<session id>.json. The status line reads the same file.
 """
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 
+import cmux2
 from tab_marks import clean  # titles without the 🔄 / 🚨 status mark
 
 ROLES = Path(os.environ.get("SPINOFF_ROLES", Path.home() / ".overworld" / "spinoffs"))
-SESSIONS = Path(os.environ.get("CMUX_SESSIONS", Path.home() / ".cmuxterm" / "claude-hook-sessions.json"))
-CMUX = os.environ.get("CMUX_BIN", "/Applications/cmux.app/Contents/Resources/bin/cmux")
+CMUX = cmux2.COMPAT
 MAIN, CHILD, DONE = "MAIN: ", "🧵 ", "✅ "
 ME = f"python3 {Path(__file__).resolve()}"
 
@@ -47,11 +47,7 @@ def open_tabs():
 
 def tab_of(session, tabs):
     """The open tab a session runs in, or None when it is closed."""
-    rec = json.loads(SESSIONS.read_text())["sessions"].get(session) or {}
-    try:
-        os.kill(rec["pid"], 0)
-    except (KeyError, TypeError, ProcessLookupError):
-        return None
+    rec = cmux2.claude_sessions().get(session) or {}
     return rec.get("surfaceId") if rec.get("surfaceId") in tabs else None
 
 
@@ -71,7 +67,7 @@ def register(child, child_tab, job, brief):
     if up:  # a spin-off of a spin-off still answers to the one MAIN
         main, main_title = up["main"], up["main_title"]
     else:
-        tab = os.environ["CMUX_SURFACE_ID"]
+        tab = os.environ["CMUX_TUI_TERMINAL_ID"]
         main, main_title = parent, bare(tabs[tab][1])
         rename(tab, tabs, MAIN + main_title)
     rename(child_tab, tabs, CHILD + bare(job))
@@ -87,8 +83,13 @@ def tell_main(role, text):
     tab = tab_of(role["main"], open_tabs())
     if not tab:
         sys.exit(f"MAIN ({role['main_title']}) is not open, nothing was sent. Tell Robert, and handle it here if he agrees.")
-    cmux("agent", "message", tab, "--from", f"Spin-off: {role['job']}", "--", text)
-    print(f"sent to MAIN: {role['main_title']}")
+    out = cmux("agent", "message", tab, "--from", f"Spin-off: {role['job']}", "--", text)
+    if re.search(r'"state":\s*"held"', out):  # cmux 2.0 holds agent messages between workspaces until a person allows them
+        print(f"HELD, not delivered yet: MAIN ({role['main_title']}) is in another workspace. Tell Robert to approve it in cmux, on MAIN's tab.")
+    elif re.search(r'"state":\s*"queued"', out):
+        print(f"queued for MAIN: {role['main_title']}. It arrives at that session's next pause, if it was started in cmux 2.0.")
+    else:
+        print(f"sent to MAIN: {role['main_title']}")
 
 
 def done(role, summary):

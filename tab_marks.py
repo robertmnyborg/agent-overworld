@@ -2,12 +2,14 @@
 
 A finished reply that asks something gets no alarm: 24 of about 38 sessions had one open on 2026-12-21. The Overworld list ranks those.
 
-Reads the status each agent reports to cmux (program_status.changed in ~/.cmuxterm/events.jsonl), not the hook events: a
+Reads the status each agent reports to cmux (program_status.changed in ~/.overworld/cmux2/events.jsonl), not the hook events: a
 SubagentStop hook after the last reply would leave a finished tab marked. A static mark, not an animation: one rename takes
 about a second and every rename is a line in the event log that the map reads its statuses from.
 """
 import json, re, time
 from pathlib import Path
+
+import cmux2
 
 MARKS = {"working": "🔄 ", "blocked": "🚨 "}
 OLD = {"↳ ": "🧵 ", "🌱 ": "🧵 ", "✓ ": "✅ "}  # marks before 2026-12-21; saved titles of closed tabs still carry them
@@ -19,7 +21,7 @@ def clean(text):
     return text
 
 
-LOG = Path.home() / ".cmuxterm" / "events.jsonl"
+LOG = cmux2.DIR / "events.jsonl"
 EVERY = 2  # seconds between looks at the event log
 RECHECK = 15  # seconds between full checks, for tabs renamed mid-turn and marks left by a restart
 OWN_SPINNER = re.compile(r"[✳⠀-⣿]")  # an unnamed tab shows Claude's own title, which already animates
@@ -56,7 +58,7 @@ class Marks:
         if not raw.strip():
             return {}  # cmux is not running
         return {s["id"]: (ws["id"], s["title"]) for w in json.loads(raw)["windows"] for ws in w["workspaces"]
-                for p in ws["panes"] for s in p["surfaces"] if s["type"] == "terminal"}
+                for p in ws["panes"] for s in p["surfaces"] if s["type"] == "terminal" and s["named"]}  # marking an unnamed tab would freeze its automatic title
 
     def wanted(self, tab, title):
         bare = clean(title)

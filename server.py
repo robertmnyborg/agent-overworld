@@ -12,13 +12,13 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import steps, tab_marks
+import cmux2, steps, tab_marks
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
 HOST = os.environ.get("OVERWORLD_HOST", "127.0.0.1")
 HERE = Path(__file__).parent
-CMUXTERM = Path.home() / ".cmuxterm"
+CMUXTERM = cmux2.DIR  # session and state records, rebuilt by cmux2.py
 EDGES = Path.home() / ".overworld" / "edges.jsonl"
 PIDFILE = Path.home() / ".overworld" / "server.pid"
 NEW_SESSION_COMMAND = "claude"
@@ -45,7 +45,8 @@ _events = {"inode": None, "offset": 0, "last": {}}  # surface_id -> (hook event 
 WORKING = {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStop", "PreCompact"}
 
 
-CMUX = "/opt/homebrew/bin/cmux"
+CMUX = cmux2.COMPAT
+SURFACE_ID = r"term_[0-9a-f]{32}"
 ENSURE_EVERY = 15  # seconds between checks that the Overworld and Scratch workspaces exist
 SCRATCH = "Scratch"
 
@@ -1422,20 +1423,20 @@ THREADS = Path.home() / ".overworld" / "threads.json"  # Slack thread key -> sur
 SLACK_LINK = re.compile(r"https://[\w-]+\.slack\.com/archives/(\w+)/p(\d{10})(\d{6})(\S*)")
 SENDER_STEP = ("Once you have read the source, record who is asking (their name as written in Slack, email or Jira), unless the note is "
                "Robert's own idea with no one asking: curl -s -X POST http://127.0.0.1:7717/api/work/sender -d "
-               "\"{\\\"surface\\\": \\\"$CMUX_SURFACE_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
+               "\"{\\\"surface\\\": \\\"$CMUX_TUI_TERMINAL_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
 FILING_STEP = """File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
    (Peek eng, Discover, Sales, Insights, Harness, Content, Career), not workspaces:
    never move a tab into a group itself, only into a workspace listed under it.
    a. A workspace below fits, including one in Parked: move there. A parked workspace returns to its folder on its own.
-      cmux move-surface --surface "$CMUX_SURFACE_ID" --workspace "<workspace ref>" --focus false
+      ~/Projects/cmux-addons/bin/cmux-compat move-surface --surface "$CMUX_TUI_TERMINAL_ID" --workspace "<workspace ref>" --focus false
    b. None fits: pick the area folder the work belongs to, turn this tab into a new workspace named for the work (2-4 words),
       then add that workspace to that folder. Never add to Parked, and never create, rename or delete a folder.
-      Never use `cmux new-workspace` here: it opens an extra blank shell tab.
-      cmux move-tab-to-new-workspace --surface "$CMUX_SURFACE_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
-      cmux workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
+      Never use `~/Projects/cmux-addons/bin/cmux-compat new-workspace` here: it opens an extra blank shell tab.
+      ~/Projects/cmux-addons/bin/cmux-compat move-tab-to-new-workspace --surface "$CMUX_TUI_TERMINAL_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
+      ~/Projects/cmux-addons/bin/cmux-compat workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
    c. Neither: stay in Scratch.
-   Then run (the workspace is the one the tab is in now; after a move, cmux cannot find the tab without it. In Scratch use "$CMUX_WORKSPACE_ID"):
-   cmux rename-tab --workspace "<workspace ref>" --surface "$CMUX_SURFACE_ID" "<2-4 word title>"
+   Then run (the workspace is the one the tab is in now; after a move, cmux cannot find the tab without it. In Scratch use current):
+   ~/Projects/cmux-addons/bin/cmux-compat rename-tab --workspace "<workspace ref>" --surface "$CMUX_TUI_TERMINAL_ID" "<2-4 word title>"
    Never rename a workspace or group.
    If the tab moved or was renamed, the first line of your reply says so:
    "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation.\""""
@@ -1528,7 +1529,7 @@ def cothread(link, note=""):
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
                "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'/cothread {link}{chr(10)*2}Tab setup: read {brief} and follow it.')}",
                "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     # Placeholder until the session renames itself after reading the thread.
@@ -1582,7 +1583,7 @@ def capture(text, route=True):
                # The note itself leads the first prompt, so the tab shows what was asked without opening the brief.
                "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'Capture: {text}{chr(10)*2}Routing rules: read {brief} and follow it.')}",
                "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--",
@@ -1614,10 +1615,10 @@ separate sessions could produce clashing changes: the same feature or fix, a sta
 The same product, repo or area is not enough: two unrelated fixes in one repo are two jobs.
 reason: max 10 words, naming the shared work. Input:
 """
-PR_NAMING = ("Name this tab for the question waiting on Robert, not the PR number: cmux rename-tab --surface \"$CMUX_SURFACE_ID\" "
+PR_NAMING = ("Name this tab for the question waiting on Robert, not the PR number: ~/Projects/cmux-addons/bin/cmux-compat rename-tab --surface \"$CMUX_TUI_TERMINAL_ID\" "
              "\"<job>: <question>\" (at most 7 words, e.g. \"One-model reports: what counts?\"). Rename it again when the question changes, and "
              "to \"<job>: waiting on review\" when nothing waits on him. If you rename it, the first line of your reply says so. "
-             "If cmux says \"Tab not found\", the tab was moved: add --workspace with the PR Replies ref from `cmux list-workspaces`. "
+             "If cmux says \"Tab not found\", the tab was moved: add --workspace with the PR Replies ref from `~/Projects/cmux-addons/bin/cmux-compat list-workspaces`. "
              "Leave the tab in the PR Replies workspace; it closes by itself once all its PRs are merged or closed.")
 PR_BRIEF = """# PR reply {at}
 
@@ -1692,7 +1693,7 @@ def open_in_pr_space(command, cwd, title):
     ws = find(PR_SPACE)
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", (ws or find(SCRATCH))["id"], "--working-directory", cwd,
                        "--command", command, "--focus", "false")
-    m = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    m = re.search(SURFACE_ID, out)
     if not m:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     surface = m.group(0)
@@ -2230,7 +2231,7 @@ def resume(item_id, prompt="", transcript=None):
     cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem}" + (f" {shlex.quote(prompt)}" if prompt else "")
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", m.get("cwd") or str(Path.home()),
                        "--command", cmd, "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     cmux("rename-tab", "--workspace", ws["id"], "--surface", surface.group(0), "--", m["title"])
@@ -2853,15 +2854,6 @@ def ensure_folders():
     if not missing:
         return groups
     groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
-    # A new folder lands wherever cmux puts it: lay the sidebar out again as loose workspaces, then each folder in FOLDERS order.
-    tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all") or "{}")
-    refs = [ws["ref"] for w in tree.get("windows", [])[:1] for ws in w["workspaces"]]
-    by_name = {g["name"]: g for g in groups}
-    grouped = {r for g in groups for r in g["member_workspace_refs"]}
-    order = [r for r in refs if r not in grouped]
-    for g in [by_name[n] for n in FOLDERS if n in by_name] + [g for g in groups if g["name"] not in FOLDERS]:
-        order += [g["anchor_workspace_ref"]] + [r for r in refs if r in g["member_workspace_refs"] and r != g["anchor_workspace_ref"]]
-    cmux("reorder-workspaces", "--order", ",".join(order))
     return groups
 
 
@@ -2876,7 +2868,7 @@ def parking_pass(now=None):
     park = next(g for g in groups if g["name"] == PARKED)
     by_name = {g["name"]: g for g in groups}
     group_of = {ref: g for g in groups for ref in g["member_workspace_refs"]}
-    anchors = {g["anchor_workspace_ref"] for g in groups}
+    anchors = {g["anchor_workspace_ref"] for g in groups} - {None}  # cmux 2.0 folders have no header workspace
     agents, unread = agent_sessions(), notifications()
     state = load_json(PARK_STATE)
     for window in tree["windows"]:
@@ -2969,7 +2961,7 @@ def reopen_step(plan, sid):
     wss = [ws for w in json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))["windows"] for ws in w["workspaces"]]
     ws = next((x for x in wss if x["id"] == s.get("workspace")), None) or next(x for x in wss if x["title"] == SCRATCH)
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", cwd, "--command", cmd, "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     cmux("rename-tab", "--workspace", ws["id"], "--surface", surface.group(0), "--", s["title"])
@@ -3103,7 +3095,7 @@ class Handler(BaseHTTPRequestHandler):
             # Tab -> its own new workspace (cmux creates it ungrouped), then into the group it was dropped on.
             out = cmux("--id-format", "both", "move-tab-to-new-workspace", "--surface", body["surface"], "--workspace", body["workspace"],
                        "--title", body["title"], "--focus", "false")
-            created = re.search(r"created_workspace=\S+ \(([0-9A-F-]{36})\)", out)
+            created = re.search(r"created_workspace=\S+ \((ws_[0-9a-f]{32})\)", out)
             if created and body.get("group"):
                 cmux("workspace-group", "add", "--group", body["group"], "--workspace", created.group(1))
         elif self.path == "/api/new-group":
@@ -3204,6 +3196,7 @@ if __name__ == "__main__":
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)  # fails fast if another copy already holds the port
     PIDFILE.write_text(str(os.getpid()))
     print(f"Overworld on http://{HOST}:{PORT} (pid {os.getpid()})", flush=True)
+    threading.Thread(target=cmux2.run, args=(cmux2.start(),), daemon=True).start()
     threading.Thread(target=keep_workspace, daemon=True).start()
     threading.Thread(target=keep_actions, daemon=True).start()
     threading.Thread(target=keep_usage, daemon=True).start()

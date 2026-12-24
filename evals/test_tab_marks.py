@@ -13,7 +13,7 @@ def cmux(*args):
         titles[args[args.index("--surface") + 1]] = args[-1]
         return ""
     return json.dumps({"windows": [{"workspaces": [{"id": "w", "panes": [{"surfaces": [
-        {"id": k, "title": v, "type": "terminal"} for k, v in titles.items()]}]}]}]})
+        {"id": k, "title": v, "type": "terminal", "named": True} for k, v in titles.items()]}]}]}]})
 
 
 log = Path(tempfile.mkdtemp()) / "events.jsonl"

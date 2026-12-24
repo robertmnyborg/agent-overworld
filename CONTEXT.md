@@ -557,3 +557,20 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - `/` is still the list. Open: Robert picks Tree, Burst or neither. Recommended: Tree, replacing `/classic` as the map.
 - Same day: Robert likes Burst (all visible without scrolling) and Tree's traces. Merged into one view in `proto/branches.html`; the two-layout switch is gone. Folder dots sit in the middle, curved lines run through named workspaces to sessions on both sides. It uses the fewest columns that fit the window, shrinking to 80% at most. No scroll with 36 sessions at 1480x950 (panel open or shut) and 1720x1250. Open: whether it replaces `/classic` as the map; the map also has drag, rename, close and auto-name, which this view lacks.
 - Same day: Robert wants the map's side pane in Branches. Any click now docks the session beside the map (`/api/dock`, as in Galaxy); the bar shows "Send back" and "Go to session" (undock, then focus it in its home workspace). The answer panel no longer opens on click, only with `n`. Below 760px per block, workspace names go back to hover only; shrink limit is now 70%. Checked at 740x1200 with simulated docking: open, two quick clicks (last wins), send back, go to, a failed open. Not yet run on a real session.
+
+## 2026-12-22 (capture guide)
+- `TRY-CAPTURE.md` on main updated for current behavior: set `FOLDERS` before the first server start (the server builds the sidebar and parks idle workspaces), the agent island menu bar item (ctrl+alt+cmd+I, how to turn it off), Cmd+V screenshots, current chip labels. Alert texts checked against main.
+- claude-setups holds a snapshot at `setups/robertmnyborg/files/overworld` (newer server.py than main, no guide). Install source for others stays this repo's main.
+
+## 2026-12-22 (renaming a tab after it moved)
+- A moved tab keeps its old workspace id in the environment, so `cmux rename-tab --surface` alone fails with "Tab not found". The capture filing step and PR naming text now say to pass `--workspace`, and `spinoff.sh` passes it for rename, send and focus (commit 542ed62, PR #39 branch; server restarted on it).
+- Checked with a real spin-off from a moved tab (the child was named and its command typed). Not checked: a new capture tab filing itself with the new text.
+
+## 2026-12-24 (moved to cmux 2.0, branch feat/cmux-2)
+- All cmux calls go through `~/Projects/cmux-addons/bin/cmux-compat`, which takes the 0.65 commands and runs the 2.0 ones. Tab ids are now `term_...`, workspace ids `ws_...`; the tab's own id is `$CMUX_TUI_TERMINAL_ID` (2.0 does not set `CMUX_SURFACE_ID`).
+- 2.0 no longer writes `~/.cmuxterm`. `cmux2.py` rebuilds the session and state records in `~/.overworld/cmux2` every 3 s from Claude Code's `~/.claude/sessions`, the tab id each process carries, and cmux's agent states. Saved ids were carried over once with `cmux2.py migrate` (backups: `~/.overworld/*.bak-cmux2-*`).
+- Status marks go only on tabs with a set name; marking an unnamed tab would freeze its automatic title.
+- `~/bin/claude-home` starts Claude through cmux 2.0's launcher, which adds the hooks that deliver messages between tabs. Sessions resumed before 15:47 on 2026-12-24 lack them until restarted.
+- cmux 2.0 queues a spin-off's report until MAIN's next prompt, and holds it for a person's approval when MAIN is in another workspace. `spinoff_role.py` says which happened.
+- Check before a server change: `CMUX_COMPAT_DRY=<file>` logs every change instead of making it.
+- Not tested live: dock and focus (they move Robert's focus), capture, park, resume.
