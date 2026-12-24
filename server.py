@@ -3193,6 +3193,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    for name in ("CMUX_LAUNCH_CREDENTIAL", "CMUX_TUI_TERMINAL_ID"):  # the starting tab's identity; it stops working when that tab closes
+        os.environ.pop(name, None)
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)  # fails fast if another copy already holds the port
     PIDFILE.write_text(str(os.getpid()))
     print(f"Overworld on http://{HOST}:{PORT} (pid {os.getpid()})", flush=True)
