@@ -21,6 +21,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--ui)
 html{--top:0px;--row:0px;--foot:env(safe-area-inset-bottom)}
 html.cmux{height:100%;overflow:hidden;--top:env(safe-area-inset-top);--row:calc(56px + env(safe-area-inset-bottom));--foot:0px}
 body{height:calc(100dvh - var(--top) - var(--row));display:flex;flex-direction:column}
+.typing body{height:var(--tall);padding:var(--top) 0 var(--row)}
 #page{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 16px calc(24px + var(--foot))}
 .cmux #page{padding-bottom:64px}.cmux #page:has(#session:not([hidden])){padding-bottom:0}
 header{flex:none;z-index:3;padding:10px 16px;background:var(--head);
@@ -289,10 +290,24 @@ const open = (cls, terminal) => { const a = el("a", cls); a.href = "#s=" + termi
 const ON_PHONE = /iPhone|iPad/.test(navigator.userAgent);  // else the Mac's browser draws this page
 document.documentElement.classList.toggle("cmux", ON_PHONE && !/Safari\//.test(navigator.userAgent));  // Safari has its own bars
 history.scrollRestoration = "manual";
-// typing can push the whole page up behind cmux's top bar; above 0 is where it rests, as 0 is under that bar
+// Opening the keyboard slides the whole page up under cmux's top bar. While typing the page is held there and drawn below
+// that bar and above the keyboard; afterwards it goes back to rest, which is above 0, as 0 is under the bar.
 let settling = null;
-const settle = () => { clearTimeout(settling); settling = setTimeout(() => { if (!document.activeElement.matches("textarea,input")) scrollTo(0, -500); }, 250); };
-if (document.documentElement.matches(".cmux")) for (const e of ["scroll", "focusout", "hashchange"]) addEventListener(e, settle);
+function settle() {
+  const root = document.documentElement, box = document.activeElement, typing = box.matches("textarea,input");
+  root.classList.toggle("typing", typing);
+  if (!typing) { root.style.removeProperty("--row"); return scrollTo(0, -500); }
+  const soft = visualViewport.height < root.clientHeight - 100;  // else a hardware keyboard: only its bar shows, uncounted
+  root.style.setProperty("--tall", visualViewport.height + "px");
+  root.style.setProperty("--row", soft ? "60px" : "124px");
+  scrollTo(0, 1);
+  if ($("page").contains(box)) box.scrollIntoView({ block: "nearest" });
+}
+if (document.documentElement.matches(".cmux")) {
+  const soon = () => { clearTimeout(settling); settling = setTimeout(settle, 250); };
+  for (const e of ["scroll", "focusin", "focusout", "hashchange"]) addEventListener(e, soon);
+  visualViewport.addEventListener("resize", soon);
+}
 const LOUD = { needs: 1, turn: 1 };
 // A row reads left to right: model, then how the session is doing and what kind it is, then its name.
 const ALT = { claude: "Claude", agy: "Antigravity", spinoff: "spin-off", done: "finished spin-off", working: "working", blocked: "needs input" };
