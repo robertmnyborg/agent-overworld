@@ -6,17 +6,25 @@
 <style>
 :root{--ui:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,Menlo,monospace;
   --bg:#FAF9F5;--head:rgba(250,249,245,.96);--card:#FFFFFF;--line:#E8E6DC;--fg:#141413;--mut:#6F6E68;--chip:#F0EEE6;
-  --hot:#3F6F9F;--onhot:#FFFFFF;--good:#5F7A45;--warn:#A33B4C;--work:#2F7F86}
+  --hot:#3F6F9F;--onhot:#FFFFFF;--limb:#BDB9AB;--good:#5F7A45;--warn:#A33B4C;--work:#2F7F86}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#1A1A18;--head:rgba(26,26,24,.96);--card:#242421;--line:#3A3A36;--fg:#F2F0E8;--mut:#A8A69E;--chip:#2E2E2A;
-  --hot:#8DB4DC;--onhot:#141413;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}}
+  --hot:#8DB4DC;--onhot:#141413;--limb:#55554F;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}}
 :root[data-theme="dark"]{--bg:#1A1A18;--head:rgba(26,26,24,.96);--card:#242421;--line:#3A3A36;--fg:#F2F0E8;--mut:#A8A69E;--chip:#2E2E2A;
-  --hot:#8DB4DC;--onhot:#141413;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}
+  --hot:#8DB4DC;--onhot:#141413;--limb:#55554F;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--ui);-webkit-text-size-adjust:100%}
-body{padding:0 16px calc(32px + env(safe-area-inset-bottom));overflow-x:hidden}
-header{position:sticky;top:0;z-index:3;margin:0 -16px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--head);
+/* The page never scrolls, only #page does: cmux insets the whole page under its own bars, and at the end of a scrolled
+   document its web view slides a sticky header up behind the top bar. --top is the strip under
+   its top bar, which 100dvh counts; --row is its address row, which covers the page. */
+html{--top:0px;--row:0px;--foot:env(safe-area-inset-bottom)}
+html.cmux{height:100%;overflow:hidden;--top:env(safe-area-inset-top);--row:calc(56px + env(safe-area-inset-bottom));--foot:0px}
+body{height:calc(100dvh - var(--top) - var(--row));display:flex;flex-direction:column}
+.typing body{height:var(--tall);padding:var(--top) 0 var(--row)}
+#page{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 16px calc(24px + var(--foot))}
+.cmux #page{padding-bottom:64px}.cmux #page:has(#session:not([hidden])){padding-bottom:0}
+header{flex:none;z-index:3;padding:10px 16px;background:var(--head);
   border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:10px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 header h1{font-size:17px;margin:0;font-weight:650}
 #fresh{margin-left:auto;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
@@ -53,8 +61,8 @@ nav button[aria-pressed="true"]{background:var(--card);color:var(--fg);box-shado
 .needs{--c:#EA6767}.turn{--c:#F69400}.working{--c:#04D2C6}.stale,.idle{--c:#8E8E9C}
 a.s{display:flex;align-items:center;gap:9px;min-height:44px;padding:6px 10px;margin:0 0 3px;border-radius:9px;color:var(--mut);text-decoration:none;
   touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-a.s:active,a.wsname:active,summary.f:active{background:var(--chip)}
-a.s:focus-visible,a.wsname:focus-visible,summary.f:focus-visible,nav button:focus-visible{outline:2px solid var(--hot);outline-offset:-2px}
+a.s:active,summary.f:active{background:var(--chip)}
+a.s:focus-visible,summary.f:focus-visible,nav button:focus-visible{outline:2px solid var(--hot);outline-offset:-2px}
 a.s.loud{color:var(--fg);background:color-mix(in srgb,var(--c) 13%,transparent)}
 a.s.loud:active{background:color-mix(in srgb,var(--c) 30%,transparent)}
 a.s.spin{margin-left:18px}
@@ -75,20 +83,62 @@ details.folder[open]>summary.f::before{transform:rotate(45deg)}
 .badge{margin-left:auto;min-width:22px;padding:2px 7px;border-radius:99px;background:#F69400;color:#141413;font-size:12px;font-weight:700;text-align:center}
 details.folder[open]>summary.f .badge{display:none}
 details.folder .w{padding-left:12px}
-a.wsname{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--fg);font-weight:600;font-size:14px;text-decoration:none;touch-action:manipulation}
-a.wsname span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsname{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--fg);font-weight:600;font-size:14px}
+.wsname span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ask a.t{display:flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none}
 .ask a.t::after{content:"Open";margin-left:auto;padding-left:10px;color:var(--hot);font-size:14px}
 .held{margin:0 0 8px;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
-.toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:5;padding:12px 14px;border-radius:10px;
+.tree{position:relative;margin:0 0 26px}
+.tree svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.limb{fill:none;stroke:var(--limb);stroke-width:1.5}.limb.spin{stroke:var(--mut);stroke-dasharray:3 3}
+.joint{fill:var(--limb)}.root{fill:var(--fg)}
+.tree h3,.tree .ws,.tree a{position:absolute;right:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree h3{left:32px;top:0;font-size:17px;line-height:26px;font-weight:650}
+.tree h3 span{margin-left:8px;color:var(--mut);font-size:13px;font-weight:400}.tree h3 .hot{color:var(--c);font-weight:600}
+.tree .ws{color:var(--mut);font-size:13px;line-height:26px}
+.tree a{height:44px;line-height:44px;padding:0 8px 0 24px;border-radius:9px;color:var(--mut);font-size:15px;text-decoration:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tree a::before{content:"";position:absolute;left:5px;top:16px;width:12px;height:12px;box-sizing:border-box;border-radius:50%;border:2px solid var(--mut);background:var(--bg)}
+.tree a.kid::before{left:6px;top:17px;width:10px;height:10px}
+.tree a.asks,.tree a.busy{color:var(--fg)}.tree a.asks{font-weight:600}
+.tree a.asks::before,.tree a.busy::before{border-color:var(--c);background:var(--c)}
+.asks,.hot{--c:#C96F00}.busy{--c:#2F7FC4}
+@media (prefers-color-scheme:dark){.asks,.hot{--c:#F0A64B}.busy{--c:#6FAEE8}}
+.tree a:active{background:var(--chip)}.tree a:focus-visible{outline:2px solid var(--hot);outline-offset:-2px}
+.legend .ring{display:inline-block;width:8px;height:8px;box-sizing:border-box;border-radius:50%;border:2px solid var(--mut);margin-right:5px}
+.legend .dash{display:inline-block;width:16px;border-top:2px dashed var(--mut);margin-right:5px;vertical-align:3px}
+#shead{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+#shead a.back{flex:none;display:flex;align-items:center;min-height:44px;margin:-10px 0 -10px -16px;padding:0 10px 0 16px;color:var(--hot);font-size:16px;font-weight:600;text-decoration:none;touch-action:manipulation}
+#shead a.back::before{content:"";width:9px;height:9px;margin-right:6px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg)}
+#shead h1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+#shead img{flex:none;width:18px;height:18px}
+#session{padding:12px 0 16px}
+.sinfo{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px}
+.sinfo span{flex:1;min-width:0;overflow-wrap:anywhere}
+.sinfo a,.sinfo button{appearance:none;border:0;background:none;padding:0;font:600 13px/1 var(--ui);cursor:pointer;flex:none;display:flex;align-items:center;min-height:44px;color:var(--hot);font-weight:600;text-decoration:none}
+.msg{margin:14px 0 0;overflow-wrap:anywhere}
+.msg.you{margin-left:32px;padding:9px 13px;border-radius:14px;background:var(--chip)}
+.msg.you.sending{opacity:.6}
+.msg p,.msg ul,.msg pre{margin:0 0 9px}.msg>:last-child{margin-bottom:0}
+.msg .h{font-weight:650}
+.msg .li{padding-left:16px;text-indent:-12px}
+.msg code{font:.88em/1.4 var(--mono);background:var(--chip);border-radius:4px;padding:1px 4px}
+.msg.you code{background:var(--bg)}
+.msg pre,.screen{font:12px/1.45 var(--mono);white-space:pre;overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.screen{margin:8px 0 0}
+#compose{flex:none;z-index:4;margin:0;padding:8px 16px calc(8px + var(--foot));background:var(--head);border-top:1px solid var(--line);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+/* cmux floats its round Mac button over the bottom right corner */
+.cmux #compose{padding-right:68px;box-shadow:0 var(--row) 0 var(--head)}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(16px + var(--row) + var(--foot));z-index:5;padding:12px 14px;border-radius:10px;
   background:var(--fg);color:var(--bg);font-size:14px}
 .toast.err{background:var(--warn);color:#FFFFFF}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body>
-<header><h1>Overworld</h1><span id="fresh"></span></header>
+<header><h1 id="htitle">Overworld</h1><div id="shead" hidden></div><span id="fresh"></span></header>
+<div id="page">
 <p id="err" hidden></p>
-<nav aria-label="View"><button type="button" id="v-rail">Sessions</button><button type="button" id="v-answer">Answer</button></nav>
+<nav id="views" aria-label="View"><button type="button" id="v-rail">Sessions</button><button type="button" id="v-branches">Branches</button><button type="button" id="v-answer">Answer</button></nav>
 <main id="rail">
 <h2 id="waith">Waiting on you</h2>
 <div class="legend"><span><img src="/tab_icons/blocked.png" alt="">input</span><span><i class="dot turn"></i>your turn</span><span><img src="/tab_icons/working.png" alt="">working</span></div>
@@ -96,16 +146,26 @@ a.wsname span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:now
 <h2>Folders</h2>
 <div id="tree"></div>
 </main>
+<main id="branches" hidden>
+<div class="legend" style="margin:16px 0 18px"><span><i class="dot asks"></i>needs you</span><span><i class="dot busy"></i>working</span><span><i class="ring"></i>quiet</span><span><i class="dash"></i>spin-off</span></div>
+<div id="trees"></div>
+</main>
 <main id="answer" hidden>
 <h2>Open questions</h2>
 <div id="queue"></div>
 <div id="held"></div>
 </main>
+<main id="session" hidden></main>
+</div>
+<form class="reply" id="compose" hidden><textarea id="ctext" rows="1" placeholder="Reply" aria-label="Reply to this session"></textarea><button class="send" type="submit" disabled>Send</button></form>
 <div class="toast" id="toast" hidden></div>
 <script>
 "use strict";
-// Phone view, two parts. Sessions: the desktop rail (/api/rail), where each row is a cmux:// link that opens its tab in the
-// cmux iPhone app; it must stay a real link, because the app ignores a script that changes the address.
+// Phone view. Sessions: the desktop rail (/api/rail), where each row opens its session inside this page (/api/thread, #s=<terminal id>),
+// with a way back to the list. The cmux app may show this page as a picture streamed from the Mac's browser: a cmux:// link tapped there
+// opens on the Mac, so rows are not cmux:// links. Loaded by the phone itself, a session also offers one, as a real link (the app
+// ignores a script that changes the address).
+// Branches: the desktop map (proto/branches.html) on one side of its trunk, so names fit; "needs you" is an open question, as there.
 // Answer: the open questions. It reads the same /api/state and /api/triage the desktop pages read, and answers through the same
 // /api/send call as the desktop answer chips. A chip needs two taps (arm, then send), like the desktop chips.
 const POLL = 5000, DAY = 86400e3;
@@ -125,7 +185,7 @@ let sent = {};
 try { sent = JSON.parse(sessionStorage.getItem("ow.m.sent") || "{}"); } catch (e) { console.warn("sent list unreadable", e); }
 const saveSent = () => { try { sessionStorage.setItem("ow.m.sent", JSON.stringify(sent)); } catch (e) { console.warn("sent list not saved", e); } };
 const pending = {}, drafts = {};
-let busy = false, loadedAt = 0, last = null, rail = null, tabOf = {};
+let busy = false, loadedAt = 0, last = null, rail = null;
 
 function hiddenBy(s, triage) {
   const k = askKey(s);
@@ -171,8 +231,7 @@ function answer(s, text, label) {
 function askCard(s, sender) {
   const a = s.action || {};
   const card = el("article", "ask");
-  const tab = tabOf[s.id];
-  const title = tab ? link("t", "tab", tab) : el("p", "t");
+  const title = open("t", s.id);
   title.append(el("span", null, s.title));
   card.append(title);
   const meta = el("p", "meta");
@@ -227,7 +286,28 @@ function askCard(s, sender) {
   return card;
 }
 
-const link = (cls, kind, id) => { const a = el("a", cls); a.href = `cmux://${kind}/${id}`; return a; };
+const open = (cls, terminal) => { const a = el("a", cls); a.href = "#s=" + terminal; return a; };
+const ON_PHONE = /iPhone|iPad/.test(navigator.userAgent);  // else the Mac's browser draws this page
+document.documentElement.classList.toggle("cmux", ON_PHONE && !/Safari\//.test(navigator.userAgent));  // Safari has its own bars
+history.scrollRestoration = "manual";
+// Opening the keyboard slides the whole page up under cmux's top bar. While typing the page is held there and drawn below
+// that bar and above the keyboard; afterwards it goes back to rest, which is above 0, as 0 is under the bar.
+let settling = null;
+function settle() {
+  const root = document.documentElement, box = document.activeElement, typing = box.matches("textarea,input");
+  root.classList.toggle("typing", typing);
+  if (!typing) { root.style.removeProperty("--row"); return scrollTo(0, -500); }
+  const soft = visualViewport.height < root.clientHeight - 100;  // else a hardware keyboard: only its bar shows, uncounted
+  root.style.setProperty("--tall", visualViewport.height + "px");
+  root.style.setProperty("--row", soft ? "60px" : "124px");
+  scrollTo(0, 1);
+  if ($("page").contains(box)) box.scrollIntoView({ block: "nearest" });
+}
+if (document.documentElement.matches(".cmux")) {
+  const soon = () => { clearTimeout(settling); settling = setTimeout(settle, 250); };
+  for (const e of ["scroll", "focusin", "focusout", "hashchange"]) addEventListener(e, soon);
+  visualViewport.addEventListener("resize", soon);
+}
 const LOUD = { needs: 1, turn: 1 };
 // A row reads left to right: model, then how the session is doing and what kind it is, then its name.
 const ALT = { claude: "Claude", agy: "Antigravity", spinoff: "spin-off", done: "finished spin-off", working: "working", blocked: "needs input" };
@@ -239,7 +319,7 @@ const words = s => { const t = byTerm[s.terminal]; return t ? ((t.needs && t.act
 
 function sessionRow(s, inWaiting) {
   const loud = LOUD[s.state];
-  const a = link(`s ${s.state}${loud ? " loud" : ""}${!inWaiting && s.role && s.role !== "main" ? " spin" : ""}`, "tab", s.tab);
+  const a = open(`s ${s.state}${loud ? " loud" : ""}${!inWaiting && s.role && s.role !== "main" ? " spin" : ""}`, s.terminal);
   if (s.agent === "claude" || s.agent === "agy") a.append(pic(s.agent));
   if (s.state === "working") a.append(pic("working"));
   if (s.state === "needs") a.append(pic("blocked"));
@@ -257,7 +337,7 @@ function sessionRow(s, inWaiting) {
 }
 
 function workspace(w) {
-  const box = el("section", "w"), head = link("wsname", "workspace", w.id);
+  const box = el("section", "w"), head = el("div", "wsname");
   head.append(el("span", null, w.name));
   if (w.sessions.length) head.append(el("span", "n", String(w.sessions.length)));
   box.append(head, ...w.sessions.map(s => sessionRow(s)));
@@ -294,12 +374,206 @@ function renderRail() {
 addEventListener("pointerdown", () => { pressing = true; });
 for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 400));
 
+// ---- branches: folder > workspace > session > spin-off ----
+const SVG = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const openAsks = () => last.st.regions.flatMap(r => r.sessions).filter(s => s.needs && !hiddenBy(s, last.triage));
+let branched = "";
+
+// a spin-off hangs from its parent in the same workspace; cmux gives tabs new ids when it restarts, so an old link falls back to MAIN
+function lineage(sessions, parentOf) {
+  const nodes = new Map(sessions.map(s => [s.terminal, { s, kids: [] }])), tops = [], rows = [], seen = new Set();
+  const lead = sessions.find(s => s.role === "main");
+  for (const n of nodes.values()) {
+    const spin = n.s.role === "spinoff" || n.s.role === "done";
+    const up = nodes.get(parentOf.get(n.s.terminal)) || (spin && lead ? nodes.get(lead.terminal) : null);
+    (up && up !== n ? up.kids : tops).push(n);
+  }
+  const walk = (n, depth, up) => { if (seen.has(n)) return; seen.add(n); Object.assign(n, { depth, up }); rows.push(n); n.kids.forEach(k => walk(k, depth + 1, n)); };
+  tops.forEach(n => walk(n, 0, null));
+  nodes.forEach(n => walk(n, 0, null));  // two sessions named as each other's parent still show
+  return rows;
+}
+
+function tree(f, asks) {
+  const box = el("section", "tree"), svg = SVG("svg", {}), X = 12, WX = 34, SX = 46, all = f.workspaces.flatMap(w => w.sessions);
+  const needs = all.filter(s => asks.has(s.terminal) || s.state === "needs").length;
+  const head = el("h3", null, f.name);
+  head.append(el("span", needs ? "hot" : "", needs ? `${needs} need${needs > 1 ? "" : "s"} you` : "nothing needed"));
+  box.append(svg, head);
+  let y = 34, end = 13;
+  for (const w of f.workspaces) {
+    const label = el("div", "ws", w.name), wy = y + 13;
+    label.style.cssText = `left:${WX + 10}px;top:${y}px`;
+    box.append(label);
+    svg.append(SVG("path", { class: "limb", d: `M${X},${wy - 10}Q${X},${wy} ${X + 10},${wy}H${WX}` }), SVG("circle", { class: "joint", cx: WX, cy: wy, r: 3.5 }));
+    end = wy - 10; y += 26;
+    for (const n of w.rows) {
+      n.x = SX + 11 + n.depth * 20; n.y = y + 22;
+      const from = n.up || { x: WX, y: wy };
+      svg.append(SVG("path", { class: "limb" + (n.up ? " spin" : ""), d: `M${from.x},${from.y}V${n.y - 8}Q${from.x},${n.y} ${from.x + 8},${n.y}H${n.x}` }));
+      const needy = asks.has(n.s.terminal) || n.s.state === "needs", busyNow = !needy && n.s.state === "working";
+      const a = open(`${needy ? "asks" : busyNow ? "busy" : ""}${n.up ? " kid" : ""}`, n.s.terminal);
+      a.textContent = n.s.name; a.style.cssText = `left:${n.x - 11}px;top:${y}px`;
+      a.setAttribute("aria-label", `${n.s.name}, ${needy ? "needs you" : busyNow ? "working" : "quiet"}${n.up ? `, spin-off of ${n.up.s.name}` : ""}, in ${w.name}`);
+      box.append(a);
+      y += 44;
+    }
+    y += 6;
+  }
+  svg.prepend(SVG("path", { class: "limb", d: `M${X},13V${end}` }));
+  svg.append(SVG("circle", { class: "root", cx: X, cy: 13, r: 8 }));
+  box.style.height = y + "px";
+  return box;
+}
+
+function renderBranches() {
+  if (!rail || !last || pressing) return;
+  const parentOf = new Map(last.st.edges.map(e => [e.child, e.parent])), asks = new Set(openAsks().map(s => s.id));
+  const folders = rail.tree.map(e => e.workspaces ? e : { id: e.id, name: e.name, workspaces: [e] })
+    .map(f => ({ name: f.name, workspaces: f.workspaces.filter(w => w.sessions.length).map(w => ({ name: w.name, sessions: w.sessions, rows: lineage(w.sessions, parentOf) })) }))
+    .filter(f => f.workspaces.length);
+  const now = JSON.stringify(folders.map(f => [f.name, f.workspaces.map(w => [w.name, w.rows.map(n => [n.s.terminal, n.s.name, n.s.state === "needs", n.s.state === "working", n.depth, asks.has(n.s.terminal)])])]));
+  if (now === branched) return;
+  branched = now;
+  $("trees").replaceChildren(...folders.map(f => tree(f, asks)));
+}
+
+// ---- one session, opened from the list ----
+let cur = null, listAt = 0;  // cur: { id, data, sending, shown }
+const rowOf = id => rail && rail.tree.flatMap(e => e.workspaces || [e]).flatMap(w => w.sessions).find(s => s.terminal === id);
+
+function inline(box, text) {
+  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+    if (/^`[^`]+`$/.test(part)) box.append(el("code", null, part.slice(1, -1)));
+    else if (/^\*\*[^*]+\*\*$/.test(part)) box.append(el("b", null, part.slice(2, -2)));
+    else box.append(part.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1"));
+  }
+  return box;
+}
+function message(m) {
+  const box = el("div", `msg ${m.who}${m.sending ? " sending" : ""}`);
+  let block = null, code = false;
+  const flush = () => { block = null; };
+  for (const line of m.text.split("\n")) {
+    const fence = /^\s*```/.test(line), table = !code && /^\s*\|/.test(line);
+    if (fence) { code = !code; flush(); continue; }
+    if (code || table) {
+      if (!block || block.tagName !== "PRE") { block = el("pre"); box.append(block); }
+      block.append(line + "\n");
+      continue;
+    }
+    if (block && block.tagName === "PRE") flush();
+    if (!line.trim()) { flush(); continue; }
+    const h = line.match(/^#{1,6}\s+(.*)/), li = line.match(/^\s*(?:[-*]|(\d+[.)]))\s+(.*)/);
+    if (h || li) { box.append(inline(el("p", h ? "h" : "li"), h ? h[1] : `${li[1] || "•"} ${li[2]}`)); flush(); continue; }
+    if (block) block.append(el("br")); else { block = el("p"); box.append(block); }
+    inline(block, line);
+  }
+  return box;
+}
+
+function drawHead() {
+  const s = rowOf(cur.id), back = el("a", "back", VIEWS[tabShown]), h = $("shead");
+  back.href = "#list";  // a bare "#" also scrolls the page, up behind cmux's top bar
+  h.replaceChildren(back);
+  if (s) {
+    if (s.agent === "claude" || s.agent === "agy") h.append(pic(s.agent));
+    if (s.state === "working") h.append(pic("working"));
+    if (s.state === "needs") h.append(pic("blocked"));
+    if (s.role === "spinoff" || s.role === "done") h.append(pic(s.role));
+  }
+  h.append(el("h1", null, s ? s.name : (byTerm[cur.id] || {}).title || (rail ? "Closed session" : "")));
+}
+
+function drawSession(toEnd) {
+  const { id, data } = cur, s = rowOf(id), t = byTerm[id], box = $("session");
+  const gone = rail && !s && !t, exited = t && t.exited, stopped = data && data.blocked;
+  const why = gone ? "This tab is closed." : exited ? "This session's agent has exited. Resume it from the Mac first."
+    : stopped ? "Stopped on a menu or a permission, which a typed reply can't answer. Pick the option in that session's own tab in cmux." : "";
+  $("ctext").disabled = !!why || !t;
+  syncSend();
+  const now = JSON.stringify([data, cur.sending, why, s && [s.tab, s.ws_name, s.state, s.name, s.role], !!rail]);
+  if (now === cur.shown || pressing && cur.shown && !toEnd) return;  // a link replaced under a finger loses the tap
+  const atEnd = $("page").clientHeight + $("page").scrollTop > $("page").scrollHeight - 80;
+  cur.shown = now;
+  drawHead();
+  const info = el("div", "sinfo");
+  info.append(el("span", null, s ? s.ws_name : ""));
+  if (s && ON_PHONE) { const a = el("a", null, "Open in cmux"); a.href = "cmux://tab/" + s.tab; info.append(a); }
+  else if (s && t) {  // never a cmux:// link here: the streamed browser can end up on an error page
+    const b = el("button", null, "Open on the Mac"); b.type = "button"; info.append(b);
+    b.onclick = () => post("/api/focus", { workspace: t.workspace, surface: id }).then(() => toast("Opened on the Mac"), e => toast("Not opened: " + e.message, true));
+  }
+  box.replaceChildren(info);
+  if (!data) box.append(why ? el("p", "note", why) : el("p", "empty", "Loading the conversation"));
+  else {
+    if (!data.messages.length && !data.screen) box.append(el("p", "empty", "Nothing said here yet."));
+    box.append(...data.messages.map(message), ...cur.sending.map(x => message({ who: "you", text: x.text, sending: true })));
+    if (why) box.append(el("p", "note", why));
+    if (data.screen) box.append(el("pre", "screen", data.screen));
+  }
+  if (toEnd || atEnd) $("page").scrollTop = $("page").scrollHeight;
+}
+
+async function loadSession(toEnd) {
+  const me = cur;
+  if (!me || me.loading) return;
+  me.loading = true;
+  try {
+    const r = await fetch("/api/thread?surface=" + me.id), j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    if (cur !== me) return;  // another session was opened meanwhile
+    me.data = j;
+    // a reply counts as delivered once the session shows a newer message of yours; agy has only a screen, so there cmux taking it counts
+    me.sending = me.sending.filter(x => !(j.messages.length ? j.messages.some(m => m.who === "you" && m.at > x.after) : x.arrived));
+    drawSession(toEnd);
+  } catch (e) {
+    console.error("session failed", e);
+    if (cur === me) toast("Could not load this session: " + e.message, true);
+  } finally {
+    me.loading = false;
+  }
+}
+
+const syncSend = () => { $("compose").querySelector("button").disabled = $("ctext").disabled || !$("ctext").value.trim(); };
+const growReply = () => { const t = $("ctext"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
+$("ctext").oninput = () => { drafts[cur.id] = $("ctext").value; syncSend(); growReply(); };
+$("compose").onsubmit = ev => {
+  ev.preventDefault();
+  const me = cur, t = byTerm[me.id], text = $("ctext").value.trim();
+  if (!text || !t) return;
+  const item = { text, after: ((me.data && me.data.messages.at(-1)) || { at: "" }).at };  // the Mac's clock, not the phone's
+  me.sending.push(item); delete drafts[me.id]; $("ctext").value = ""; growReply(); drawSession(true);
+  post("/api/send", { workspace: t.workspace, surface: me.id, text }).then(() => { item.arrived = true; if (t.needs) { sent[me.id] = askKey(t); saveSent(); render(); } }, e => {
+    me.sending = me.sending.filter(x => x !== item);
+    drafts[me.id] = drafts[me.id] || text;
+    if (cur === me) { $("ctext").value = drafts[me.id]; growReply(); drawSession(); }
+    toast("Not sent: " + e.message, true);
+  });
+};
+
+function route() {
+  const id = (location.hash.match(/^#s=(term_[0-9a-f]{32})$/) || [])[1], was = cur;
+  if (id && !was) listAt = $("page").scrollTop;
+  cur = id ? { id, data: null, sending: [], shown: "" } : null;
+  for (const [n, on] of [["htitle", !id], ["shead", id], ["fresh", !id], ["views", !id], ["session", id], ["compose", id]]) $(n).hidden = !on;
+  if (!id) { view(tabShown); renderRail(); renderBranches(); if (was) $("page").scrollTop = listAt; return; }
+  for (const v in VIEWS) $(v).hidden = true;
+  $("ctext").value = drafts[id] || ""; growReply();
+  drawSession(true); loadSession(true);
+}
+addEventListener("hashchange", route);
+setInterval(() => { if (cur && !document.hidden && (rowOf(cur.id) || byTerm[cur.id])) loadSession(); }, 3000);
+
+const VIEWS = { rail: "Sessions", branches: "Branches", answer: "Answer" };
+let tabShown = "rail";
 function view(name) {
-  $("rail").hidden = name !== "rail"; $("answer").hidden = name !== "answer";
-  for (const v of ["rail", "answer"]) $("v-" + v).setAttribute("aria-pressed", String(v === name));
+  tabShown = name;
+  for (const v in VIEWS) $(v).hidden = name !== v;
+  for (const v in VIEWS) $("v-" + v).setAttribute("aria-pressed", String(v === name));
   try { sessionStorage.setItem("ow.m.view", name); } catch (e) { console.warn("view not saved", e); }
 }
-for (const v of ["rail", "answer"]) $("v-" + v).onclick = () => { view(v); scrollTo(0, 0); };
+for (const v in VIEWS) $("v-" + v).onclick = () => { view(v); $("page").scrollTop = 0; };
 
 function render() {
   if (!last) return;
@@ -334,8 +608,8 @@ async function load() {
     last = { st, triage }; rail = r; loadedAt = Date.now();
     $("err").hidden = true;
     byTerm = Object.fromEntries(st.regions.flatMap(x => x.sessions).map(s => [s.id, s]));
-    tabOf = Object.fromEntries(r.tree.flatMap(e => e.workspaces || [e]).flatMap(w => w.sessions).map(s => [s.terminal, s.tab]));
-    renderRail();
+    renderRail(); renderBranches();
+    if (cur) drawSession();
     // a sent marker only matters until that session's reply changes
     for (const id of Object.keys(sent)) {
       const s = st.regions.flatMap(r => r.sessions).find(x => x.id === id);
@@ -355,6 +629,7 @@ function paintFresh() { $("fresh").textContent = loadedAt ? "updated " + Math.ro
 let first = "rail";
 try { first = sessionStorage.getItem("ow.m.view") || first; } catch (e) { console.warn("view unreadable", e); }
 view(first);
+if (location.hash) route();
 load();
 setInterval(load, POLL);
 setInterval(paintFresh, 1000);

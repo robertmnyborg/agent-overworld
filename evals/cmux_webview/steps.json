@@ -1,0 +1,4 @@
+[{"name":"new1","wait":3,"js":"document.getElementById('v-branches').click(); return 1"},
+{"offset":90,"js":"return 'pushed up 90, then left alone'","settle":1.2},
+{"js":"[...document.querySelectorAll('#trees a')][0].click(); return 2","settle":2},
+{"offset":0,"js":"document.querySelector('a.back').click(); return 'pushed to 0, then back'","settle":1.2}]
