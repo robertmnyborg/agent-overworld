@@ -197,7 +197,7 @@ def dock(surface):
         _settle(surface, True)
         checked_cmux("split-off", "--surface", surface, "right", "--workspace", ow["ref"], "--focus", "false")
         tmp = DOCK.with_suffix(".tmp")  # atomic: the 3s map refresh reads this file concurrently
-        tmp.write_text(json.dumps({"surface": surface, "home_ws": ws["id"], "home_ws_title": ws["title"], "home_pane": pane["id"], "home_index": n, "at": time.time()}))
+        tmp.write_text(json.dumps({"surface": surface, "home_ws": ws["id"], "home_ws_title": ws["title"], "home_pane": pane["id"], "home_index": n, "home_group": ws.get("group"), "at": time.time()}))
         tmp.replace(DOCK)
         print(f"{time.strftime('%H:%M:%S')} docked {at[1]['surfaces'][n]['title']!r} from {ws['title']}", flush=True)
         cmux("focus-panel", "--panel", surface, "--workspace", ow["ref"])
@@ -205,7 +205,8 @@ def dock(surface):
 
 
 def _undock(d):
-    """Move the docked tab back to its pane (same position) or, if that pane is gone, its workspace; Scratch if that is gone too."""
+    """Move the docked tab back to its pane (same position) or, if that pane is gone, its workspace.
+    cmux 2.0 closes a workspace when its only tab leaves, so a workspace that is gone is made again, in its folder."""
     DOCK.unlink(missing_ok=True)
     at = _where(d["surface"])
     if not at or at[0]["title"] != "Overworld":
@@ -216,8 +217,14 @@ def _undock(d):
         _settle(d["surface"], False)
         print(f"{time.strftime('%H:%M:%S')} sent back {d['surface'][:8]} to {d['home_ws_title']}", flush=True)
         return d["home_ws_title"]
-    ws = next((w for w in json.loads(cmux("--json", "list-workspaces"))["workspaces"] if w["id"] == d["home_ws"]), None) or _ws_by_title(SCRATCH)
-    checked_cmux("move-surface", "--surface", d["surface"], "--workspace", ws["ref"], "--focus", "false")
+    ws = next((w for w in json.loads(cmux("--json", "list-workspaces"))["workspaces"] if w["id"] == d["home_ws"]), None)
+    if ws:
+        checked_cmux("move-surface", "--surface", d["surface"], "--workspace", ws["ref"], "--focus", "false")
+    else:
+        out = checked_cmux("move-tab-to-new-workspace", "--surface", d["surface"], "--title", d["home_ws_title"], "--focus", "false")
+        ws = {"title": d["home_ws_title"]}
+        if d.get("home_group"):
+            checked_cmux("workspace-group", "add", "--group", d["home_group"], "--workspace", re.search(r"created_workspace=(\S+)", out).group(1))
     _settle(d["surface"], False)
     print(f"{time.strftime('%H:%M:%S')} sent back {d['surface'][:8]} to {ws['title']}", flush=True)
     return ws["title"]

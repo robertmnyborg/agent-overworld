@@ -574,3 +574,5 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - cmux 2.0 queues a spin-off's report until MAIN's next prompt, and holds it for a person's approval when MAIN is in another workspace. `spinoff_role.py` says which happened.
 - Check before a server change: `CMUX_COMPAT_DRY=<file>` logs every change instead of making it.
 - Not tested live: dock and focus (they move Robert's focus), capture, park, resume.
+
+- 2026-12-24 (evening): dock, send back, focus, capture, park and resume tested live on cmux 2.0 with throwaway tabs. Fixed send back: cmux 2.0 closes a workspace when its only tab leaves, so send back now makes it again with its name and folder (was: dropped in Scratch).
