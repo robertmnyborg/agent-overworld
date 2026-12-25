@@ -595,3 +595,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - This repo is public: keep names, Slack links and customer details out of CONTEXT.md. One such line was removed from the branch before its first push.
 - The branch also carries PR #39 (resume files itself out of Scratch, cothread goes to its owning tab).
 - Live server restarted on the merged code. Not checked: a parked session filing itself out of Scratch on resume (the reason #39 was held open), and a tap on the real iPhone (waits on Robert). The second-model review returned no output on two tries.
+
+## 2026-12-25 (phone: sessions open inside the page)
+- Robert tapped sessions on the phone and they opened on the Mac. Cause: the cmux app showed both Overworld tabs as a picture streamed from a browser on the Mac (`cmux-remote-browser-host --url ...`), so taps ran there: the map docked the session, and `cmux://` links would open on the Mac too. The 2026-12-24 note that the phone loads `localhost` itself did not hold on the real phone; why it streams is not known.
+- `/m` rows now open the session in the page, with a reply box and a way back. Works streamed or loaded by the phone. The app's own Back goes to its workspace list, and it ignores `cmux://` links inside sessions, so there was no short way back from a real tab.
+- The first Overworld tab is still the desktop map: a tap there opens on the Mac. On the phone, use the "Phone" tab.
+- Checked: `evals/phone_walk.mjs` at 390x844 (list, open, reply, back to the same place), all 46 sessions load. Waits on Robert: the same on the real iPhone.

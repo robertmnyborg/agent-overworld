@@ -969,6 +969,29 @@ def recent_steps(surface):
     return {"steps": steps[:STEPS]}
 
 
+INJECTED = re.compile(r"<(system-reminder|local-command-[a-z]+|command-(?:message|args))>.*?</\1>|</?(?:command-name|pasted_content)[^>]*>", re.S)  # wrappers around what was typed
+THREAD = 24  # messages in the phone page's view of a session
+
+
+def thread(surface):
+    """A session as a conversation, oldest first: what was asked and what was answered. The screen's text stands in when there is no
+    transcript (agy), and comes along when cmux says the session is stopped on a menu or a permission."""
+    path = Path((agent_sessions().get(surface) or {}).get("transcript") or "")
+    messages = []
+    for e in _records(path, 1_500_000) if path.is_file() else []:
+        if e["type"] == "assistant":
+            who, text = "agent", "\n\n".join(b["text"].strip() for b in _blocks(e) if b.get("type") == "text" and b.get("text", "").strip())
+        elif _is_prompt(e) and (e.get("origin") or {}).get("kind") in (None, "human", "peer") and not is_interrupt(e):
+            who, text = "you", INJECTED.sub("", _user_text(e)).strip()
+        else:
+            continue
+        if text:
+            messages.append({"who": who, "text": text[-FULL_CHARS:], "at": e["timestamp"]})
+    blocked = any(a.get("terminal_id") == surface and a["state"] == "blocked" for a in cmux2.snapshot()["agents"])
+    screen = checked_cmux("read-screen", "--surface", surface, "--lines", "40").rstrip() if blocked or not messages else ""
+    return {"messages": messages[-THREAD:], "blocked": blocked, "screen": screen}
+
+
 _moved = {}  # recorded transcript path -> where it actually is
 
 
@@ -3042,6 +3065,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, context_map(q["surface"], q.get("agent", "")))
         elif self.path.startswith("/api/handoffs?surface="):
             self._send(200, handoffs(self.path.split("=", 1)[1]))
+        elif self.path.startswith("/api/thread?surface="):
+            surface = self.path.split("=", 1)[1]
+            if not re.fullmatch(SURFACE_ID, surface):
+                return self._send(400, {"error": "not a session id"})
+            try:
+                self._send(200, thread(surface))
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
+                print(f"{time.strftime('%H:%M:%S')} thread failed: {e!r}"[:400], flush=True)
+                self._send(502, {"error": f"Could not read this session: {e}"[:300]})
         elif self.path.startswith("/api/steps?surface="):
             self._send(200, recent_steps(self.path.split("=", 1)[1]))
         elif self.path.startswith("/api/search?q="):
