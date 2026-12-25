@@ -579,3 +579,12 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-24 20:15: `tab_icons.py` gives Claude tabs color icons (orange Claude, 🧵, ✅, with 🔄 / 🚨 badges) because cmux 2.0 turns emojis in names gray. Runs in the `tab_marks` thread; server restarted on it. Details and undo: `~/Projects/cmux-addons/CONTEXT.md`.
 
 - 2026-12-24 20:25: 🔄 / 🚨 are no longer put in tab names (cmux 2.0 drew 🔄 as a blank square). They show only as a badge on the tab icon; `tab_marks.py` cleans names that still have one.
+
+## 2026-12-24 (phone: the left rail on `/m`)
+- Done means: `/m` at 390x844 shows what waits first, then folders > workspaces > sessions with color marks, and tapping a session opens it in the cmux iPhone app.
+- The iPhone app cannot run cmux extensions, so the rail is a page: open the "Phone" tab (`http://localhost:7717/m`) in the Overworld workspace in the app. No Tailscale.
+- `rail.py` builds `/api/rail` with the desktop rail's order, folders and state rules (action-rail `src/main.ts`); change both together. Each row is a real `cmux://tab/<tab_ id>` link: the app ignores a script that changes the address.
+- `mobile.html` has two views: Sessions (the rail) and Answer (the open questions with chips, as before; each card title also opens its tab). Their counts differ on purpose: Sessions counts tabs stopped on input or finished and unread, as on the desktop; Answer counts every open question. The old read-only "Everything else" list is gone, the rail replaces it.
+- Differs from the desktop rail: every session shows, not only those in the open workspace; folding a folder on the phone stays on the phone.
+- Checked: `evals/test_rail.py`; on live data all 48 rows link to their own tab, page width 390, no row under 44px, light and dark. Screenshots in `.shots/rail-0*.png` (local). Live server restarted.
+- Not checked: the real iPhone. Waits on Robert: open the Phone tab in the app and tap a row. Also not checked: push alerts when a session needs him.

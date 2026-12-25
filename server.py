@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import cmux2, steps, tab_marks
+import cmux2, rail, steps, tab_icons, tab_marks
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
@@ -3011,6 +3011,17 @@ class Handler(BaseHTTPRequestHandler):
             st["steps"], st["steps_closed"] = steps.waiting(), steps.closed()
             st["page"] = max(f.stat().st_mtime for f in (HERE / "index.html", HERE / "proto" / "list.html", HERE / "proto" / "common.js"))  # the pages reload themselves when this changes
             self._send(200, st)
+        elif self.path == "/api/rail":
+            try:
+                self._send(200, rail.read())
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
+                print(f"{time.strftime('%H:%M:%S')} rail failed: {e!r}"[:400], flush=True)
+                self._send(502, {"error": f"cmux did not answer: {e}"[:300]})
+        elif self.path.startswith("/tab_icons/"):
+            icon = tab_icons.FILES.get(self.path[len("/tab_icons/"):].removesuffix(".png"))
+            if not icon:
+                return self._send(404, {"error": "not found"})
+            self._send(200, icon.read_bytes(), "image/png")
         elif self.path.startswith("/api/action?surface="):
             # On demand, for the reply view on a session the background pass skips (not "your turn").
             surface = self.path.split("=", 1)[1]
@@ -3058,7 +3069,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/rings":
             self._send(200, (HERE / "proto" / "rings.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/m", "/m/"):
-            # phone view: your-turn queue with answer chips, then the other sessions by workspace
+            # phone view: the left rail with links into the cmux app, and the your-turn queue with answer chips
             self._send(200, (HERE / "mobile.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/classic", "/index.html"):
             self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
