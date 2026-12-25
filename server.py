@@ -969,7 +969,7 @@ def recent_steps(surface):
     return {"steps": steps[:STEPS]}
 
 
-INJECTED = re.compile(r"<(system-reminder|local-command-[a-z]+|command-(?:message|args))>.*?</\1>|</?(?:command-name|pasted_content)[^>]*>", re.S)  # wrappers around what was typed
+INJECTED = re.compile(r"<(system-reminder|local-command-[a-z]+|command-message)>.*?</\1>|</?(?:command-name|command-args|pasted_content)[^>]*>", re.S)  # wrappers around what was typed
 THREAD = 24  # messages in the phone page's view of a session
 
 
@@ -986,9 +986,17 @@ def thread(surface):
         else:
             continue
         if text:
-            messages.append({"who": who, "text": text[-FULL_CHARS:], "at": e["timestamp"]})
+            cut = text[-FULL_CHARS:]
+            if len(cut) < len(text) and cut.count("```") % 2:
+                cut = "```\n" + cut  # the cut fell inside a code block
+            messages.append({"who": who, "text": cut, "at": e["timestamp"]})
     blocked = any(a.get("terminal_id") == surface and a["state"] == "blocked" for a in cmux2.snapshot()["agents"])
-    screen = checked_cmux("read-screen", "--surface", surface, "--lines", "40").rstrip() if blocked or not messages else ""
+    screen = ""
+    if blocked or not messages:
+        try:
+            screen = checked_cmux("read-screen", "--surface", surface, "--lines", "40").rstrip()
+        except RuntimeError as e:  # the tab closed meanwhile: what was said still shows
+            print(f"{time.strftime('%H:%M:%S')} thread: no screen for {surface[:8]}: {e}"[:300], flush=True)
     return {"messages": messages[-THREAD:], "blocked": blocked, "screen": screen}
 
 

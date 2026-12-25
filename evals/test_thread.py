@@ -31,4 +31,17 @@ assert (got["blocked"], got["screen"]) == (False, "")
 agents.append({"terminal_id": "term_a", "state": "blocked"})
 assert (server.thread("term_a")["blocked"], server.thread("term_a")["screen"]) == (True, "1. Yes\n2. No"), "a menu shows its screen"
 assert server.thread("term_b") == {"messages": [], "blocked": False, "screen": "1. Yes\n2. No"}, "no transcript: the screen stands in"
+f.write_text("\n".join([rec("user", "<command-message>go</command-message><command-name>/go</command-name> <command-args>fast</command-args>", 1),
+                         rec("assistant", [{"type": "text", "text": "```\n" + "x" * server.FULL_CHARS + "\n```\nafter"}], 2)]))
+
+
+def closed(*args):
+    raise RuntimeError("no such tab")
+
+
+server.checked_cmux = closed
+got = server.thread("term_a")
+assert got["messages"][0]["text"] == "/go fast", got["messages"][0]
+assert got["messages"][1]["text"].count("```") == 2, "a cut code block keeps its opening mark"
+assert (got["blocked"], got["screen"], len(got["messages"])) == (True, "", 2), "no screen: the conversation still shows"
 print("ok")
