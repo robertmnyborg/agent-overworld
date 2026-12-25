@@ -94,7 +94,7 @@ def sync(seen):
     now = {a["terminal_id"]: a["state"] for a in snap["agents"] if a.get("terminal_id")}
     at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     lines = []
-    for tab, state in now.items():
+    for tab, state in [*now.items(), *((tab, "exited") for tab in seen if tab not in now)]:
         if state == seen.get(tab) or tab not in seen and state not in HOOK:
             continue  # unchanged, or idle since before this started
         lines.append({"name": f"agent.hook.{HOOK.get(state, 'Stop')}", "surface_id": tab, "occurred_at": at})

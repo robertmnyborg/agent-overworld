@@ -2,8 +2,10 @@
 
 A live map of every cmux workspace (region) and tab (session), with each Claude/agy session's status and a one-line recap of its last reply. It runs as a local web app inside a pinned cmux browser tab.
 
-- `server.py`: stdlib-only Python server on `127.0.0.1:7717`. Reads cmux's records in `~/.cmuxterm/` and drives cmux through its CLI.
-- `mobile.html`: phone view at `/m`: your-turn queue with answer chips, then the other sessions by workspace. `OVERWORLD_HOST` sets the bind address (default 127.0.0.1).
+- `server.py`: stdlib-only Python server on `127.0.0.1:7717`. Reads the records `cmux2.py` keeps and drives cmux through its CLI.
+- `mobile.html`: phone view at `/m`. Sessions: the desktop left rail (`/api/rail`, built by `rail.py`), where each row links to its tab in the cmux iPhone app. Answer: open questions with answer chips. `OVERWORLD_HOST` sets the bind address (default 127.0.0.1). Opening a tab by tapping a row has not been confirmed on a real iPhone.
+- `cmux2.py`: rebuilds in `~/.overworld/cmux2/` the session and state records cmux 2.0 no longer writes. Needs cmux NIGHTLY (2.0) and `~/Projects/cmux-addons/bin/cmux-compat`, which is not in this repo; `CMUX_BIN` points elsewhere.
+- `tab_roles.py`, `tab_icons.py`, `tab_marks.py`: give each Claude or Antigravity tab a color icon left of its name: blocked, else working, else finished spin-off, else spin-off, else the model. Names carry no emojis, and an icon you picked yourself is kept. After redrawing icons (`swift tab_icons/make.swift tab_icons`), update the copied ids in cmux-addons `extensions/action-rail/src/marks.ts`.
 - `proto/list.html`: the main view at `/`. Every open ask, ranked, with the reply panel beside it. `n` next, up/down to move, `/` to find.
 - `index.html`: the map at `/classic` ("Map" in the list's header). Click a session to jump to it, drag a session onto another region to move it, `+` starts a new Claude session in a region, `×` twice closes one.
 - `autostart.zsh`: source it from `~/.zshrc`. It starts the server from the first cmux shell, because cmux's socket only accepts processes launched inside cmux.

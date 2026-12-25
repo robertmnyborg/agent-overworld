@@ -589,3 +589,8 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Checked: `evals/test_rail.py`; on live data all 48 rows link to their own tab, page width 390, no row under 44px, light and dark. Screenshots in `.shots/rail-0*.png` (local). Live server restarted.
 - Not checked: the real iPhone. Waits on Robert: open the Phone tab in the app and tap a row. Also not checked: push alerts when a session needs him.
 - 2026-12-24 20:50: marks moved out of tab names into the tab icon (`tab_roles.py`, `tab_icons.py`); scripts still see "🧵 " / "✅ " through cmux-compat and `cmux2.snapshot()`. `/m` rows read model icon, status, kind, name. Layout and limits: `~/Projects/cmux-addons/CONTEXT.md`.
+
+## 2026-12-25 (feat/cmux-2 reviewed for merge)
+- Fixed: a tab whose agent exited mid-task kept its working icon when a new agent started there. `cmux2.py` now logs the exit (`evals/test_cmux2.py`).
+- This repo is public: keep names, Slack links and customer details out of CONTEXT.md. One such line was removed from the branch before its first push.
+- The branch also carries PR #39 (resume files itself out of Scratch, cothread goes to its owning tab).
