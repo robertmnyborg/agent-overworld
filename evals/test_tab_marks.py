@@ -1,4 +1,4 @@
-"""python3 evals/test_tab_marks.py: the working mark goes on, comes off, and keeps MAIN / 🧵 / ✅ and new names intact, and old ↳ / ✓ marks are updated."""
+"""python3 evals/test_tab_marks.py: old 🔄 / 🚨 marks come off titles, which keep MAIN / 🧵 / ✅ and new names intact, and old ↳ / ✓ marks are updated."""
 import json, sys, tempfile
 from pathlib import Path
 
@@ -33,19 +33,19 @@ def look():
 
 
 report("a", "working"), report("b", "working"), report("c", "working")
-assert look() == {"a": "🔄 🧵 Job", "b": "🔄 MAIN: Big", "c": "✳ Claude Code", "d": "Left over"}, titles
+assert look() == {"a": "🧵 Job", "b": "MAIN: Big", "c": "✳ Claude Code", "d": "Left over"}, titles
 titles["a"] = "✓ Job"  # renamed mid-turn
-assert look()["a"] == "🔄 ✅ Job", titles
+assert look()["a"] == "✅ Job", titles
 report("a", "done"), report("b", "blocked")
-assert (look()["a"], titles["b"]) == ("✅ Job", "🚨 MAIN: Big"), titles
+assert (look()["a"], titles["b"]) == ("✅ Job", "MAIN: Big"), titles
 report("b", "idle")
 assert look()["b"] == "MAIN: Big", titles
 report("a", "working")
 log.rename(log.with_name("events.jsonl.1"))  # rotated before the last line was read
 log.touch()
 report("b", "working")
-assert (look()["a"], titles["b"]) == ("🔄 ✅ Job", "🔄 MAIN: Big"), titles
+assert (look()["a"], titles["b"]) == ("✅ Job", "MAIN: Big"), titles
 with log.open("a") as f:
     f.write('{"name":"program_status.changed","surf')  # half-written line
-assert look()["a"] == "🔄 ✅ Job"
+assert look()["a"] == "✅ Job"
 print("ok")

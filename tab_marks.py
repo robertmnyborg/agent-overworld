@@ -1,4 +1,6 @@
-"""Put "🔄 " in front of a tab's title while its agent is working, "🚨 " while it is stopped on a question or permission, and nothing otherwise.
+"""Badge a tab's icon with 🔄 while its agent is working and 🚨 while it is stopped on a question or permission (tab_icons.py).
+
+The marks used to go in the title. cmux 2.0 draws titles in one color, so 🔄 became a blank square there; titles that still have one are cleaned.
 
 A finished reply that asks something gets no alarm: 24 of about 38 sessions had one open on 2026-12-21. The Overworld list ranks those.
 
@@ -63,7 +65,7 @@ class Marks:
     def wanted(self, tab, title):
         bare = clean(title)
         bare = OLD.get(bare[:2], bare[:2]) + bare[2:]
-        return title if OWN_SPINNER.match(bare) else MARKS.get(self.status.get(tab), "") + bare
+        return title if OWN_SPINNER.match(bare) else bare
 
     def apply(self):
         stale = [tab for tab, (_, title) in self.tabs().items() if self.wanted(tab, title) != title]

@@ -577,3 +577,5 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 
 - 2026-12-24 (evening): dock, send back, focus, capture, park and resume tested live on cmux 2.0 with throwaway tabs. Fixed send back: cmux 2.0 closes a workspace when its only tab leaves, so send back now makes it again with its name and folder (was: dropped in Scratch).
 - 2026-12-24 20:15: `tab_icons.py` gives Claude tabs color icons (orange Claude, 🧵, ✅, with 🔄 / 🚨 badges) because cmux 2.0 turns emojis in names gray. Runs in the `tab_marks` thread; server restarted on it. Details and undo: `~/Projects/cmux-addons/CONTEXT.md`.
+
+- 2026-12-24 20:25: 🔄 / 🚨 are no longer put in tab names (cmux 2.0 drew 🔄 as a blank square). They show only as a badge on the tab icon; `tab_marks.py` cleans names that still have one.
