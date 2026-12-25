@@ -12,13 +12,13 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import steps
+import cmux2, rail, steps, tab_marks, tab_roles
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
 HOST = os.environ.get("OVERWORLD_HOST", "127.0.0.1")
 HERE = Path(__file__).parent
-CMUXTERM = Path.home() / ".cmuxterm"
+CMUXTERM = cmux2.DIR  # session and state records, rebuilt by cmux2.py
 EDGES = Path.home() / ".overworld" / "edges.jsonl"
 PIDFILE = Path.home() / ".overworld" / "server.pid"
 NEW_SESSION_COMMAND = "claude"
@@ -45,12 +45,18 @@ _events = {"inode": None, "offset": 0, "last": {}}  # surface_id -> (hook event 
 WORKING = {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStop", "PreCompact"}
 
 
-CMUX = "/opt/homebrew/bin/cmux"
+CMUX = cmux2.COMPAT
+SURFACE_ID = r"term_[0-9a-f]{32}"
 ENSURE_EVERY = 15  # seconds between checks that the Overworld and Scratch workspaces exist
 SCRATCH = "Scratch"
 
 
 def cmux(*args):
+    """Tab titles come back without the status mark (tab_marks.py), so names are read and rewritten clean."""
+    return tab_marks.clean(cmux_raw(*args)) if "tree" in args else cmux_raw(*args)
+
+
+def cmux_raw(*args):
     out = subprocess.run([CMUX, *args], capture_output=True, text=True, timeout=10,
                          env={**os.environ, "CMUX_QUIET": "1"})
     if out.returncode and out.stderr:
@@ -191,7 +197,7 @@ def dock(surface):
         _settle(surface, True)
         checked_cmux("split-off", "--surface", surface, "right", "--workspace", ow["ref"], "--focus", "false")
         tmp = DOCK.with_suffix(".tmp")  # atomic: the 3s map refresh reads this file concurrently
-        tmp.write_text(json.dumps({"surface": surface, "home_ws": ws["id"], "home_ws_title": ws["title"], "home_pane": pane["id"], "home_index": n, "at": time.time()}))
+        tmp.write_text(json.dumps({"surface": surface, "home_ws": ws["id"], "home_ws_title": ws["title"], "home_pane": pane["id"], "home_index": n, "home_group": ws.get("group"), "at": time.time()}))
         tmp.replace(DOCK)
         print(f"{time.strftime('%H:%M:%S')} docked {at[1]['surfaces'][n]['title']!r} from {ws['title']}", flush=True)
         cmux("focus-panel", "--panel", surface, "--workspace", ow["ref"])
@@ -199,7 +205,8 @@ def dock(surface):
 
 
 def _undock(d):
-    """Move the docked tab back to its pane (same position) or, if that pane is gone, its workspace; Scratch if that is gone too."""
+    """Move the docked tab back to its pane (same position) or, if that pane is gone, its workspace.
+    cmux 2.0 closes a workspace when its only tab leaves, so a workspace that is gone is made again, in its folder."""
     DOCK.unlink(missing_ok=True)
     at = _where(d["surface"])
     if not at or at[0]["title"] != "Overworld":
@@ -210,8 +217,14 @@ def _undock(d):
         _settle(d["surface"], False)
         print(f"{time.strftime('%H:%M:%S')} sent back {d['surface'][:8]} to {d['home_ws_title']}", flush=True)
         return d["home_ws_title"]
-    ws = next((w for w in json.loads(cmux("--json", "list-workspaces"))["workspaces"] if w["id"] == d["home_ws"]), None) or _ws_by_title(SCRATCH)
-    checked_cmux("move-surface", "--surface", d["surface"], "--workspace", ws["ref"], "--focus", "false")
+    ws = next((w for w in json.loads(cmux("--json", "list-workspaces"))["workspaces"] if w["id"] == d["home_ws"]), None)
+    if ws:
+        checked_cmux("move-surface", "--surface", d["surface"], "--workspace", ws["ref"], "--focus", "false")
+    else:
+        out = checked_cmux("move-tab-to-new-workspace", "--surface", d["surface"], "--title", d["home_ws_title"], "--focus", "false")
+        ws = {"title": d["home_ws_title"]}
+        if d.get("home_group"):
+            checked_cmux("workspace-group", "add", "--group", d["home_group"], "--workspace", re.search(r"created_workspace=(\S+)", out).group(1))
     _settle(d["surface"], False)
     print(f"{time.strftime('%H:%M:%S')} sent back {d['surface'][:8]} to {ws['title']}", flush=True)
     return ws["title"]
@@ -993,7 +1006,8 @@ def agent_sessions():
     agy = load_json(CMUXTERM / "antigravity-hook-sessions.json").get("sessions", {})
     for s in agy.values():
         cur = out.get(s["surfaceId"])
-        if cur is None or (s.get("updatedAt") or 0) > (cur.get("updated") or 0):
+        # A live Claude keeps its tab: an agy review it runs inside the tab must not take it over.
+        if cur is None or (not (cur["agent"] == "claude" and alive(cur["pid"])) and (s.get("updatedAt") or 0) > (cur.get("updated") or 0)):
             prompts, text, turn_at, turn_role = agy_turns(s.get("transcriptPath"))
             out[s["surfaceId"]] = {"agent": "agy", "lifecycle": s.get("agentLifecycle"), "recap": text, "transcript": s.get("transcriptPath"),
                                    "cwd": s.get("cwd"), "updated": s.get("updatedAt"), "pid": s.get("pid"),
@@ -1254,7 +1268,7 @@ def usage():
 def autoname(workspace=None):
     """Name workspaces (all, or one) and their agent tabs from session content, one Haiku call per workspace in parallel."""
     agents = agent_sessions()
-    targets, payloads = {}, []
+    targets, payloads, titles = {}, [], {}
     for i, r in enumerate(state()["regions"]):
         if workspace not in (None, r["id"]):
             continue
@@ -1266,14 +1280,17 @@ def autoname(workspace=None):
             prompts = sess.get("prompts") or recent_prompts(sess.get("transcript"))  # agy sessions carry their prompts
             key = f"t{i}_{j}"
             targets[key] = (r["id"], t["id"])
+            titles[t["id"]] = t["title"]
             tabs.append({"key": key, "current_name": t["title"], "recent_prompts": prompts, "last_reply": t["recap"]})
         if tabs:
             if not r["scratch"]:  # Scratch keeps its name; only its tabs get named
-                targets[f"w{i}"] = (r["id"], None)
+                if r["title"] != PR_SPACE:  # found by its title
+                    targets[f"w{i}"] = (r["id"], None)
             payloads.append({"key": f"w{i}", "current_name": r["title"], "tabs": tabs})
     with ThreadPoolExecutor(max_workers=8) as pool:
         batches = list(pool.map(name_batch, payloads))
     renamed, cost = 0, sum(c for _, c in batches)
+    pr_tabs = {t["id"] for r in state()["regions"] if r["title"] == PR_SPACE for t in r["sessions"]}
     for names, _ in batches:
         for entry in names:
             if entry["key"] not in targets:
@@ -1281,6 +1298,12 @@ def autoname(workspace=None):
             ws, surface = targets[entry["key"]]
             name = " ".join(entry["name"].strip().strip('."\'').split()[:NAME_WORDS[entry["key"][0]]])
             if surface:
+                if titles[surface].startswith(("🧵 ", "✅ ")):
+                    continue  # a spin-off is named for its one job (spinoff_role.py)
+                if surface in pr_tabs:
+                    continue  # named for the question waiting on Robert
+                if titles[surface].startswith("MAIN: "):
+                    name = "MAIN: " + name.removeprefix("MAIN: ")
                 cmux("rename-tab", "--workspace", ws, "--surface", surface, "--", name)
             else:
                 cmux("workspace-action", "--workspace", ws, "--action", "rename", "--title", name)
@@ -1407,7 +1430,23 @@ THREADS = Path.home() / ".overworld" / "threads.json"  # Slack thread key -> sur
 SLACK_LINK = re.compile(r"https://[\w-]+\.slack\.com/archives/(\w+)/p(\d{10})(\d{6})(\S*)")
 SENDER_STEP = ("Once you have read the source, record who is asking (their name as written in Slack, email or Jira), unless the note is "
                "Robert's own idea with no one asking: curl -s -X POST http://127.0.0.1:7717/api/work/sender -d "
-               "\"{\\\"surface\\\": \\\"$CMUX_SURFACE_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
+               "\"{\\\"surface\\\": \\\"$CMUX_TUI_TERMINAL_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
+FILING_STEP = """File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
+   (Peek eng, Discover, Sales, Insights, Harness, Content, Career), not workspaces:
+   never move a tab into a group itself, only into a workspace listed under it.
+   a. A workspace below fits, including one in Parked: move there. A parked workspace returns to its folder on its own.
+      ~/Projects/cmux-addons/bin/cmux-compat move-surface --surface "$CMUX_TUI_TERMINAL_ID" --workspace "<workspace ref>" --focus false
+   b. None fits: pick the area folder the work belongs to, turn this tab into a new workspace named for the work (2-4 words),
+      then add that workspace to that folder. Never add to Parked, and never create, rename or delete a folder.
+      Never use `~/Projects/cmux-addons/bin/cmux-compat new-workspace` here: it opens an extra blank shell tab.
+      ~/Projects/cmux-addons/bin/cmux-compat move-tab-to-new-workspace --surface "$CMUX_TUI_TERMINAL_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
+      ~/Projects/cmux-addons/bin/cmux-compat workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
+   c. Neither: stay in Scratch.
+   Then run (the workspace is the one the tab is in now; after a move, cmux cannot find the tab without it. In Scratch use current):
+   ~/Projects/cmux-addons/bin/cmux-compat rename-tab --workspace "<workspace ref>" --surface "$CMUX_TUI_TERMINAL_ID" "<2-4 word title>"
+   Never rename a workspace or group.
+   If the tab moved or was renamed, the first line of your reply says so:
+   "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation.\""""
 CAPTURE_RULES = """# Quick capture {at}
 
 Robert sent this with the capture hotkey:
@@ -1417,22 +1456,7 @@ Robert sent this with the capture hotkey:
 1. If the note has a Slack, Gmail, or Jira link, read the source first with your connector. For Slack, read the whole thread, plus the channel from that message onward
    (at least 20 messages or 24 hours), because replies are often unthreaded.
    If it names a screenshot file, open it with Read first.
-2. File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
-   (Peek eng, Discover, Sales, Insights, Harness, Content, Career), not workspaces:
-   never move a tab into a group itself, only into a workspace listed under it.
-   a. A workspace below fits, including one in Parked: move there. A parked workspace returns to its folder on its own.
-      cmux move-surface --surface "$CMUX_SURFACE_ID" --workspace "<workspace ref>" --focus false
-   b. None fits: pick the area folder the work belongs to, turn this tab into a new workspace named for the work (2-4 words),
-      then add that workspace to that folder. Never add to Parked, and never create, rename or delete a folder.
-      Never use `cmux new-workspace` here: it opens an extra blank shell tab.
-      cmux move-tab-to-new-workspace --surface "$CMUX_SURFACE_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
-      cmux workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
-   c. Neither: stay in Scratch.
-   Then run:
-   cmux rename-tab --surface "$CMUX_SURFACE_ID" "<2-4 word title>"
-   Never rename a workspace or group.
-   If the tab moved or was renamed, the first line of your reply says so:
-   "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation."
+2. {filing}
 3. {sender}
 4. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
    Never post to Slack, email, or Jira without Robert's yes for that post. A note that says to send something to a named person is that yes:
@@ -1469,29 +1493,58 @@ def capture_listing(tree):
     return "\n".join("\n".join(lines) for lines in [*sections.values(), loose])
 
 
-COTHREAD = re.compile(r"^\s*/?cothread\s+(" + SLACK_LINK.pattern + r")\s*$", re.I)
+COTHREAD = re.compile(r"^\s*/?cothread\s+(?P<link>" + SLACK_LINK.pattern + r")(?P<note>.*)$", re.I | re.S)
+COTHREAD_RULES = """# Cothread setup {at}
+
+Robert started this cothread with the capture hotkey{noted}
+
+Do these right after you read the thread (cothread Start step 2), before the kickoff post. They are local, so they never wait for a yes.
+1. If the note names a screenshot file, open it with Read. Use the note and screenshots as Robert's framing of the job.
+2. {filing}
+   The tab title names the job in this thread (e.g. "Mari Outreach Template"), not "Cothread".
+
+Workspaces by group (ref | title | tabs):
+{workspaces}
+"""
 
 
-def cothread(link):
-    """'cothread <Slack thread link>' -> a new Claude tab that runs /cothread on it, unless a tab already owns that thread."""
+def cothread(link, note=""):
+    """'cothread <Slack thread link> [note, screenshots]' -> a new Claude tab that runs /cothread on it, unless a tab already owns
+    that thread. A new tab also gets a brief (the note plus the capture filing and naming steps), so it renames itself for the job."""
     key = slack_thread(link)
     threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
     surfaces = {sf["id"]: (ws, sf) for w in tree["windows"] for ws in w["workspaces"] for p in ws["panes"] for sf in p["surfaces"]}
     if threads.get(key) in surfaces:
         ws, sf = surfaces[threads[key]]
-        return {"routed": "continued", "message": f"Already open in {ws['title']} / {sf['title']}", "reason": "this thread already has a tab",
-                "surface": threads[key], "workspace": ws["id"], "key": key}
+        tab = next((t for t in live_tabs(state()).values() if t["id"] == threads[key] and t["agent"] == "claude"), None)
+        if tab:  # hand the tab the request: reporting "already open" alone left it unaware (2026-12-16, Amber thread)
+            out = subprocess.run([CMUX, "paste", "--workspace", ws["id"], "--surface", threads[key], "--submit", "-"],
+                                 input="/cothread " + link + (f"\n\nNote from Robert: {note}" if note else ""), capture_output=True, text=True, timeout=10,
+                                 env={**os.environ, "CMUX_QUIET": "1"})
+            if out.returncode == 0:
+                print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> sent to {threads[key]}", flush=True)
+                return {"routed": "continued", "message": f"Sent /cothread to {ws['title']} / {sf['title']}",
+                        "reason": "this thread already has a tab", "surface": threads[key], "workspace": ws["id"], "key": key}
+            print(f"{time.strftime('%H:%M:%S')} cothread: send to {threads[key]} failed ({out.stderr.strip()[:200]}); new tab", flush=True)
     scratch = next(ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == SCRATCH)
+    CAPTURES.mkdir(parents=True, exist_ok=True)
+    brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}-cothread.md"
+    brief.write_text(COTHREAD_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), noted=":\n\n> " + note.replace("\n", "\n> ") if note else " (no note).",
+                                           filing=FILING_STEP, workspaces=capture_listing(tree)))
+    # The link stays first: the cothread guard takes the thread from the first Slack link in this typed prompt.
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
-               "--command", f"{NEW_SESSION_COMMAND} {shlex.quote('/cothread ' + link)}", "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+               "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'/cothread {link}{chr(10)*2}Tab setup: read {brief} and follow it.')}",
+               "--focus", "false")
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
-    cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--", "Cothread")
+    # Placeholder until the session renames itself after reading the thread.
+    cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--",
+         "Cothread: " + (re.sub(r"https?://\S+|Screenshot: \S+", "", note).strip()[:30] or "reading thread"))
     threads[key] = surface.group(0)
     THREADS.write_text(json.dumps(threads, indent=1))
-    print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> {surface.group(0)}", flush=True)
+    print(f"{time.strftime('%H:%M:%S')} cothread: {key} -> {surface.group(0)} ({brief.name})", flush=True)
     return {"routed": "new", "message": "Started a Cothread tab in Scratch. Approve its first post in that tab", "surface": surface.group(0),
             "workspace": scratch["id"], "reason": "cothread", "key": key}
 
@@ -1502,7 +1555,12 @@ def capture(text, route=True):
     'cothread <Slack thread link>' skips all of that and starts /cothread on the thread."""
     m = COTHREAD.match(text)
     if m:
-        return cothread(m.group(1))
+        return cothread(m.group("link"), m.group("note").strip())
+    url = pr_reply_url(text)
+    if url:
+        pr = pr_info(url)
+        if pr["mine"]:
+            return pr_reply(text, pr, route)
     key = slack_thread(text)
     threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
@@ -1526,12 +1584,13 @@ def capture(text, route=True):
     listing = capture_listing(tree)
     CAPTURES.mkdir(parents=True, exist_ok=True)
     brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
-    brief.write_text(CAPTURE_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), workspaces=listing, sender=SENDER_STEP))
+    brief.write_text(CAPTURE_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), workspaces=listing, sender=SENDER_STEP,
+                                         filing=FILING_STEP))
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
                # The note itself leads the first prompt, so the tab shows what was asked without opening the brief.
                "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'Capture: {text}{chr(10)*2}Routing rules: read {brief} and follow it.')}",
                "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     cmux("rename-tab", "--workspace", scratch["id"], "--surface", surface.group(0), "--",
@@ -1542,6 +1601,327 @@ def capture(text, route=True):
     print(f"{time.strftime('%H:%M:%S')} capture: {key or 'note'} -> {surface.group(0)} ({brief.name})", flush=True)
     return {"routed": "new", "message": "No work item matched: started a new tab. It will file itself.", "surface": surface.group(0),
             "workspace": scratch["id"], "reason": "no work item matched" if route else "you asked for a new tab", "key": key}
+
+
+# ---------- PR replies: reviewer comments on Robert's PRs, all in one workspace, one tab per job ----------
+# A job is a work item with "prs" ({url: title}). Related PRs share a job, so one session settles them together.
+PR_SPACE = "PR Replies"
+PR_GROUP = "Work"
+PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
+# A PR link plus a comment anchor, or a word that says this is about review feedback. The autopilot's notes always match.
+PR_ANCHOR = re.compile(r"(" + PR_LINK.pattern + r")#(?:issuecomment|discussion_r|pullrequestreview)")
+PR_WORDS = re.compile(r"\b(?:comment|review|feedback)", re.I)
+PR_CLOSE_EVERY = 600  # seconds between checks for jobs whose PRs are all merged or closed
+PR_QUIET = 600  # a job's tab must have been quiet this long before it is closed
+_pr_lock = threading.Lock()  # one PR capture at a time, or two comments on related PRs would each start a job
+PR_SCHEMA = {"type": "object", "required": ["job", "confident", "reason"], "properties": {
+    "job": {"type": "string"}, "confident": {"type": "boolean"}, "reason": {"type": "string"}}}
+PR_RULES = """A reviewer commented on one of Robert's pull requests. Pick the open job this PR belongs to.
+Return job = that job's id, or "new". confident = true only when both PRs are parts of one piece of work, so that settling them in two
+separate sessions could produce clashing changes: the same feature or fix, a stacked or follow-up PR, a backend and frontend half.
+The same product, repo or area is not enough: two unrelated fixes in one repo are two jobs.
+reason: max 10 words, naming the shared work. Input:
+"""
+PR_NAMING = ("Name this tab for the question waiting on Robert, not the PR number: ~/Projects/cmux-addons/bin/cmux-compat rename-tab --surface \"$CMUX_TUI_TERMINAL_ID\" "
+             "\"<job>: <question>\" (at most 7 words, e.g. \"One-model reports: what counts?\"). Rename it again when the question changes, and "
+             "to \"<job>: waiting on review\" when nothing waits on him. If you rename it, the first line of your reply says so. "
+             "If cmux says \"Tab not found\", the tab was moved: add --workspace with the PR Replies ref from `~/Projects/cmux-addons/bin/cmux-compat list-workspaces`. "
+             "Leave the tab in the PR Replies workspace; it closes by itself once all its PRs are merged or closed.")
+PR_BRIEF = """# PR reply {at}
+
+> {text}
+
+1. Read the PR, its whole conversation and its diff first.
+2. {naming}
+3. {sender}
+4. Settle what the note asks. This tab owns every PR of this job, so later comments on related PRs arrive here too.
+   Never post to GitHub, Slack, email or Jira without Robert's yes for that post.
+"""
+
+
+def gh(*args):
+    out = subprocess.run(["/opt/homebrew/bin/gh", *args], capture_output=True, text=True, timeout=20)
+    if out.returncode:
+        raise RuntimeError(f"gh {args[0]} {args[1]}: {out.stderr.strip()[:200]}")
+    return out.stdout
+
+
+def pr_reply_url(text):
+    """The PR a note about reviewer feedback is on, or None when the note is about something else."""
+    if SLACK_LINK.search(text):
+        return None
+    anchored, link = PR_ANCHOR.search(text), PR_LINK.search(text)
+    if anchored:
+        return anchored.group(1)
+    return link.group(0) if link and PR_WORDS.search(PR_LINK.sub("", text)) else None
+
+
+def pr_info(url):
+    d = json.loads(gh("pr", "view", url, "--json", "url,title,body,headRefName,baseRefName,author"))
+    me = gh("api", "user", "-q", ".login").strip()
+    return {"url": url, "title": d["title"], "body": d["body"][:1200], "branch": d["headRefName"], "base": d["baseRefName"],
+            "mine": d["author"]["login"] == me}
+
+
+def linked_prs(item):
+    """PR urls Claude Code recorded in the job's own sessions: PRs the tab opened or worked on after it started."""
+    urls = set()
+    for tr in item["sessions"]:
+        if Path(tr).is_file():
+            with open(tr, "rb") as f:
+                urls |= {json.loads(l)["prUrl"] for l in f if l.startswith(b'{"type":"pr-link"')}
+    return urls
+
+
+def pr_job(w, pr):
+    """The job a PR belongs to -> (item, reason) or (None, reason). Known PRs match without a model call."""
+    jobs = [i for i in w["items"].values() if i.get("prs")]
+    hit = next((i for i in jobs if pr["url"] in i["prs"]), None)
+    if hit:
+        return hit, "same PR"
+    jobs = [i for i in jobs if i["state"] != "done"]
+    hit = next((i for i in jobs if pr["url"] in linked_prs(i)), None)
+    if hit:
+        return hit, "that tab already works on this PR"
+    if not jobs:
+        return None, "no open PR job"
+    payload = {"pr": {k: pr[k] for k in ("url", "title", "body", "branch", "base")},
+               "open_jobs": [{"id": i["id"], "title": i["title"], "goal": i["goal"], "prs": i["prs"]} for i in jobs]}
+    out, cost = model_call(PR_RULES, payload, PR_SCHEMA)
+    print(f"{time.strftime('%H:%M:%S')} pr job: {pr['url']} {out} ${cost:.4f}", flush=True)
+    return (next((i for i in jobs if i["id"] == out["job"]), None) if out["confident"] else None), out["reason"]
+
+
+def open_in_pr_space(command, cwd, title):
+    """New background tab in PR Replies, making the workspace (in the Work group) if it is gone. -> (workspace id, surface id)"""
+    def find(name):
+        tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
+        return next((ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == name), None)
+    ws = find(PR_SPACE)
+    out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", (ws or find(SCRATCH))["id"], "--working-directory", cwd,
+                       "--command", command, "--focus", "false")
+    m = re.search(SURFACE_ID, out)
+    if not m:
+        raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
+    surface = m.group(0)
+    if not ws:
+        checked_cmux("move-tab-to-new-workspace", "--surface", surface, "--title", PR_SPACE, "--focus", "false")
+        ws = find(PR_SPACE)
+        groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
+        group = next((g["ref"] for g in groups if g["name"] == PR_GROUP), None)
+        if group:
+            checked_cmux("workspace-group", "add", "--group", group, "--workspace", ws["ref"])
+    cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", title)
+    return ws["id"], surface
+
+
+def attach_pr_tabs(st):
+    """Put each new PR tab on the job it was opened for. By surface, so no model guesses it."""
+    live, ws_title = live_tabs(st), {r["id"]: r["title"] for r in st["regions"]}
+    with _work_lock:
+        w = load_work()
+        pending = w.get("pending_prs", {})
+        for surface in [k for k, i in pending.items() if i not in w["items"]]:
+            del pending[surface]
+        for tr, t in live.items():
+            item = w["items"].get(pending.get(t["id"]))
+            if item and t["agent"] == "claude":
+                del pending[t["id"]]
+                prev = owner_of(w, tr)
+                if prev:
+                    prev["sessions"].remove(tr)
+                item["sessions"].append(tr)
+                remember_tab(item, t, ws_title)
+                sender = w.get("pending_senders", {}).pop(t["id"], None)
+                if sender:
+                    add_sender(item, sender)
+        save_work(w)
+
+
+def pr_reply(text, pr, route=True):
+    """A reviewer's comment -> the tab already on that job, else a new tab in PR Replies."""
+    with _pr_lock:
+        attach_pr_tabs(state())
+        item, reason = pr_job(load_work(), pr) if route else (None, "you asked for a new tab")
+        if item and not item["sessions"]:
+            if time.time() - item["created"] < 180:
+                raise RuntimeError(f"the tab for {item['title']} is still starting; send this again in a minute")
+            with _work_lock:  # its tab was closed before the session started: start over
+                w = load_work()
+                del w["items"][item["id"]]
+                w["pending_prs"] = {s: i for s, i in w.get("pending_prs", {}).items() if i != item["id"]}
+                save_work(w)
+            item, reason = None, "its tab never started"
+        if item:
+            if time.time() - item.get("reopened", 0) < 60 and not any(tr in live_tabs(state()) for tr in item["sessions"]):
+                raise RuntimeError(f"the tab for {item['title']} is still starting; send this again in a minute")
+            r = deliver_to_item(item, text, None)
+            with _work_lock:
+                w = load_work()
+                w["items"][item["id"]]["prs"][pr["url"]] = pr["title"]
+                w["items"][item["id"]].update(state="active", updated=time.time())
+                save_work(w)
+            return {**r, "reason": reason, "item": item["id"], "item_title": item["title"], "key": None, "pr": pr["url"]}
+        CAPTURES.mkdir(parents=True, exist_ok=True)
+        brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{new_id()}-pr.md"
+        brief.write_text(PR_BRIEF.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), naming=PR_NAMING, sender=SENDER_STEP))
+        title = " ".join(re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", pr["title"]).split()[:7])
+        workspace, surface = open_in_pr_space(
+            f"{NEW_SESSION_COMMAND} {shlex.quote(f'PR reply: {text}{chr(10)*2}How to handle it: read {brief} and follow it.')}", str(Path.home()), title)
+        with _work_lock:
+            w = load_work()
+            item = {"id": new_id(), "title": title, "goal": f"Reviewer comments on \"{pr['title']}\" and its related PRs are settled and the PRs merge.",
+                    "people": [], "sources": [], "prs": {pr["url"]: pr["title"]}, "state": "active", "note": "", "next": "", "waits_on": "",
+                    "sessions": [], "new": True, "created": time.time(), "updated": time.time(), "group": ""}
+            w["items"][item["id"]] = item
+            w.setdefault("pending_prs", {})[surface] = item["id"]
+            save_work(w)
+        print(f"{time.strftime('%H:%M:%S')} pr reply: {pr['url']} -> new job {title!r} {surface}", flush=True)
+        return {"routed": "new", "message": f"New tab in {PR_SPACE}: {title}", "surface": surface, "workspace": workspace, "reason": reason,
+                "key": None, "pr": pr["url"], "job": item["id"]}
+
+
+def pr_tab_closable(t, now):
+    """Only a tab that has finished, asks nothing and has been quiet for a while. Unknown counts as busy."""
+    if t["status"] not in ("idle", "done", "waiting") or t["needs"] or t["docked"] or any(a["status"] == "running" for a in t["subagents"]) or not t["action"] or not t["turn_at"]:
+        return False
+    return now - datetime.fromisoformat(t["turn_at"].replace("Z", "+00:00")).timestamp() > PR_QUIET
+
+
+def close_merged_jobs():
+    """Close a job's tab once every PR it covers is merged or closed. The transcript stays, so a later comment reopens it."""
+    jobs = [i for i in load_work()["items"].values() if i.get("prs") and i["state"] != "done" and i["sessions"]
+            and time.time() - i["updated"] > PR_QUIET]  # a comment just delivered may not show in its tab yet
+    if not jobs:
+        return
+    st = state()
+    if st.get("error"):
+        return
+    live = live_tabs(st)
+    for item in jobs:
+        tabs = [live[tr] for tr in item["sessions"] if tr in live and live[tr]["status"] != "shell"]
+        if not all(pr_tab_closable(t, time.time()) for t in tabs):
+            continue
+        urls = set(item["prs"]) | linked_prs(item)
+        try:
+            if any(json.loads(gh("pr", "view", u, "--json", "state"))["state"] == "OPEN" for u in urls):
+                continue
+        except RuntimeError as e:  # one unreadable PR keeps its own tab open, not the others'
+            print(f"{time.strftime('%H:%M:%S')} pr job left open, {item['title']}: {e}", flush=True)
+            continue
+        with _pr_lock, _work_lock:
+            w = load_work()
+            it = w["items"].get(item["id"])
+            if not it or it["updated"] != item["updated"]:
+                continue  # a comment arrived while this looked
+            for t in tabs:
+                checked_cmux("close-surface", "--surface", t["id"], "--workspace", t["workspace"], "--force")
+            for u in urls:
+                it["prs"].setdefault(u, "")  # so a later comment on any of them finds this job
+            it.update(state="done", updated=time.time())
+            save_work(w)
+        print(f"{time.strftime('%H:%M:%S')} pr job finished, tab closed: {item['title']} ({len(urls)} PRs)", flush=True)
+
+
+PR_TREE_EVERY = 120  # seconds between GitHub reads for the PR trees
+PR_TREE_FIELDS = """url number title body state isDraft createdAt baseRefName headRefName reviewDecision
+ author{login} repository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
+PR_MENTION = re.compile(r"(?:([\w.-]+/[\w.-]+)(?:#|/pull/)|(?<![\w/&-])#)(\d+)\b")
+SHARED_BRANCH = re.compile(r"^((.*/)?(main|master|trunk)|([^/]+[-_])?(dev|develop|development|qa|uat|stage|staging|canary|prod|production)|(release|hotfix)[/-].*)$", re.I)
+_pr_trees = {}  # item id -> rows for the page, parents before children
+
+
+def pr_status(d):
+    if d["state"] != "OPEN":
+        return d["state"].lower()
+    roll = d["commits"]["nodes"] and d["commits"]["nodes"][0]["commit"]["statusCheckRollup"]
+    if d["isDraft"]:
+        return "draft"
+    if d["reviewDecision"] == "CHANGES_REQUESTED":
+        return "changes requested"
+    if roll and roll["state"] in ("FAILURE", "ERROR"):
+        return "checks failing"
+    return "approved" if d["reviewDecision"] == "APPROVED" else "waiting on review"
+
+
+def pr_tree(prs):
+    """GitHub records -> rows in tree order. link "built on": its base is the parent's branch, so the parent merges first (certain).
+    link "came from": its description names an earlier PR of the job (inferred)."""
+    prs = sorted(prs, key=lambda d: d["createdAt"])
+    parent, link = {}, {}
+
+    def under(d, up):  # is `up` already below `d`? then d cannot hang from it
+        while up:
+            if up["url"] == d["url"]:
+                return True
+            up = parent.get(up["url"])
+        return False
+    for d in prs:
+        below = [u for u in prs if u is not d and u["repository"] == d["repository"] and u["headRefName"] == d["baseRefName"]]
+        # a reused branch name: the open PR, else the newest. A shared branch heads release PRs, so it is not a stack.
+        up = None if SHARED_BRANCH.search(d["baseRefName"]) else max(below, key=lambda u: (u["state"] == "OPEN", u["createdAt"]), default=None)
+        if up and not under(d, up):
+            parent[d["url"]], link[d["url"]] = up, "built on"
+    for i, d in enumerate(prs):
+        if d["url"] in parent:
+            continue
+        for repo, n in PR_MENTION.findall(d["body"]):  # a bare #12 means this repo
+            repo = (repo or d["repository"]["nameWithOwner"]).lower()
+            up = next((u for u in prs[:i] if u["number"] == int(n) and u["repository"]["nameWithOwner"].lower() == repo), None)
+            if up and not under(d, up):
+                parent[d["url"]], link[d["url"]] = up, "came from"
+                break
+    rows = []
+
+    def walk(d, depth):
+        up = parent.get(d["url"])
+        rows.append({"url": d["url"], "number": d["number"], "repo": d["repository"]["nameWithOwner"].split("/")[1], "depth": depth,
+                     "title": re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", d["title"]), "status": pr_status(d), "link": link.get(d["url"]),
+                     "parent": up and up["number"], "waits": bool(up and link[d["url"]] == "built on" and up["state"] == "OPEN" and d["state"] == "OPEN")})
+        for c in prs:
+            if parent.get(c["url"]) is d:
+                walk(c, depth + 1)
+    for d in prs:
+        if d["url"] not in parent:
+            walk(d, 0)
+    return rows
+
+
+def refresh_pr_trees():
+    global _pr_trees
+    jobs = {i["id"]: set(i["prs"]) | linked_prs(i) for i in load_work()["items"].values() if i.get("prs") and i["state"] == "active"}
+    urls = sorted({u for us in jobs.values() for u in us})
+    if not urls:
+        _pr_trees = {}
+        return
+    q = "{viewer{login} " + " ".join(f"p{n}: resource(url:{json.dumps(u)}){{... on PullRequest{{{PR_TREE_FIELDS}}}}}" for n, u in enumerate(urls)) + "}"
+    out = subprocess.run(["/opt/homebrew/bin/gh", "api", "graphql", "-f", "query=" + q], capture_output=True, text=True, timeout=20)
+    data = json.loads(out.stdout or "{}").get("data")  # gh exits 1 when one PR is unreadable, but still prints the others
+    if not data:
+        raise RuntimeError(f"gh api graphql: {out.stderr.strip()[:200]}")
+    if out.returncode:
+        print(f"{time.strftime('%H:%M:%S')} pr tree: some PRs unreadable: {out.stderr.strip()[:200]}", flush=True)
+    me = data["viewer"]["login"]
+    got = {u: data[f"p{n}"] for n, u in enumerate(urls) if data[f"p{n}"] and (data[f"p{n}"].get("author") or {}).get("login") == me}
+    _pr_trees = {i: pr_tree(list({got[u]["url"]: got[u] for u in us if u in got}.values())) for i, us in jobs.items()}  # one row per PR
+
+
+def keep_pr_trees():
+    while True:
+        try:
+            refresh_pr_trees()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:  # the page keeps the last tree
+            print(f"{time.strftime('%H:%M:%S')} pr tree read failed: {e!r}"[:400], flush=True)
+        time.sleep(PR_TREE_EVERY)
+
+
+def keep_pr_jobs():
+    while True:
+        time.sleep(PR_CLOSE_EVERY)
+        try:
+            close_merged_jobs()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} pr job check failed: {e!r}"[:400], flush=True)
 
 
 # ---------- Work items: the durable unit of work; tabs are disposable workers attached to one ----------
@@ -1702,6 +2082,7 @@ def keep_work():
             if not load_work()["seeded"]:
                 continue
             st = state()
+            attach_pr_tabs(st)
             live, ws_title = live_tabs(st), {r["id"]: r["title"] for r in st["regions"]}
             with _work_lock:
                 w = load_work()
@@ -1711,6 +2092,7 @@ def keep_work():
                             remember_tab(item, live[tr], ws_title)
                 save_work(w)
                 taken = {tr for i in w["items"].values() for tr in i["sessions"]} | set(w["skip"])
+            taken |= {tr for tr, t in live.items() if t["id"] in w.get("pending_prs", {})}
             todo = []
             for tr, t in live.items():
                 if tr in taken:
@@ -1778,7 +2160,7 @@ def work_view(st):
             a = asking[0].get("action")
             nxt = (a and a.get("action")) or asking[0].get("ask") or nxt
         items.append({k: i[k] for k in ("id", "title", "goal", "people", "state", "note", "waits_on", "updated")} |
-                     {"group": i.get("group", ""), "asked_by": i.get("asked_by", [])[-3:]} |
+                     {"group": i.get("group", ""), "asked_by": i.get("asked_by", [])[-3:], "prs": _pr_trees.get(i["id"], [])} |
                      {"next": nxt, "needs": needs, "tabs": [t["id"] for t in tabs], "status": roll, "new": i.get("new", False),
                       "sessions": len(i["sessions"]), "resumable": any(m["agent"] == "claude" for m in i.get("meta", {}).values()),
                       "where": sorted({m["workspace_title"] for m in i.get("meta", {}).values() if m.get("workspace_title")})})
@@ -1837,13 +2219,26 @@ def resume(item_id, prompt="", transcript=None):
     if not metas:
         raise RuntimeError("no Claude session to resume on this item")
     tr, m = metas[0]
+    if item.get("prs"):
+        cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem}" + (f" {shlex.quote(prompt)}" if prompt else "")
+        workspace, surface = open_in_pr_space(cmd, m.get("cwd") or str(Path.home()), m["title"])
+        with _work_lock:
+            w = load_work()
+            w["items"][item_id].update(state="active", updated=time.time(), reopened=time.time())
+            save_work(w)
+        return {"workspace": workspace, "surface": surface, "title": m["title"], "workspace_title": PR_SPACE}
     tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))
     wss = {ws["id"]: ws for w in tree["windows"] for ws in w["workspaces"]}
-    ws = wss.get(m["workspace"]) or next(x for x in wss.values() if x["title"] == SCRATCH)
+    ws = wss.get(m["workspace"])
+    if not ws:  # its workspace was closed: open in Scratch, then the session files itself the way a new capture does
+        ws = next(x for x in wss.values() if x["title"] == SCRATCH)
+        rules = CAPTURE_RULES.split("2. ", 1)[1].split("\n3. ", 1)[0]
+        prompt = (f"This session was reopened in Scratch because its old workspace is gone. First file this tab:\n{rules}\n"
+                  f"Workspaces by group (ref | title | tabs):\n{capture_listing(tree)}\n\n{prompt}")
     cmd = f"{NEW_SESSION_COMMAND} --resume {Path(tr).stem}" + (f" {shlex.quote(prompt)}" if prompt else "")
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", m.get("cwd") or str(Path.home()),
                        "--command", cmd, "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     cmux("rename-tab", "--workspace", ws["id"], "--surface", surface.group(0), "--", m["title"])
@@ -1875,6 +2270,8 @@ def work_edit(body):
             b["people"] += [p for p in a["people"] if p not in b["people"]]
             b["sources"] = sorted(set(b["sources"]) | set(a["sources"]))
             b.setdefault("meta", {}).update(a.get("meta", {}))
+            if a.get("prs"):
+                b.setdefault("prs", {}).update(a["prs"])
             if b["state"] != "active" and a["state"] == "active":
                 b["state"] = "active"
             b.pop("new", None)
@@ -1949,6 +2346,8 @@ def deliver_to_item(item, text, key):
     tabs = sorted((live[tr] for tr in item["sessions"] if tr in live and live[tr]["status"] in rank and live[tr]["agent"] == "claude"),
                   key=lambda t: rank[t["status"]])
     note = f"New capture for this work ({item['title']}): {text}\nRead the source first if it has a link. {SENDER_STEP}\nThen continue."
+    if item.get("prs"):
+        note += f"\n{PR_NAMING}\nThis tab owns every PR of this job, so check the new comment against the other PRs before you change anything."
     with _work_lock:
         w = load_work()
         if key and key not in w["items"][item["id"]]["sources"]:
@@ -2063,6 +2462,16 @@ def redirect_capture(cid, to):
             raise RuntimeError(f"could not tell the old tab to ignore it: {out.stderr.strip()[:200]}")
     else:  # resumed or new: the tab exists only because of this capture
         checked_cmux("close-surface", "--surface", rec["surface"], "--workspace", rec["workspace"], "--force")
+    if rec.get("pr"):
+        with _work_lock:
+            w = load_work()
+            for i in w["items"].values():
+                if i["id"] != to and i.get("prs", {}).get(rec["pr"]):
+                    del i["prs"][rec["pr"]]
+            w.get("pending_prs", {}).pop(rec["surface"], None)
+            if rec.get("job") and rec["job"] != to:  # made only for this capture
+                w["items"].pop(rec["job"], None)
+            save_work(w)
     key = rec.get("key")
     if key:
         with _work_lock:
@@ -2084,6 +2493,12 @@ def redirect_capture(cid, to):
     else:
         item = load_work()["items"][to]
         r = {**deliver_to_item(item, rec["text"], key), "reason": "you moved it here", "item": item["id"], "item_title": item["title"], "key": key}
+        if rec.get("pr") and item.get("prs"):
+            r["pr"] = rec["pr"]
+            with _work_lock:
+                w = load_work()
+                w["items"][to]["prs"][rec["pr"]] = pr_info(rec["pr"])["title"]
+                save_work(w)
     row = {"id": new_id(), "at": time.time(), "text": rec["text"], "redirected_from": cid, **r}
     with _capture_lock, open(CAPTURE_LOG, "a") as f:
         f.write(json.dumps(row) + "\n")
@@ -2098,7 +2513,6 @@ DORMANT_DAYS = 5  # an item with no session activity for this long and no live t
 HOME = str(Path.home())
 NOISE_PATHS = ("/tmp/", "/private/tmp/", "/private/var/", f"{HOME}/.claude/projects/", f"{HOME}/.overworld/captures/")
 GENERIC_FILE_ITEMS = 6  # a file touched by more items than this (a global CLAUDE.md, MEMORY.md) links nothing
-PR_LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _facts_lock = threading.Lock()
 _facts = None
@@ -2447,15 +2861,6 @@ def ensure_folders():
     if not missing:
         return groups
     groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
-    # A new folder lands wherever cmux puts it: lay the sidebar out again as loose workspaces, then each folder in FOLDERS order.
-    tree = json.loads(cmux("--json", "--id-format", "both", "tree", "--all") or "{}")
-    refs = [ws["ref"] for w in tree.get("windows", [])[:1] for ws in w["workspaces"]]
-    by_name = {g["name"]: g for g in groups}
-    grouped = {r for g in groups for r in g["member_workspace_refs"]}
-    order = [r for r in refs if r not in grouped]
-    for g in [by_name[n] for n in FOLDERS if n in by_name] + [g for g in groups if g["name"] not in FOLDERS]:
-        order += [g["anchor_workspace_ref"]] + [r for r in refs if r in g["member_workspace_refs"] and r != g["anchor_workspace_ref"]]
-    cmux("reorder-workspaces", "--order", ",".join(order))
     return groups
 
 
@@ -2470,7 +2875,7 @@ def parking_pass(now=None):
     park = next(g for g in groups if g["name"] == PARKED)
     by_name = {g["name"]: g for g in groups}
     group_of = {ref: g for g in groups for ref in g["member_workspace_refs"]}
-    anchors = {g["anchor_workspace_ref"] for g in groups}
+    anchors = {g["anchor_workspace_ref"] for g in groups} - {None}  # cmux 2.0 folders have no header workspace
     agents, unread = agent_sessions(), notifications()
     state = load_json(PARK_STATE)
     for window in tree["windows"]:
@@ -2563,7 +2968,7 @@ def reopen_step(plan, sid):
     wss = [ws for w in json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))["windows"] for ws in w["workspaces"]]
     ws = next((x for x in wss if x["id"] == s.get("workspace")), None) or next(x for x in wss if x["title"] == SCRATCH)
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", cwd, "--command", cmd, "--focus", "false")
-    surface = re.search(r"[0-9A-F]{8}-[0-9A-F-]{27}", out)
+    surface = re.search(SURFACE_ID, out)
     if not surface:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     cmux("rename-tab", "--workspace", ws["id"], "--surface", surface.group(0), "--", s["title"])
@@ -2604,8 +3009,19 @@ class Handler(BaseHTTPRequestHandler):
             st["work"] = work_view(st) if st["regions"] else {"seeded": False, "items": [], "unsorted": [], "proposal": None}
             st["captures"] = recent_captures()
             st["steps"], st["steps_closed"] = steps.waiting(), steps.closed()
-            st["page"] = (HERE / "index.html").stat().st_mtime  # the page reloads itself when this changes
+            st["page"] = max(f.stat().st_mtime for f in (HERE / "index.html", HERE / "proto" / "list.html", HERE / "proto" / "common.js"))  # the pages reload themselves when this changes
             self._send(200, st)
+        elif self.path == "/api/rail":
+            try:
+                self._send(200, rail.read())
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
+                print(f"{time.strftime('%H:%M:%S')} rail failed: {e!r}"[:400], flush=True)
+                self._send(502, {"error": f"cmux did not answer: {e}"[:300]})
+        elif self.path.startswith("/tab_icons/"):
+            icon = tab_roles.PICTURES.get(self.path[len("/tab_icons/"):].removesuffix(".png"))
+            if not icon:
+                return self._send(404, {"error": "not found"})
+            self._send(200, icon.read_bytes(), "image/png")
         elif self.path.startswith("/api/action?surface="):
             # On demand, for the reply view on a session the background pass skips (not "your turn").
             surface = self.path.split("=", 1)[1]
@@ -2647,11 +3063,13 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self._send(404, {"error": "not found"})
             self._send(200, f.read_bytes(), "application/javascript" if f.suffix == ".js" else "text/html; charset=utf-8")
-        elif self.path in ("/", "/rings"):
-            # default view (Robert's pick 2026-11-27): Rings, distance = lanes; the earlier map lives at /classic
+        elif self.path in ("/", "/list"):
+            # default view (Robert's pick 2026-12-21): the ranked list; the map lives at /classic
+            self._send(200, (HERE / "proto" / "list.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/rings":
             self._send(200, (HERE / "proto" / "rings.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/m", "/m/"):
-            # phone view: your-turn queue with answer chips, then the other sessions by workspace
+            # phone view: the left rail with links into the cmux app, and the your-turn queue with answer chips
             self._send(200, (HERE / "mobile.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/classic", "/index.html"):
             self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -2695,7 +3113,7 @@ class Handler(BaseHTTPRequestHandler):
             # Tab -> its own new workspace (cmux creates it ungrouped), then into the group it was dropped on.
             out = cmux("--id-format", "both", "move-tab-to-new-workspace", "--surface", body["surface"], "--workspace", body["workspace"],
                        "--title", body["title"], "--focus", "false")
-            created = re.search(r"created_workspace=\S+ \(([0-9A-F-]{36})\)", out)
+            created = re.search(r"created_workspace=\S+ \((ws_[0-9a-f]{32})\)", out)
             if created and body.get("group"):
                 cmux("workspace-group", "add", "--group", body["group"], "--workspace", created.group(1))
         elif self.path == "/api/new-group":
@@ -2793,9 +3211,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    for name in ("CMUX_LAUNCH_CREDENTIAL", "CMUX_TUI_TERMINAL_ID"):  # the starting tab's identity; it stops working when that tab closes
+        os.environ.pop(name, None)
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)  # fails fast if another copy already holds the port
     PIDFILE.write_text(str(os.getpid()))
     print(f"Overworld on http://{HOST}:{PORT} (pid {os.getpid()})", flush=True)
+    threading.Thread(target=cmux2.run, args=(cmux2.start(),), daemon=True).start()
     threading.Thread(target=keep_workspace, daemon=True).start()
     threading.Thread(target=keep_actions, daemon=True).start()
     threading.Thread(target=keep_usage, daemon=True).start()
@@ -2803,5 +3224,8 @@ if __name__ == "__main__":
     threading.Thread(target=keep_came_from, daemon=True).start()
     threading.Thread(target=keep_asks, daemon=True).start()
     threading.Thread(target=keep_steps, daemon=True).start()
+    threading.Thread(target=keep_pr_jobs, daemon=True).start()
+    threading.Thread(target=keep_pr_trees, daemon=True).start()
     threading.Thread(target=keep_parking, daemon=True).start()
+    threading.Thread(target=tab_marks.Marks(cmux_raw).run, daemon=True).start()
     httpd.serve_forever()

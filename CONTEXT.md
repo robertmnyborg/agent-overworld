@@ -484,3 +484,113 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Bind host: `OVERWORLD_HOST` env var (default `127.0.0.1`, unchanged). For phone access later, start the server with `OVERWORLD_HOST=<tailscale ip>` once Tailscale is installed; nothing listens beyond localhost today.
 - Verified on the stubbed test server (`evals/test_server.py 7723`, run outside the sandbox) in the automation Chrome at 390x844 (mobile, touch): 33 your-turn cards, 11 with chips, 10 with a sender; page width 390 (no sideways scroll); chips 44px tall; one chip double-tap produced exactly one stubbed `/api/send` with the right surface and option text, card gone at once, count 33 -> 32, toast shown; a forced 502 brought the card back with the error and the draft; 0 console errors. Screenshots (local, `.shots/` is gitignored): `mobile-01-top.png`, `mobile-02-chip-armed.png`, `mobile-03-everything-else.png`, `mobile-04-dark-chips-sender.png`. Desktop `/` and `/classic` files untouched; `server.py` only gained the `/m` route and the host variable.
 - Not verified: a real phone (needs Tailscale), Safari/WebKit rendering, a send into a live session (deliberately not done). Live server not restarted: `/m` exists on it only after this branch merges and the server restarts.
+
+- 2026-12-15: resume() fix (69aa435). A work item's session reopened in Scratch when its last workspace was gone, with no filing step, so it stayed there (Help Aaron Request, reopened 12-14 12:15 by a capture). Now the resume prompt carries the capture filing rules + workspace listing. Server restarted (pid 32926). Not yet exercised on a live resume. Related gap: claude-multiplayer/trigger/watch.py ("!r" Slack trigger) never acks in Slack; waiting on Robert: (1) eyes on pickup + check when done, (2) eyes + "On it" reply, or (3) no ack.
+
+- 2026-12-16: island.lua was missing from the live checkout (it was only on the unmerged sync branch), so the Hammerspoon reload failed and opened its console. PR #32 merged it to main and main was merged into this branch. The capture box also lost the keyboard mid-sentence because island place() called show() on every size report, and show() makes the island the key window. PR #38 (merged) calls show() only when the island is not visible. Checked live with a test text box, not yet in a real capture.
+
+## 2026-12-18 (capture box: faster with Slack in front)
+- `~/.hammerspoon/init.lua` `hoverCopyLink`: after pressing L it checks the clipboard every 20 ms instead of waiting a fixed 0.6 s. With the click and clipboard stubbed: 0.44 s when the link lands after 0.08 s (was 0.95 s), still 0.95 s when the mouse is not on a message. Not yet verified with a real press in Slack; each press logs its waits to `~/.overworld/capture-timing.log`.
+- The 0.35 s before L stays: pressed before the menu opens, L is typed into the Slack message box.
+- Main cause of a slow box: `captureView:hswindow()` lists the windows of every running app, and its first call after a Hammerspoon start froze Hammerspoon 1.5 to 3 s before the box could draw. Now called only if the page reports no keyboard focus after 0.3 s. First open after a restart: 1.9 to 3.3 s before, 0.11 to 0.14 s after (2 restarts, 8 opens, typed key landed in the box each time). Not measured: whether that freeze also came back hours into a run. After 5 idle minutes it had not.
+- Tried and dropped: preloading a hidden box. The page was never the slow part.
+- `hammerspoon/island.lua` has the same `hswindow()` call when the island opens; not changed.
+- Testing: `hs -c` clients leave Hammerspoon's ipc "already recursing", which breaks opening the box from later test calls. Test from a temporary `dofile` line in init.lua instead, then restart Hammerspoon. Backup: `init.lua.bak-2026-12-18`.
+
+## 2026-12-21 (which tab do I go to: main vs spin-off)
+- Robert: hours after a /spinoff, "Deal Stage Audit" and "Weekly Deal Stage Audit" look like two equal tabs; he can't tell where new questions go. He asked for options.
+- Found: the child finished its brief (the Monday job), then kept taking new work (per-AE tabs, AE DMs) while the parent also took edits. Labels alone do not fix that; the child also needs a scope rule.
+- Trial labels applied by hand to that pair: "MAIN: Deal Stage Audit" and "↳ Monday run + AE DMs". Nothing else changed: spinoff.sh, the /spinoff skill, the status line and auto-name are as before. Auto-name would overwrite the labels.
+- Options given: A labels only; B labels + one front door (recommended); C no visible child tab. Robert picked B the same day.
+- Built B: `spinoff_role.py` (register / tell-main / done / hook), one file per spin-off in `~/.overworld/spinoffs/<session id>.json`. `spinoff.sh` labels the tabs and picks the child's session id, so the link does not depend on cmux tab ids, which change on relaunch. The status line shows the scope; a UserPromptSubmit hook repeats it every prompt; auto-name keeps the marks. Skill rules updated.
+- Verified live with a throwaway spin-off: labels, scope line, an out-of-scope request passed to MAIN, and "✓" after approval. Auto-name checked with stubs. Not tested: a real cmux relaunch, MAIN closed, `/clear` in a spin-off (new session id, so it loses its scope line).
+- Deal Stage Audit pair moved over: the Monday tab is "✓", MAIN owns the 5 unsent AE DMs (waiting on Robert).
+- Undo: remove the `spinoff_role.py hook` entry in `~/.claude/settings.json` (backup `settings.json.bak-2026-12-21-spinoff`).
+
+## 2026-12-21 (where PR reply tabs go)
+- Robert: "PR 634" and "PR 638" sat in Connect/Discover next to unrelated work; he proposed one space for all PR replies.
+- Cause: pr-autopilot sends a reviewer question it cannot settle to `/api/capture`. That opens or resumes a tab in Scratch, and the tab files itself by `FILING_STEP`, which only says "a workspace below fits", so it matched on product (Discover).
+- Trial, by hand: new workspace "PR Replies" in the Work group holding both tabs. No code changed, so the next PR tab still files by topic.
+- Also seen: 634 and 638 are one job (one-model reports). Both tabs are changing which earlier report a new one is compared with, and both PRs edit `coordinator.ts`.
+- Options given: A) PR Replies, one tab per PR; B) PR Replies, one tab per job, titled by the question, closed at merge (recommended); C) file by job, no PR space. Robert picked B the same day.
+
+## 2026-12-21 (PR Replies, one tab per job: built)
+- Robert picked one tab per job. `pr_reply()` in server.py handles notes about reviewer feedback on his own PRs; how it behaves is in README.md, checks are in `evals/test_pr_replies.py`.
+- A job is a work item with `prs` ({url: title}). Match order: PR already on a job, then PRs Claude Code recorded in the job's sessions (`pr-link` records), then one Haiku call (about $0.001).
+- Real-PR check: 638 and 639 matched 634's job; three unrelated PRs did not. Frontend 1386 was missed when only 634 was on the job, so a frontend half can open its own tab.
+- Not yet seen: a real reviewer comment arriving through it, and a real tab closing after a merge.
+- Live since 15:34 (PR #40, server restarted). 634, 638, 639, 642 and frontend 1386 are one job, "One-Model Reports", in the tab that had 634; the finished 638 tab was closed (resumable from its transcript). Job list backup: `~/.overworld/work.json.bak-2026-12-21-prs`.
+
+## 2026-12-21 (PR tree on a job, merge order in the autopilot)
+- Robert asked whether PR tabs should show parent and child like spin-offs, then said "both": the tree here, and a merge-order fix in pr-autopilot (its CONTEXT.md).
+- Not MAIN/↳ tabs: one tab owns the whole job. The tree is `pr_tree()` in server.py, drawn by `prTree()` in `proto/common.js`.
+- Checked on the real job: 7 (tools-discover-ops) > 634 > 638 > 1386, 639, and 642, the only one built on another's branch.
+- 2026-12-21, later: the tree is not visible to Robert yet. The pinned tab is on `/classic` (Galaxy), and the tree is only in the `proto/` views. He is also unsure about the Rings radar. Moved to the spin-off "Overworld main view" (`~/.overworld/handoffs/2026-12-21-overworld-main-view.md`); waits on his pick of a view there.
+
+## 2026-12-21 (main view: context board and a rough list)
+- `plans/main-view-context.html`: goals, jobs, questions, project questions, success signal and no-gos for the main view, in the format of a design team's context board Robert pointed to. Ends with how Galaxy, Rings, Village and the new list answer each question.
+- Rough candidate `proto/list.html`: the ask itself on each row, ranked by people involved, decisions, quick replies, longer work, then over 14 days and restarted sessions with no question recorded. PR count on the row, PR tree in the panel. Spin-off links are not shown yet.
+- Found: Galaxy's "Next need" opens a recent ask, not the oldest, and its Inbox shows ages from the last cmux relaunch (a 26-day ask reads "3d").
+- Same brief given blind to a second model (branch `proto/main-view-agy`).
+- Robert picked the list with a map one click away (over Village and a repaired Rings). `/` now serves `proto/list.html`; Galaxy stays at `/classic` ("Map"), Rings at `/rings`. The map now links back to the list; before, nothing led back, which is a likely reason the pinned tab kept ending up on `/classic` (not proven).
+- Added for it: "Came from" / "Spun off" on rows and in the shared panel; the list reloads itself when the page files change, never over a half-written reply; a verb pressed after a 5 s refresh now clears the ask at once in every `proto/` view.
+- Live 2026-12-21 (PR #42, server restarted): the pinned tab is on `http://127.0.0.1:7717/`. The second model's blind version was also a ranked list with the panel beside it, sorted mostly by age; copy in `.scratch/main-view-agy.html`. The second-model review found 8 bugs in the list, all fixed before merge.
+- Read back 2027-01-04: `verb` rows in `~/.overworld/view-log.jsonl` after an `open` / `list`, and asks waiting over 24h (24 of 27 on 2026-12-21, aim under 5). No verbs = the list did not help either.
+- Live 2026-12-21 19:27: PR #43 merged into main and into PR #39's branch (conflicts in FILING_STEP and the thread list resolved, both kept); server restarted from that branch.
+
+## 2026-12-21 (working mark on tabs)
+- Robert likes the ↳ and ✓ marks and asked for a symbol or animation while a tab is working.
+- Built `tab_marks.py`, a server thread: "⟳ " goes in front of the title while the agent works, and comes off when the turn ends or it needs him. Within about 3 s. `cmux()` strips the mark from every tree it returns, and `spinoff_role.py` and the action-rail sidebar strip it too, so names stay clean.
+- Not animated: cmux's own tab spinner is only wired to browser tabs (`isLoading` in `Workspace.swift`), a rename takes about 1.1 s, and each one adds a line to the event log the map reads statuses from.
+- Status source is `program_status.changed`, not hook events: hooks left finished tabs as "working" after a late SubagentStop ("MAIN: Ask the system" was one). The map's own `status()` still uses hooks.
+- Verified live with a throwaway session (on at start, off at end); `evals/test_tab_marks.py` covers mid-turn renames and log rotation. Not tested: Esc mid-turn, a cmux relaunch.
+- Undo: remove the `tab_marks` thread line in `server.py`, restart the server, and rename any tab still marked.
+- Later the same day: Robert found "⟳" too small. Now "🔄", about twice the size at the same tab font; the title is plain text, so one character cannot get its own size.
+- Then Robert asked for colored marks: finished spin-off "✅" (was "✓"), open spin-off "🌱" (was "↳"), in the titles, status line, skill text and left rail. While working, 🔄 goes in front of either one. `tab_marks.py` updates old marks it finds, because saved titles of closed tabs still carry them.
+- Then "🚨" for tabs that need him. Only while a session is stopped on a question or permission prompt. A finished reply that asks something gets none: 24 sessions had one open that night, so the alarm would sit on most tabs. The Overworld list covers those.
+- Robert then picked "🧵" for spin-offs over "🌱". Old 🌱 titles update themselves the same way.
+
+## 2026-12-22 (Branches: dot-and-branch view, experiment)
+- Robert asked to try a dot per heading with sessions and spin-offs branching off it. Built `proto/branches.html`, linked as "Branches" in the header of the list and `proto/` views. Two layouts on live data: Tree (folder > workspace > session > spin-off, left to right) and Burst (folder dot in the middle, sessions on both sides, workspace names on hover only).
+- A session that needs him opens the shared answer panel; any other click opens its tab. Plain shells are left out. A spin-off whose recorded link went stale (cmux restart) hangs from its workspace's MAIN tab.
+- Checked on the stubbed test server: 36 sessions, both layouts, light and dark, panel open, no sideways scroll, both click paths. Not tested: a real reply or tab jump from this view.
+- `/` is still the list. Open: Robert picks Tree, Burst or neither. Recommended: Tree, replacing `/classic` as the map.
+- Same day: Robert likes Burst (all visible without scrolling) and Tree's traces. Merged into one view in `proto/branches.html`; the two-layout switch is gone. Folder dots sit in the middle, curved lines run through named workspaces to sessions on both sides. It uses the fewest columns that fit the window, shrinking to 80% at most. No scroll with 36 sessions at 1480x950 (panel open or shut) and 1720x1250. Open: whether it replaces `/classic` as the map; the map also has drag, rename, close and auto-name, which this view lacks.
+- Same day: Robert wants the map's side pane in Branches. Any click now docks the session beside the map (`/api/dock`, as in Galaxy); the bar shows "Send back" and "Go to session" (undock, then focus it in its home workspace). The answer panel no longer opens on click, only with `n`. Below 760px per block, workspace names go back to hover only; shrink limit is now 70%. Checked at 740x1200 with simulated docking: open, two quick clicks (last wins), send back, go to, a failed open. Not yet run on a real session.
+
+## 2026-12-22 (capture guide)
+- `TRY-CAPTURE.md` on main updated for current behavior: set `FOLDERS` before the first server start (the server builds the sidebar and parks idle workspaces), the agent island menu bar item (ctrl+alt+cmd+I, how to turn it off), Cmd+V screenshots, current chip labels. Alert texts checked against main.
+- claude-setups holds a snapshot at `setups/robertmnyborg/files/overworld` (newer server.py than main, no guide). Install source for others stays this repo's main.
+
+## 2026-12-22 (renaming a tab after it moved)
+- A moved tab keeps its old workspace id in the environment, so `cmux rename-tab --surface` alone fails with "Tab not found". The capture filing step and PR naming text now say to pass `--workspace`, and `spinoff.sh` passes it for rename, send and focus (commit 542ed62, PR #39 branch; server restarted on it).
+- Checked with a real spin-off from a moved tab (the child was named and its command typed). Not checked: a new capture tab filing itself with the new text.
+
+## 2026-12-24 (moved to cmux 2.0, branch feat/cmux-2)
+- All cmux calls go through `~/Projects/cmux-addons/bin/cmux-compat`, which takes the 0.65 commands and runs the 2.0 ones. Tab ids are now `term_...`, workspace ids `ws_...`; the tab's own id is `$CMUX_TUI_TERMINAL_ID` (2.0 does not set `CMUX_SURFACE_ID`).
+- 2.0 no longer writes `~/.cmuxterm`. `cmux2.py` rebuilds the session and state records in `~/.overworld/cmux2` every 3 s from Claude Code's `~/.claude/sessions`, the tab id each process carries, and cmux's agent states. Saved ids were carried over once with `cmux2.py migrate` (backups: `~/.overworld/*.bak-cmux2-*`).
+- Status marks go only on tabs with a set name; marking an unnamed tab would freeze its automatic title.
+- `~/bin/claude-home` starts Claude through cmux 2.0's launcher, which adds the hooks that deliver messages between tabs. Sessions resumed before 15:47 on 2026-12-24 lack them until restarted.
+- cmux 2.0 queues a spin-off's report until MAIN's next prompt, and holds it for a person's approval when MAIN is in another workspace. `spinoff_role.py` says which happened.
+- Check before a server change: `CMUX_COMPAT_DRY=<file>` logs every change instead of making it.
+- Not tested live: dock and focus (they move Robert's focus), capture, park, resume.
+
+- 2026-12-24 (evening): dock, send back, focus, capture, park and resume tested live on cmux 2.0 with throwaway tabs. Fixed send back: cmux 2.0 closes a workspace when its only tab leaves, so send back now makes it again with its name and folder (was: dropped in Scratch).
+- 2026-12-24 20:15: `tab_icons.py` gives Claude tabs color icons (orange Claude, 🧵, ✅, with 🔄 / 🚨 badges) because cmux 2.0 turns emojis in names gray. Runs in the `tab_marks` thread; server restarted on it. Details and undo: `~/Projects/cmux-addons/CONTEXT.md`.
+
+- 2026-12-24 20:25: 🔄 / 🚨 are no longer put in tab names (cmux 2.0 drew 🔄 as a blank square). They show only as a badge on the tab icon; `tab_marks.py` cleans names that still have one.
+
+## 2026-12-24 (phone: the left rail on `/m`)
+- Done means: `/m` at 390x844 shows what waits first, then folders > workspaces > sessions with color marks, and tapping a session opens it in the cmux iPhone app.
+- The iPhone app cannot run cmux extensions, so the rail is a page: open the "Phone" tab (`http://localhost:7717/m`) in the Overworld workspace in the app. No Tailscale.
+- `rail.py` builds `/api/rail` with the desktop rail's order, folders and state rules (action-rail `src/main.ts`); change both together. Each row is a real `cmux://tab/<tab_ id>` link: the app ignores a script that changes the address.
+- `mobile.html` has two views: Sessions (the rail) and Answer (the open questions with chips, as before; each card title also opens its tab). Their counts differ on purpose: Sessions counts tabs stopped on input or finished and unread, as on the desktop; Answer counts every open question. The old read-only "Everything else" list is gone, the rail replaces it.
+- Differs from the desktop rail: every session shows, not only those in the open workspace; folding a folder on the phone stays on the phone.
+- Checked: `evals/test_rail.py`; on live data all 48 rows link to their own tab, page width 390, no row under 44px, light and dark. Screenshots in `.shots/rail-0*.png` (local). Live server restarted.
+- Not checked: the real iPhone. Waits on Robert: open the Phone tab in the app and tap a row. Also not checked: push alerts when a session needs him.
+- 2026-12-24 20:50: marks moved out of tab names into the tab icon (`tab_roles.py`, `tab_icons.py`); scripts still see "🧵 " / "✅ " through cmux-compat and `cmux2.snapshot()`. `/m` rows read model icon, status, kind, name. Layout and limits: `~/Projects/cmux-addons/CONTEXT.md`.
+
+## 2026-12-25 (feat/cmux-2 reviewed for merge)
+- Fixed: a tab whose agent exited mid-task kept its working icon when a new agent started there. `cmux2.py` now logs the exit (`evals/test_cmux2.py`).
+- This repo is public: keep names, Slack links and customer details out of CONTEXT.md. One such line was removed from the branch before its first push.
+- The branch also carries PR #39 (resume files itself out of Scratch, cothread goes to its owning tab).

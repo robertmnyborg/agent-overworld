@@ -33,6 +33,7 @@ class Handler(server.Handler):
 
 
 if __name__ == "__main__":
+    server.refresh_pr_trees()  # one GitHub read, so the PR trees show; the live server repeats it
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Overworld test copy on http://127.0.0.1:{PORT}, POSTs stubbed", flush=True)
     httpd.serve_forever()
