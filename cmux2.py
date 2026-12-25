@@ -12,6 +12,8 @@ import json, os, re, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tab_roles import icon_of, marked
+
 HOME = Path.home()
 COMPAT = os.environ.get("CMUX_BIN", str(HOME / "Projects/cmux-addons/bin/cmux-compat"))  # 0.65 commands on the 2.0 CLI
 CLI = "/Applications/cmux NIGHTLY.app/Contents/Resources/bin/cmux"
@@ -66,11 +68,16 @@ def agy_sessions(snapshot):
     return out
 
 
-def snapshot():
+def snapshot(raw=False):
+    """cmux's state. Tab names carry their 🧵 / ✅ unless raw (tab_roles.py)."""
     out = subprocess.run([CLI, "session", "snapshot", "--json"], capture_output=True, text=True, timeout=15)
     if out.returncode:
         raise RuntimeError(f"cmux snapshot: {out.stderr.strip()[:200]}")
-    return json.loads(out.stdout)
+    snap = json.loads(out.stdout)
+    if not raw:
+        for t in snap["tabs"]:
+            t["name"] = marked(t["name"], icon_of(t))
+    return snap
 
 
 def write(name, data):

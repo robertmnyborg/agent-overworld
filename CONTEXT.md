@@ -588,3 +588,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Differs from the desktop rail: every session shows, not only those in the open workspace; folding a folder on the phone stays on the phone.
 - Checked: `evals/test_rail.py`; on live data all 48 rows link to their own tab, page width 390, no row under 44px, light and dark. Screenshots in `.shots/rail-0*.png` (local). Live server restarted.
 - Not checked: the real iPhone. Waits on Robert: open the Phone tab in the app and tap a row. Also not checked: push alerts when a session needs him.
+- 2026-12-24 20:50: marks moved out of tab names into the tab icon (`tab_roles.py`, `tab_icons.py`); scripts still see "🧵 " / "✅ " through cmux-compat and `cmux2.snapshot()`. `/m` rows read model icon, status, kind, name. Layout and limits: `~/Projects/cmux-addons/CONTEXT.md`.

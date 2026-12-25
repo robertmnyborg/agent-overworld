@@ -1,16 +1,14 @@
-"""Give each Claude tab a color icon: the orange Claude mark, or its 🧵 / ✅, with a small 🔄 / 🚨 while it works or waits.
+"""Give each Claude or Antigravity tab the color icon that says how it is doing, left of its name (tab_roles.py).
 
-cmux 2.0 paints tab names and its own Claude mark in one color, so emojis in a name turn gray; a tab's own icon keeps its colors.
-The emojis stay in the names too: the iPhone app shows names, not tab icons. An icon Robert picked himself is never replaced.
-The pictures in tab_icons/ come from `swift tab_icons/make.swift tab_icons`.
+An icon Robert picked himself is never replaced.
+The pictures come from `swift tab_icons/make.swift tab_icons`.
 """
-import base64, hashlib, json, os, socket, subprocess, tempfile
+import base64, json, os, socket, subprocess, tempfile
 from pathlib import Path
 
 import cmux2
+from tab_roles import FILES, ICONS, NAME, icon_of, kind, split
 
-FILES = {f.stem: f for f in (Path(__file__).resolve().parent / "tab_icons").glob("*.png")}
-ICONS = {name: f"image:sha256-{hashlib.sha256(f.read_bytes()).hexdigest()}" for name, f in FILES.items()}
 SOCKET = os.environ.get("CMUX_TUI_SOCKET") or str(Path(tempfile.gettempdir()) / f"cmux-tui-{os.getuid()}" / "cmux-app-nightly.sock")
 
 
@@ -26,26 +24,32 @@ def upload():
             raise RuntimeError(f"cmux did not store {name}: {str(reply)[:200]}")
 
 
-def wanted(name, state):
-    role = "spinoff" if "🧵" in name[:5] else "done" if "✅" in name[:5] else "claude"
-    return ICONS[f"{role}-{state}" if state else role]
-
-
 def changes(snap, status):
-    """(tab id, icon or None to remove ours) for each tab that shows the wrong icon."""
-    claude = {a["terminal_id"] for a in snap["agents"] if (a.get("extra") or {}).get("agent") == "claude"}
-    ours = set(ICONS.values())
+    """The cmux arguments that put each tab's icon and name right. Takes a raw snapshot."""
+    runs = {a["terminal_id"]: (a.get("extra") or {}).get("agent") for a in snap["agents"]}
     for t in snap["tabs"]:
-        now = (t.get("extra") or {}).get("icon")
-        if now and now not in ours:
+        now = icon_of(t)
+        if now and now not in NAME:
             continue
-        want = wanted(t["name"] or "", status.get(t["content_id"])) if t["content_id"] in claude else None
+        in_name, bare = split(t["name"] or "")
+        was, role = kind(now)
+        role = in_name or role
+        model, state = runs.get(t["content_id"]), status.get(t["content_id"])
+        if model not in ("claude", "agy"):
+            if not role:
+                if now:
+                    yield ["tab", t["id"], "update", "--clear-icon"]
+                continue
+            model, state = was or "claude", None
+        want = ICONS[model + (f"-{role}" if role else "") + (f"+{state}" if state else "")]
         if want != now:
-            yield t["id"], want
+            yield ["tab", t["id"], "update", "--icon", want]
+        if in_name and bare:  # after the icon, so the mark is never lost in between
+            yield ["tab", t["id"], "rename", "--name", bare]
 
 
 def paint(status):
-    for tab, icon in changes(cmux2.snapshot(), status):
-        r = subprocess.run([cmux2.CLI, "tab", tab, "update", *(["--icon", icon] if icon else ["--clear-icon"])], capture_output=True, text=True, timeout=15)
+    for args in changes(cmux2.snapshot(raw=True), status):
+        r = subprocess.run([cmux2.CLI, *args], capture_output=True, text=True, timeout=15)
         if r.returncode:
-            raise RuntimeError(f"icon of {tab}: {(r.stderr or r.stdout).strip()[:200]}")
+            raise RuntimeError(f"cmux {' '.join(args)}: {(r.stderr or r.stdout).strip()[:200]}")

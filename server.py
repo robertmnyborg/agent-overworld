@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import cmux2, rail, steps, tab_icons, tab_marks
+import cmux2, rail, steps, tab_marks, tab_roles
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
@@ -3018,7 +3018,7 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"{time.strftime('%H:%M:%S')} rail failed: {e!r}"[:400], flush=True)
                 self._send(502, {"error": f"cmux did not answer: {e}"[:300]})
         elif self.path.startswith("/tab_icons/"):
-            icon = tab_icons.FILES.get(self.path[len("/tab_icons/"):].removesuffix(".png"))
+            icon = tab_roles.PICTURES.get(self.path[len("/tab_icons/"):].removesuffix(".png"))
             if not icon:
                 return self._send(404, {"error": "not found"})
             self._send(200, icon.read_bytes(), "image/png")

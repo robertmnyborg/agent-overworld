@@ -1,4 +1,4 @@
-"""Badge a tab's icon with 🔄 while its agent is working and 🚨 while it is stopped on a question or permission (tab_icons.py).
+"""Keep tab icons (tab_icons.py) and names right.
 
 The marks used to go in the title. cmux 2.0 draws titles in one color, so 🔄 became a blank square there; titles that still have one are cleaned.
 

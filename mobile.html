@@ -49,6 +49,7 @@ nav button[aria-pressed="true"]{background:var(--card);color:var(--fg);box-shado
 .legend{display:flex;gap:14px;margin:0 0 6px;color:var(--mut);font-size:12px}
 .dot{flex:none;display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c)}
 .legend .dot{width:8px;height:8px;margin-right:5px}
+.legend img{width:14px;height:14px;margin-right:5px;vertical-align:-2px}
 .needs{--c:#EA6767}.turn{--c:#F69400}.working{--c:#04D2C6}.stale,.idle{--c:#8E8E9C}
 a.s{display:flex;align-items:center;gap:9px;min-height:44px;padding:6px 10px;margin:0 0 3px;border-radius:9px;color:var(--mut);text-decoration:none;
   touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -90,7 +91,7 @@ a.wsname span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:now
 <nav aria-label="View"><button type="button" id="v-rail">Sessions</button><button type="button" id="v-answer">Answer</button></nav>
 <main id="rail">
 <h2 id="waith">Waiting on you</h2>
-<div class="legend"><span><i class="dot needs"></i>input</span><span><i class="dot turn"></i>your turn</span><span><i class="dot working"></i>working</span></div>
+<div class="legend"><span><img src="/tab_icons/blocked.png" alt="">input</span><span><i class="dot turn"></i>your turn</span><span><img src="/tab_icons/working.png" alt="">working</span></div>
 <div id="waiting"></div>
 <h2>Folders</h2>
 <div id="tree"></div>
@@ -228,12 +229,9 @@ function askCard(s, sender) {
 
 const link = (cls, kind, id) => { const a = el("a", cls); a.href = `cmux://${kind}/${id}`; return a; };
 const LOUD = { needs: 1, turn: 1 };
-const icon = s => {
-  const role = s.role === "spinoff" || s.role === "done" ? s.role : "claude";
-  const i = el("img"); i.alt = { spinoff: "spin-off", done: "finished spin-off", claude: "Claude" }[role];
-  i.src = `/tab_icons/${role}${s.state === "needs" ? "-blocked" : s.state === "working" ? "-working" : ""}.png`;
-  return i;
-};
+// A row reads left to right: model, then how the session is doing and what kind it is, then its name.
+const ALT = { claude: "Claude", agy: "Antigravity", spinoff: "spin-off", done: "finished spin-off", working: "working", blocked: "needs input" };
+const pic = name => { const i = el("img"); i.alt = ALT[name]; i.src = `/tab_icons/${name}.png`; return i; };
 
 // what the session wants: the worked-out ask when there is one, else its last words.
 // Without a turn_role the recap was read off the screen, which is mostly status lines.
@@ -242,15 +240,17 @@ const words = s => { const t = byTerm[s.terminal]; return t ? ((t.needs && t.act
 function sessionRow(s, inWaiting) {
   const loud = LOUD[s.state];
   const a = link(`s ${s.state}${loud ? " loud" : ""}${!inWaiting && s.role && s.role !== "main" ? " spin" : ""}`, "tab", s.tab);
-  a.append(el("i", "dot"));
-  if (s.role || s.agent === "claude") a.append(icon(s));
+  if (s.agent === "claude" || s.agent === "agy") a.append(pic(s.agent));
+  if (s.state === "working") a.append(pic("working"));
+  if (s.state === "needs") a.append(pic("blocked"));
+  if (s.state === "turn") a.append(el("i", "dot"));
+  if (s.role === "spinoff" || s.role === "done") a.append(pic(s.role));
   if (s.role === "main") a.append(el("span", "main", "MAIN"));
   const body = el("span", "body");
   body.append(el("span", "name", s.name));
   const line = inWaiting ? s.ws_name : loud ? words(s) : "";
   if (line) body.append(el("span", "sub", line));
   a.append(body);
-  if (s.state === "needs") a.append(el("span", "tag", "input"));
   if (s.state === "stale") a.append(el("span", "age", "stalled?"));
   if (inWaiting) a.append(el("span", "age", ago(s.at)));
   return a;
