@@ -20,7 +20,7 @@ const tap = async sel => {
   const p = await run(`(() => { const r = (${sel}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
 };
-const wide = `document.documentElement.scrollWidth`;
+const wide = `Math.max(document.documentElement.scrollWidth, document.getElementById("page").scrollWidth)`;
 let bad = 0; const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "FAIL", what, ok ? "" : got); bad += !ok; };
 try {
   await send("Runtime.enable"); await send("Page.enable");
@@ -33,14 +33,14 @@ try {
   check(codes.every(c => c === 200), `every session's conversation loads (${codes.length})`, codes.join());
   check((await fetch(BASE + "/api/thread?surface=--help")).status === 400, "a bad session id is refused");
   check(await run(`[...document.querySelectorAll("#rail a.s")].every(a => /^#s=term_[0-9a-f]{32}$/.test(a.getAttribute("href")))`), "every row opens inside the page");
-  await run(`scrollTo(0, 260)`); await sleep(100);
+  await run(`document.getElementById("page").scrollTop = 260`); await sleep(100);
   const row = `[...document.querySelectorAll("#rail a.s")].find(a => { const y = a.getBoundingClientRect().y; return y > 200 && y < 700 && a.querySelector('img[alt="Claude"]'); })`;
-  const at = await run("scrollY"), name = await run(`${row}.querySelector(".name").textContent`);
+  const at = await run(`document.getElementById("page").scrollTop`), name = await run(`${row}.querySelector(".name").textContent`);
   await tap(row);
   await until(`document.querySelectorAll(".msg, .screen").length`, "the conversation"); await sleep(300);
   check(await run(`document.querySelector("#shead h1").textContent`) === name, "the header names the tapped session");
   check(await run(`document.getElementById("rail").hidden && !document.getElementById("compose").hidden`), "the list gives way to the session");
-  check(await run(`innerHeight + scrollY > document.documentElement.scrollHeight - 4`), "it opens at the newest message");
+  check(await run(`(p => p.clientHeight + p.scrollTop > p.scrollHeight - 4)(document.getElementById("page"))`), "it opens at the newest message");
   check(await run(wide) === 390, "nothing runs off the side", await run(wide));
   await shot("session");
   check(await run(`!document.querySelector('#session a[href^="cmux:"]') && !!document.querySelector(".sinfo button")`), "Open on the Mac is a button, not a link");
@@ -55,21 +55,21 @@ try {
   }
   await tap(`document.querySelector("a.back")`); await sleep(300);
   check(await run(`!document.getElementById("rail").hidden && document.getElementById("session").hidden`), "Sessions goes back to the list");
-  check(Math.abs(await run("scrollY") - at) < 3, "at the same place", await run("scrollY") + " vs " + at);
+  check(Math.abs(await run(`document.getElementById("page").scrollTop`) - at) < 3, "at the same place", await run(`document.getElementById("page").scrollTop`) + " vs " + at);
   await shot("list");
   await run(`document.getElementById("v-branches").click()`); await sleep(200);
   check(await run(`document.querySelectorAll("#trees a").length`) === await run(`document.querySelectorAll("#tree a.s").length`), "Branches shows every session the list shows");
   check(await run(`new Set([...document.querySelectorAll("#trees a")].map(a => a.getAttribute("href"))).size === document.querySelectorAll("#trees a").length`), "each once");
   check(await run(wide) === 390 && await run(`[...document.querySelectorAll("#trees a")].every(a => a.offsetHeight >= 44)`), "Branches fits the screen, rows tall enough to tap");
   await shot("branches");
-  await run(`scrollTo(0, 500)`); await sleep(100);
-  const limb = `[...document.querySelectorAll("#trees a")].find(a => a.getBoundingClientRect().y > 300)`, limbName = await run(`${limb}.textContent`), was = await run("scrollY");
+  await run(`document.getElementById("page").scrollTop = 500`); await sleep(100);
+  const limb = `[...document.querySelectorAll("#trees a")].find(a => a.getBoundingClientRect().y > 300)`, limbName = await run(`${limb}.textContent`), was = await run(`document.getElementById("page").scrollTop`);
   await tap(limb); await until(`document.querySelector("#shead h1")?.textContent === ${JSON.stringify(limbName)}`, "a session from Branches"); await sleep(500);
   check(await run(`document.querySelector("a.back").textContent`) === "Branches", "its way back says Branches");
   await tap(`document.querySelector("a.back")`); await sleep(300);
-  check(await run(`!document.getElementById("branches").hidden`) && Math.abs(await run("scrollY") - was) < 3, "back in Branches at the same place");
-  await run(`scrollTo(0, 1100)`); await sleep(100); await shot("branches2");
-  await run(`document.getElementById("v-answer").click()`); await run("scrollTo(0,0)"); await sleep(200);
+  check(await run(`!document.getElementById("branches").hidden`) && Math.abs(await run(`document.getElementById("page").scrollTop`) - was) < 3, "back in Branches at the same place");
+  await run(`document.getElementById("page").scrollTop = 1100`); await sleep(100); await shot("branches2");
+  await run(`document.getElementById("v-answer").click()`); await run(`document.getElementById("page").scrollTop = 0`); await sleep(200);
   if (await run(`document.querySelectorAll(".ask a.t").length`)) {
     await tap(`document.querySelector(".ask a.t")`); await until(`document.querySelectorAll(".msg, .screen").length`, "a session from Answer");
     await run("history.back()"); await sleep(300);
