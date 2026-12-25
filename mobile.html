@@ -6,12 +6,12 @@
 <style>
 :root{--ui:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,Menlo,monospace;
   --bg:#FAF9F5;--head:rgba(250,249,245,.96);--card:#FFFFFF;--line:#E8E6DC;--fg:#141413;--mut:#6F6E68;--chip:#F0EEE6;
-  --hot:#3F6F9F;--onhot:#FFFFFF;--good:#5F7A45;--warn:#A33B4C;--work:#2F7F86}
+  --hot:#3F6F9F;--onhot:#FFFFFF;--limb:#BDB9AB;--good:#5F7A45;--warn:#A33B4C;--work:#2F7F86}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#1A1A18;--head:rgba(26,26,24,.96);--card:#242421;--line:#3A3A36;--fg:#F2F0E8;--mut:#A8A69E;--chip:#2E2E2A;
-  --hot:#8DB4DC;--onhot:#141413;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}}
+  --hot:#8DB4DC;--onhot:#141413;--limb:#55554F;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}}
 :root[data-theme="dark"]{--bg:#1A1A18;--head:rgba(26,26,24,.96);--card:#242421;--line:#3A3A36;--fg:#F2F0E8;--mut:#A8A69E;--chip:#2E2E2A;
-  --hot:#8DB4DC;--onhot:#141413;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}
+  --hot:#8DB4DC;--onhot:#141413;--limb:#55554F;--good:#A9C08A;--warn:#E68A99;--work:#7CC6CC}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--ui);-webkit-text-size-adjust:100%}
@@ -80,6 +80,24 @@ details.folder .w{padding-left:12px}
 .ask a.t{display:flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none}
 .ask a.t::after{content:"Open";margin-left:auto;padding-left:10px;color:var(--hot);font-size:14px}
 .held{margin:0 0 8px;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+.tree{position:relative;margin:0 0 26px}
+.tree svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.limb{fill:none;stroke:var(--limb);stroke-width:1.5}.limb.spin{stroke:var(--mut);stroke-dasharray:3 3}
+.joint{fill:var(--limb)}.root{fill:var(--fg)}
+.tree h3,.tree .ws,.tree a{position:absolute;right:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree h3{left:32px;top:0;font-size:17px;line-height:26px;font-weight:650}
+.tree h3 span{margin-left:8px;color:var(--mut);font-size:13px;font-weight:400}.tree h3 .hot{color:var(--c);font-weight:600}
+.tree .ws{color:var(--mut);font-size:13px;line-height:26px}
+.tree a{height:44px;line-height:44px;padding:0 8px 0 24px;border-radius:9px;color:var(--mut);font-size:15px;text-decoration:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tree a::before{content:"";position:absolute;left:5px;top:16px;width:12px;height:12px;box-sizing:border-box;border-radius:50%;border:2px solid var(--mut);background:var(--bg)}
+.tree a.kid::before{left:6px;top:17px;width:10px;height:10px}
+.tree a.asks,.tree a.busy{color:var(--fg)}.tree a.asks{font-weight:600}
+.tree a.asks::before,.tree a.busy::before{border-color:var(--c);background:var(--c)}
+.asks,.hot{--c:#C96F00}.busy{--c:#2F7FC4}
+@media (prefers-color-scheme:dark){.asks,.hot{--c:#F0A64B}.busy{--c:#6FAEE8}}
+.tree a:active{background:var(--chip)}.tree a:focus-visible{outline:2px solid var(--hot);outline-offset:-2px}
+.legend .ring{display:inline-block;width:8px;height:8px;box-sizing:border-box;border-radius:50%;border:2px solid var(--mut);margin-right:5px}
+.legend .dash{display:inline-block;width:16px;border-top:2px dashed var(--mut);margin-right:5px;vertical-align:3px}
 #shead{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 #shead a.back{flex:none;display:flex;align-items:center;min-height:44px;margin:-10px 0 -10px -16px;padding:0 10px 0 16px;color:var(--hot);font-size:16px;font-weight:600;text-decoration:none;touch-action:manipulation}
 #shead a.back::before{content:"";width:9px;height:9px;margin-right:6px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg)}
@@ -109,13 +127,17 @@ details.folder .w{padding-left:12px}
 <body>
 <header><h1 id="htitle">Overworld</h1><div id="shead" hidden></div><span id="fresh"></span></header>
 <p id="err" hidden></p>
-<nav id="views" aria-label="View"><button type="button" id="v-rail">Sessions</button><button type="button" id="v-answer">Answer</button></nav>
+<nav id="views" aria-label="View"><button type="button" id="v-rail">Sessions</button><button type="button" id="v-branches">Branches</button><button type="button" id="v-answer">Answer</button></nav>
 <main id="rail">
 <h2 id="waith">Waiting on you</h2>
 <div class="legend"><span><img src="/tab_icons/blocked.png" alt="">input</span><span><i class="dot turn"></i>your turn</span><span><img src="/tab_icons/working.png" alt="">working</span></div>
 <div id="waiting"></div>
 <h2>Folders</h2>
 <div id="tree"></div>
+</main>
+<main id="branches" hidden>
+<div class="legend" style="margin:16px 0 18px"><span><i class="dot asks"></i>needs you</span><span><i class="dot busy"></i>working</span><span><i class="ring"></i>quiet</span><span><i class="dash"></i>spin-off</span></div>
+<div id="trees"></div>
 </main>
 <main id="answer" hidden>
 <h2>Open questions</h2>
@@ -131,6 +153,7 @@ details.folder .w{padding-left:12px}
 // with a way back to the list. The cmux app may show this page as a picture streamed from the Mac's browser: a cmux:// link tapped there
 // opens on the Mac, so rows are not cmux:// links. Loaded by the phone itself, a session also offers one, as a real link (the app
 // ignores a script that changes the address).
+// Branches: the desktop map (proto/branches.html) on one side of its trunk, so names fit; "needs you" is an open question, as there.
 // Answer: the open questions. It reads the same /api/state and /api/triage the desktop pages read, and answers through the same
 // /api/send call as the desktop answer chips. A chip needs two taps (arm, then send), like the desktop chips.
 const POLL = 5000, DAY = 86400e3;
@@ -319,6 +342,70 @@ function renderRail() {
 addEventListener("pointerdown", () => { pressing = true; });
 for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 400));
 
+// ---- branches: folder > workspace > session > spin-off ----
+const SVG = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const openAsks = () => last.st.regions.flatMap(r => r.sessions).filter(s => s.needs && !hiddenBy(s, last.triage));
+let branched = "";
+
+// a spin-off hangs from its parent in the same workspace; cmux gives tabs new ids when it restarts, so an old link falls back to MAIN
+function lineage(sessions, parentOf) {
+  const nodes = new Map(sessions.map(s => [s.terminal, { s, kids: [] }])), tops = [], rows = [], seen = new Set();
+  const lead = sessions.find(s => s.role === "main");
+  for (const n of nodes.values()) {
+    const spin = n.s.role === "spinoff" || n.s.role === "done";
+    const up = nodes.get(parentOf.get(n.s.terminal)) || (spin && lead ? nodes.get(lead.terminal) : null);
+    (up && up !== n ? up.kids : tops).push(n);
+  }
+  const walk = (n, depth, up) => { if (seen.has(n)) return; seen.add(n); Object.assign(n, { depth, up }); rows.push(n); n.kids.forEach(k => walk(k, depth + 1, n)); };
+  tops.forEach(n => walk(n, 0, null));
+  nodes.forEach(n => walk(n, 0, null));  // two sessions named as each other's parent still show
+  return rows;
+}
+
+function tree(f, asks) {
+  const box = el("section", "tree"), svg = SVG("svg", {}), X = 12, WX = 34, SX = 46, all = f.workspaces.flatMap(w => w.sessions);
+  const needs = all.filter(s => asks.has(s.terminal) || s.state === "needs").length;
+  const head = el("h3", null, f.name);
+  head.append(el("span", needs ? "hot" : "", needs ? `${needs} need${needs > 1 ? "" : "s"} you` : "nothing needed"));
+  box.append(svg, head);
+  let y = 34, end = 13;
+  for (const w of f.workspaces) {
+    const label = el("div", "ws", w.name), wy = y + 13;
+    label.style.cssText = `left:${WX + 10}px;top:${y}px`;
+    box.append(label);
+    svg.append(SVG("path", { class: "limb", d: `M${X},${wy - 10}Q${X},${wy} ${X + 10},${wy}H${WX}` }), SVG("circle", { class: "joint", cx: WX, cy: wy, r: 3.5 }));
+    end = wy - 10; y += 26;
+    for (const n of w.rows) {
+      n.x = SX + 11 + n.depth * 20; n.y = y + 22;
+      const from = n.up || { x: WX, y: wy };
+      svg.append(SVG("path", { class: "limb" + (n.up ? " spin" : ""), d: `M${from.x},${from.y}V${n.y - 8}Q${from.x},${n.y} ${from.x + 8},${n.y}H${n.x}` }));
+      const needy = asks.has(n.s.terminal) || n.s.state === "needs", busyNow = !needy && n.s.state === "working";
+      const a = open(`${needy ? "asks" : busyNow ? "busy" : ""}${n.up ? " kid" : ""}`, n.s.terminal);
+      a.textContent = n.s.name; a.style.cssText = `left:${n.x - 11}px;top:${y}px`;
+      a.setAttribute("aria-label", `${n.s.name}, ${needy ? "needs you" : busyNow ? "working" : "quiet"}${n.up ? `, spin-off of ${n.up.s.name}` : ""}, in ${w.name}`);
+      box.append(a);
+      y += 44;
+    }
+    y += 6;
+  }
+  svg.prepend(SVG("path", { class: "limb", d: `M${X},13V${end}` }));
+  svg.append(SVG("circle", { class: "root", cx: X, cy: 13, r: 8 }));
+  box.style.height = y + "px";
+  return box;
+}
+
+function renderBranches() {
+  if (!rail || !last || pressing) return;
+  const parentOf = new Map(last.st.edges.map(e => [e.child, e.parent])), asks = new Set(openAsks().map(s => s.id));
+  const folders = rail.tree.map(e => e.workspaces ? e : { id: e.id, name: e.name, workspaces: [e] })
+    .map(f => ({ name: f.name, workspaces: f.workspaces.filter(w => w.sessions.length).map(w => ({ name: w.name, sessions: w.sessions, rows: lineage(w.sessions, parentOf) })) }))
+    .filter(f => f.workspaces.length);
+  const now = JSON.stringify(folders.map(f => [f.name, f.workspaces.map(w => [w.name, w.rows.map(n => [n.s.terminal, n.s.name, n.s.state === "needs", n.s.state === "working", n.depth, asks.has(n.s.terminal)])])]));
+  if (now === branched) return;
+  branched = now;
+  $("trees").replaceChildren(...folders.map(f => tree(f, asks)));
+}
+
 // ---- one session, opened from the list ----
 let cur = null, listAt = 0;  // cur: { id, data, sending, shown }
 const rowOf = id => rail && rail.tree.flatMap(e => e.workspaces || [e]).flatMap(w => w.sessions).find(s => s.terminal === id);
@@ -354,7 +441,7 @@ function message(m) {
 }
 
 function drawHead() {
-  const s = rowOf(cur.id), back = el("a", "back", "Sessions"), h = $("shead");
+  const s = rowOf(cur.id), back = el("a", "back", VIEWS[tabShown]), h = $("shead");
   back.href = "#";
   h.replaceChildren(back);
   if (s) {
@@ -438,22 +525,23 @@ function route() {
   if (id && !was) listAt = scrollY;
   cur = id ? { id, data: null, sending: [], shown: "" } : null;
   for (const [n, on] of [["htitle", !id], ["shead", id], ["fresh", !id], ["views", !id], ["session", id], ["compose", id]]) $(n).hidden = !on;
-  if (!id) { view(tabShown); renderRail(); if (was) scrollTo(0, listAt); return; }
-  $("rail").hidden = $("answer").hidden = true;
+  if (!id) { view(tabShown); renderRail(); renderBranches(); if (was) scrollTo(0, listAt); return; }
+  for (const v in VIEWS) $(v).hidden = true;
   $("ctext").value = drafts[id] || ""; growReply();
   drawSession(true); loadSession(true);
 }
 addEventListener("hashchange", route);
 setInterval(() => { if (cur && !document.hidden && (rowOf(cur.id) || byTerm[cur.id])) loadSession(); }, 3000);
 
+const VIEWS = { rail: "Sessions", branches: "Branches", answer: "Answer" };
 let tabShown = "rail";
 function view(name) {
   tabShown = name;
-  $("rail").hidden = name !== "rail"; $("answer").hidden = name !== "answer";
-  for (const v of ["rail", "answer"]) $("v-" + v).setAttribute("aria-pressed", String(v === name));
+  for (const v in VIEWS) $(v).hidden = name !== v;
+  for (const v in VIEWS) $("v-" + v).setAttribute("aria-pressed", String(v === name));
   try { sessionStorage.setItem("ow.m.view", name); } catch (e) { console.warn("view not saved", e); }
 }
-for (const v of ["rail", "answer"]) $("v-" + v).onclick = () => { view(v); scrollTo(0, 0); };
+for (const v in VIEWS) $("v-" + v).onclick = () => { view(v); scrollTo(0, 0); };
 
 function render() {
   if (!last) return;
@@ -488,7 +576,7 @@ async function load() {
     last = { st, triage }; rail = r; loadedAt = Date.now();
     $("err").hidden = true;
     byTerm = Object.fromEntries(st.regions.flatMap(x => x.sessions).map(s => [s.id, s]));
-    renderRail();
+    renderRail(); renderBranches();
     if (cur) drawSession();
     // a sent marker only matters until that session's reply changes
     for (const id of Object.keys(sent)) {

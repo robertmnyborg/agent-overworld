@@ -57,6 +57,18 @@ try {
   check(await run(`!document.getElementById("rail").hidden && document.getElementById("session").hidden`), "Sessions goes back to the list");
   check(Math.abs(await run("scrollY") - at) < 3, "at the same place", await run("scrollY") + " vs " + at);
   await shot("list");
+  await run(`document.getElementById("v-branches").click()`); await sleep(200);
+  check(await run(`document.querySelectorAll("#trees a").length`) === await run(`document.querySelectorAll("#tree a.s").length`), "Branches shows every session the list shows");
+  check(await run(`new Set([...document.querySelectorAll("#trees a")].map(a => a.getAttribute("href"))).size === document.querySelectorAll("#trees a").length`), "each once");
+  check(await run(wide) === 390 && await run(`[...document.querySelectorAll("#trees a")].every(a => a.offsetHeight >= 44)`), "Branches fits the screen, rows tall enough to tap");
+  await shot("branches");
+  await run(`scrollTo(0, 500)`); await sleep(100);
+  const limb = `[...document.querySelectorAll("#trees a")].find(a => a.getBoundingClientRect().y > 300)`, limbName = await run(`${limb}.textContent`), was = await run("scrollY");
+  await tap(limb); await until(`document.querySelector("#shead h1")?.textContent === ${JSON.stringify(limbName)}`, "a session from Branches"); await sleep(500);
+  check(await run(`document.querySelector("a.back").textContent`) === "Branches", "its way back says Branches");
+  await tap(`document.querySelector("a.back")`); await sleep(300);
+  check(await run(`!document.getElementById("branches").hidden`) && Math.abs(await run("scrollY") - was) < 3, "back in Branches at the same place");
+  await run(`scrollTo(0, 1100)`); await sleep(100); await shot("branches2");
   await run(`document.getElementById("v-answer").click()`); await run("scrollTo(0,0)"); await sleep(200);
   if (await run(`document.querySelectorAll(".ask a.t").length`)) {
     await tap(`document.querySelector(".ask a.t")`); await until(`document.querySelectorAll(".msg, .screen").length`, "a session from Answer");
