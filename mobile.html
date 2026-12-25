@@ -401,7 +401,7 @@ async function loadSession(toEnd) {
     if (cur !== me) return;  // another session was opened meanwhile
     me.data = j;
     // a reply counts as delivered once the session shows a newer message of yours
-    me.sending = me.sending.filter(x => !j.messages.some(m => m.who === "you" && Date.parse(m.at) >= x.at - 2000));
+    me.sending = me.sending.filter(x => !j.messages.some(m => m.who === "you" && m.at > x.after));
     drawSession(toEnd);
   } catch (e) {
     console.error("session failed", e);
@@ -416,7 +416,7 @@ $("compose").onsubmit = ev => {
   ev.preventDefault();
   const me = cur, t = byTerm[me.id], text = $("ctext").value.trim();
   if (!text || !t) return;
-  const item = { text, at: Date.now() };
+  const item = { text, after: ((me.data && me.data.messages.at(-1)) || { at: "" }).at };  // the Mac's clock, not the phone's
   me.sending.push(item); delete drafts[me.id]; $("ctext").value = ""; growReply(); drawSession(true);
   post("/api/send", { workspace: t.workspace, surface: me.id, text }).then(() => { if (t.needs) { sent[me.id] = askKey(t); saveSent(); render(); } }, e => {
     me.sending = me.sending.filter(x => x !== item);
