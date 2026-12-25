@@ -9,7 +9,7 @@ about a second and every rename is a line in the event log that the map reads it
 import json, re, time
 from pathlib import Path
 
-import cmux2
+import cmux2, tab_icons
 
 MARKS = {"working": "🔄 ", "blocked": "🚨 "}
 OLD = {"↳ ": "🧵 ", "🌱 ": "🧵 ", "✓ ": "✅ "}  # marks before 2026-12-21; saved titles of closed tabs still carry them
@@ -73,12 +73,16 @@ class Marks:
                 self.cmux("rename-tab", "--workspace", ws, "--surface", tab, "--", self.wanted(tab, title))
 
     def run(self):
-        shown, checked = None, 0
+        shown, checked, stored = None, 0, False
         while True:
             try:
                 now = self.read()
                 if now != shown or time.time() - checked > RECHECK:
                     self.apply()
+                    if not stored:
+                        tab_icons.upload()
+                        stored = True
+                    tab_icons.paint(now)
                     shown, checked = now, time.time()
             except Exception as e:  # the thread must outlive one bad pass; the next one retries
                 print(f"{time.strftime('%H:%M:%S')} tab marks failed: {e!r}"[:400], flush=True)
