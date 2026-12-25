@@ -88,7 +88,7 @@ details.folder .w{padding-left:12px}
 #session{padding:12px 0 120px}
 .sinfo{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px}
 .sinfo span{flex:1;min-width:0;overflow-wrap:anywhere}
-.sinfo a{flex:none;display:flex;align-items:center;min-height:44px;color:var(--hot);font-weight:600;text-decoration:none}
+.sinfo a,.sinfo button{appearance:none;border:0;background:none;padding:0;font:600 13px/1 var(--ui);cursor:pointer;flex:none;display:flex;align-items:center;min-height:44px;color:var(--hot);font-weight:600;text-decoration:none}
 .msg{margin:14px 0 0;overflow-wrap:anywhere}
 .msg.you{margin-left:32px;padding:9px 13px;border-radius:14px;background:var(--chip)}
 .msg.you.sending{opacity:.6}
@@ -370,7 +370,7 @@ function drawSession(toEnd) {
   const { id, data } = cur, s = rowOf(id), t = byTerm[id], box = $("session");
   const gone = rail && !s && !t, exited = t && t.exited, stopped = data && data.blocked;
   const why = gone ? "This tab is closed." : exited ? "This session's agent has exited. Resume it from the Mac first."
-    : stopped ? "Stopped on a menu or a permission, which a typed reply can't answer. Pick the option in the session's own tab in cmux." : "";
+    : stopped ? "Stopped on a menu or a permission, which a typed reply can't answer. Pick the option in that session's own tab in cmux." : "";
   $("ctext").disabled = !!why || !t;
   syncSend();
   const now = JSON.stringify([data, cur.sending, why, s && [s.tab, s.ws_name, s.state, s.name, s.role], !!rail]);
@@ -380,7 +380,11 @@ function drawSession(toEnd) {
   drawHead();
   const info = el("div", "sinfo");
   info.append(el("span", null, s ? s.ws_name : ""));
-  if (s) { const a = el("a", null, ON_PHONE ? "Open in cmux" : "Open on the Mac"); a.href = "cmux://tab/" + s.tab; info.append(a); }
+  if (s && ON_PHONE) { const a = el("a", null, "Open in cmux"); a.href = "cmux://tab/" + s.tab; info.append(a); }
+  else if (s && t) {  // never a cmux:// link here: the streamed browser can end up on an error page
+    const b = el("button", null, "Open on the Mac"); b.type = "button"; info.append(b);
+    b.onclick = () => post("/api/focus", { workspace: t.workspace, surface: id }).then(() => toast("Opened on the Mac"), e => toast("Not opened: " + e.message, true));
+  }
   box.replaceChildren(info);
   if (!data) box.append(why ? el("p", "note", why) : el("p", "empty", "Loading the conversation"));
   else {

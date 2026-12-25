@@ -43,6 +43,7 @@ try {
   check(await run(`innerHeight + scrollY > document.documentElement.scrollHeight - 4`), "it opens at the newest message");
   check(await run(wide) === 390, "nothing runs off the side", await run(wide));
   await shot("session");
+  check(await run(`!document.querySelector('#session a[href^="cmux:"]') && !!document.querySelector(".sinfo button")`), "Open on the Mac is a button, not a link");
   await run(`window.__back = document.querySelector("a.back")`); await sleep(6500);
   check(await run(`document.querySelector("a.back") === window.__back`), "the back link stays put while the page refreshes");
   check(await run(`inline(document.createElement("p"), "**open and half").textContent`) === "**open and half", "an unclosed mark loses no text");
@@ -64,6 +65,7 @@ try {
   }
   await run(`location.hash = "#s=term_" + "0".repeat(32)`); await sleep(800);
   check(await run(`document.getElementById("session").textContent.includes("This tab is closed.")`), "a closed session says so");
+  check(await run(`!document.querySelector('a[href^="cmux:"]')`), "no cmux:// link in a page the Mac's browser draws");
   check(!errors.length, "no page errors", errors.join("\n"));
 } finally { await fetch(`${CDP}/json/close/${target.id}`); ws.close(); }
 process.exit(bad ? 1 : 0);
