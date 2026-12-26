@@ -20,6 +20,7 @@ AGENT = re.compile(r"(?:<task-notification>.{0,300}?)?\[cmux agent message\] fro
 _lock = threading.Lock()
 _offsets = {}  # transcript path -> bytes read so far
 _cut = set()  # transcripts whose next record was entered part way through
+_newest = {}  # transcript path -> newest time read in it
 _events = []
 _seq = int(time.time() * 1000)  # higher after every restart, so a page's old cursor stays valid
 _looked = 0
@@ -106,7 +107,11 @@ def look(sessions, roles, now):
             _offsets[path] = path.stat().st_size
             continue
         try:
-            found += [x for e in new_records(path) for x in events_of(e, s["surfaceId"], sessions, roles)]
+            for e in new_records(path):
+                at = _newest[path] = max(e.get("timestamp") or "", _newest.get(path, ""))
+                if e.get("type") == "attachment":  # stamped when it was queued, written when the session took it in
+                    e = {**e, "timestamp": at}
+                found += events_of(e, s["surfaceId"], sessions, roles)
         except OSError as e:
             print(f"{time.strftime('%H:%M:%S')} traffic: {path.name}: {e!r}"[:300], flush=True)
     fits = lambda x: now - x["at"] < (RECENT if x["kind"] == "message" else 15)

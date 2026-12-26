@@ -71,4 +71,7 @@ add(a, queued(hook.format("Spin-off: Side job"), "task-notification"), queued("<
 assert look() == [("term_a", "message", "term_b")], "a cmux message mid-turn, and a plain notification is nothing"
 add(a, queued("typed", "human"), queued([{"type": "text", "text": "typed with a picture"}], "human"), json.dumps({"type": "attachment", "timestamp": stamp(), "attachment": {"type": "file"}}) + "\n")
 assert look() == [("term_a", "prompt", None)] * 2, "typed mid-turn"
+add(a, rec("user", [{"type": "tool_result", "content": "a slow step ended"}]), queued(peer.split("\n", 1)[1], "peer", 60, isMeta=True))
+assert look() == [("term_a", "result", None), ("term_a", "message", "term_b")]
+assert time.time() - traffic._events[-1]["at"] < 5, "a message that waited for a slow step counts from when it was taken in"
 print("ok")
