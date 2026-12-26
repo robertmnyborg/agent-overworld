@@ -2051,7 +2051,7 @@ async function proposeGroups() {
 const GKINDS = { spinoff: "Spinoff", thread: "Same Slack thread", file: "Same files", project: "Same project", person: "Same person" };
 const GLINES = ["spinoff", "thread", "file", "person"];
 const GDEFAULT = { spinoff: true, thread: true, file: false, project: false, person: false };
-const HUB_MAX = 12, SLACK_DOMAIN = "piiqdev";
+const HUB_MAX = 12;
 const G = {
   data: null, sig: "", fetching: false, fetchedAt: 0, cam: null, sys: null, planet: null, pinned: null,
   kinds: { ...GDEFAULT }, showDormant: true, legendOpen: false, pos: {}, suns: {},
@@ -2723,12 +2723,12 @@ function renderPlanetPeek() {
     const s = el("div", "gp-sec");
     s.append(el("h3", "", `${title} (${rows.length})`));
     const ul = el("ul", "gp-list");
-    rows.forEach(r => { const li = el("li"); const a = el(link ? "a" : "span", "", link ? link(r)[0] : r); if (link) { a.href = link(r)[1]; a.target = "_blank"; a.rel = "noopener"; } li.append(a); ul.append(li); });
+    rows.forEach(r => { const li = el("li"); const [text, href] = link ? link(r) : [r]; const a = el(href ? "a" : "span", "", text); if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener"; } li.append(a); ul.append(li); });
     s.append(ul); scroll.append(s);
   };
   addList("Projects", (d.repos || []).map(r => r.replace(/^\/Users\/[^/]+/, "~")));
   addList("Pull requests", d.prs, r => [r.replace("https://github.com/", ""), r]);
-  addList("Slack threads", d.threads, k => { const [, ch, ts] = k.split(":"); return [`#${ch} · ${new Date(+ts * 1000).toLocaleDateString()}`, `https://${SLACK_DOMAIN}.slack.com/archives/${ch}/p${ts.replace(".", "")}`]; });
+  addList("Slack threads", d.threads, k => { const [, ch, ts] = k.split(":"); return [`#${ch} · ${new Date(+ts * 1000).toLocaleDateString()}`, d.slack_domain && `https://${d.slack_domain}.slack.com/archives/${ch}/p${ts.replace(".", "")}`]; });
   if (d.files && d.files.length) {
     const det = el("details", "fold");
     det.append(el("summary", "", `Files edited (${d.files.length})`));

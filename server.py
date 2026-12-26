@@ -21,6 +21,9 @@ HERE = Path(__file__).parent
 CMUXTERM = cmux2.DIR  # session and state records, rebuilt by cmux2.py
 EDGES = Path.home() / ".overworld" / "edges.jsonl"
 PIDFILE = Path.home() / ".overworld" / "server.pid"
+SETTINGS_FILE = Path.home() / ".overworld" / "settings.json"  # yours, not in this repo: {"folders": [...], "slack_domain": "..."}
+SETTINGS = json.loads(SETTINGS_FILE.read_text()) if SETTINGS_FILE.exists() else {}
+FOLDERS = [*SETTINGS.get("folders", ["Work", "Tooling", "Personal"]), "Parked"]  # sidebar folders, in order
 NEW_SESSION_COMMAND = "claude"
 CLAUDE = str(Path.home() / ".local" / "bin" / "claude")
 # Headless naming call: no settings/hooks/MCP/tools, nothing saved to ~/.claude/projects.
@@ -1468,8 +1471,8 @@ SLACK_LINK = re.compile(r"https://[\w-]+\.slack\.com/archives/(\w+)/p(\d{10})(\d
 SENDER_STEP = ("Once you have read the source, record who is asking (their name as written in Slack, email or Jira), unless the note is "
                "Robert's own idea with no one asking: curl -s -X POST http://127.0.0.1:7717/api/work/sender -d "
                "\"{\\\"surface\\\": \\\"$CMUX_TUI_TERMINAL_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
-FILING_STEP = """File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
-   (Peek eng, Discover, Sales, Insights, Harness, Content, Career), not workspaces:
+FILING_STEP = f"""File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
+   ({", ".join(FOLDERS[:-1])}), not workspaces:
    never move a tab into a group itself, only into a workspace listed under it.
    a. A workspace below fits, including one in Parked: move there. A parked workspace returns to its folder on its own.
       ~/Projects/cmux-addons/bin/cmux-compat move-surface --surface "$CMUX_TUI_TERMINAL_ID" --workspace "<workspace ref>" --focus false
@@ -1538,7 +1541,7 @@ Robert started this cothread with the capture hotkey{noted}
 Do these right after you read the thread (cothread Start step 2), before the kickoff post. They are local, so they never wait for a yes.
 1. If the note names a screenshot file, open it with Read. Use the note and screenshots as Robert's framing of the job.
 2. {filing}
-   The tab title names the job in this thread (e.g. "Mari Outreach Template"), not "Cothread".
+   The tab title names the job in this thread (e.g. "Outreach Template"), not "Cothread".
 
 Workspaces by group (ref | title | tabs):
 {workspaces}
@@ -1999,7 +2002,7 @@ ROUTE_SCHEMA = {"type": "object", "required": ["item", "confident", "reason"], "
 ROUTE_RULES = """Robert captured a note (often a Slack link plus a few words). Pick the work item it belongs to.
 Return item = that item's id, or "new" when no item clearly fits. confident = true only when the note plainly continues that item's
 work (same deliverable, same person asking about the same thing). Related topic alone is not enough.
-reason: why, max 10 words, naming the shared person or deliverable (e.g. "Chace asking about the same OPTECH reports"). Input:
+reason: why, max 10 words, naming the shared person or deliverable (e.g. "Sam asking about the same launch report"). Input:
 """
 
 
@@ -2409,8 +2412,8 @@ GROUPS_SCHEMA = {"type": "object", "required": ["groups", "assign"], "properties
 GROUPS_RULES = """Robert's work items are listed below. Group them by the GOAL they serve: the larger objective the outcome moves forward,
 the answer to "why does this work exist?". Not by who asked, and not by tool or domain.
 - As FEW groups as honestly fit, usually 3 to 5. A group is a business or life objective that many items move forward,
-  e.g. "Grow Discover revenue", "AI search visibility", "My agent tooling", "Next role". Title Case, 2-5 words.
-- A tool, system, data source or activity is never a goal (not "Parrot Automation", "Call Data", "Analytics", "Collateral").
+  e.g. "Grow product revenue", "Search visibility", "My agent tooling", "Home". Title Case, 2-5 words.
+- A tool, system, data source or activity is never a goal (not "Bot Automation", "Call Data", "Analytics", "Collateral").
   Ask what it is FOR: a sales-rep report, a contact refresh and a call-data feed all serve the same sales objective.
 - Test each group: would Robert say "this quarter I'm trying to <group title>"? If not, merge it into the objective it serves.
 - No "Misc" or "Other" unless an item truly serves nothing else.
@@ -2569,7 +2572,7 @@ _main_repo_cache = {}
 
 
 def main_repo(root):
-    """A worktree (extra branch checkout, e.g. parrots-nest-QUEST-477) counts as its main repo. A removed one is matched by name."""
+    """A worktree (extra branch checkout, e.g. my-repo-TICKET-12) counts as its main repo. A removed one is matched by name."""
     if root not in _main_repo_cache:
         dotgit, main = Path(root) / ".git", root
         if dotgit.is_file():
@@ -2754,7 +2757,8 @@ def planet(item_id, st):
             "waits_on": i.get("waits_on", ""), "people": i.get("people", []), "state": i["state"], "sessions": sessions,
             "files": sorted({f for x in fs for f in x["files"] if not f.startswith(NOISE_PATHS)}),
             "repos": sorted({main_repo(r) for x in fs for r in x["repos"]}), "prs": sorted({p for x in fs for p in x["prs"]}),
-            "threads": sorted(set(i.get("sources", [])) | {t for x in fs for t in x["threads"]})}
+            "threads": sorted(set(i.get("sources", [])) | {t for x in fs for t in x["threads"]}),
+            "slack_domain": SETTINGS.get("slack_domain", "")}
 
 
 def _snip(text, words, width=110):
@@ -3068,7 +3072,6 @@ def keep_asks():
         time.sleep(ASKS_EVERY)
 
 
-FOLDERS = ["Peek eng", "Discover", "Sales", "Insights", "Harness", "Content", "Career", "Parked"]  # sidebar folders, in order
 PARKED = "Parked"  # folder for workspaces nobody has touched in PARK_AFTER; they return to their folder when touched again
 PARK_STATE = Path.home() / ".overworld" / "parked.json"  # workspace id -> {"from": folder name or None, "at": epoch}
 PARK_AFTER = 5 * 86400  # a workspace with no session activity this long moves to Parked

@@ -5,8 +5,13 @@ __pycache__/
 .shots/
 # UX loop data with verbatim session text: local only (public repo)
 evals/needs-you-golden.jsonl
-plans/ux-audit-*.md
 .impeccable/critique/
 # Local session state: holds names and chat decisions (public repo)
 decision-ledger.md
 .claude/
+# Working notes and screenshots of real sessions: local only (public repo)
+CONTEXT.md
+BUILD-SHEET.md
+PRODUCT.md
+plans/
+research/

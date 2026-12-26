@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks for PR Replies routing and closing: fake cmux, GitHub and tabs, a temp work file.
 
-Usage: python3 evals/test_pr_replies.py [--model]   (--model also runs the real job matcher on known pairs, about $0.01)
+Usage: python3 evals/test_pr_replies.py
 """
 import json, sys, tempfile, time
 from pathlib import Path
@@ -32,7 +32,7 @@ s.state = lambda: {"regions": [{"id": "WS", "title": s.PR_SPACE, "sessions": lis
 s.gh = lambda *a: json.dumps({"state": STATES.get(a[2], "OPEN")})
 s.checked_cmux = lambda *a: CLOSED.append(a) or ""
 s.deliver_to_item = lambda item, text, key: SENT.append((item["id"], text)) or {"routed": "continued", "message": "", "surface": "x", "workspace": "WS"}
-real_model, answer = s.model_call, {"job": "new", "confident": True, "reason": "r"}
+answer = {"job": "new", "confident": True, "reason": "r"}
 s.model_call = lambda *a, **k: (dict(answer), 0)
 NOTE = " A reviewer's comment on this PR needs Robert's decision."
 
@@ -127,20 +127,6 @@ rows = s.pr_tree([{**pr(1, base="main"), "headRefName": "x-dev"}, pr(2, base="x-
 check("tree: a release PR from a shared branch is not a parent", all(r["depth"] == 0 for r in rows))
 rows = s.pr_tree([pr(1), pr(2, repo="o/web", body="step #1, colour &#1; and o/other#1")])
 check("tree: a bare or foreign #1 does not link across repos", all(r["depth"] == 0 for r in rows))
-
-if "--model" in sys.argv:
-    s.model_call = real_model
-    info = {n: json.loads(s.subprocess.run(["gh", "pr", "view", str(n), "-R", "peek-tech/" + repo, "--json", "url,title,body,headRefName,baseRefName"],
-                                           capture_output=True, text=True).stdout)
-            for n, repo in ((634, "apps-discovery-backend"), (638, "apps-discovery-backend"), (639, "apps-discovery-backend"), (1386, "apps-frontend-monorepo"),
-                            (264, "aeo-impact-dashboard"), (239, "aeo-impact-dashboard"), (5, "apps-locker"))}
-    job = lambda i, n: {"id": i, "title": info[n]["title"], "goal": f"Reviewer comments on \"{info[n]['title']}\" and its related PRs are settled and the PRs merge.",
-                        "prs": {info[n]["url"]: info[n]["title"]}, "state": "active", "sessions": []}
-    w = {"items": {"w1": job("w1", 634), "w2": job("w2", 264)}}
-    for n, want in ((638, "w1"), (1386, "w1"), (639, None), (239, None), (5, None)):
-        d = info[n]
-        got, why = s.pr_job(w, {"url": d["url"], "title": d["title"], "body": d["body"][:1200], "branch": d["headRefName"], "base": d["baseRefName"]})
-        print(f"model {n} {d['title'][:60]!r}: {got and got['id']} (expected {want}) {why}")
 
 print(f"{len(FAILS)} failed")
 sys.exit(bool(FAILS))

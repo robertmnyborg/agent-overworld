@@ -18,7 +18,11 @@ If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near th
    git clone https://github.com/robertmnyborg/agent-overworld ~/Projects/agent-overworld
    ```
 
-2. Before you start the server, set your own sidebar folders. Open `~/Projects/agent-overworld/server.py` and find the line that starts with `FOLDERS =`. Replace the folder names with the areas of your work. Keep `"Parked"` as the last name.
+2. Before you start the server, set your own sidebar folders. Replace the names below with the areas of your work. The server adds `Parked` itself.
+
+   ```sh
+   mkdir -p ~/.overworld && echo '{"folders": ["Work", "Home"]}' > ~/.overworld/settings.json
+   ```
 
    CAUTION: The server creates these folders in your cmux sidebar and puts the folders in this order. Every 10 minutes, the server moves a workspace with no Claude turn in 5 days into Parked. When that workspace gets a new turn, the server moves it back.
 
