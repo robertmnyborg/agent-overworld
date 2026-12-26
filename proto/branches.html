@@ -1,16 +1,23 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Overworld: one page, every width (prototype)</title>
+<title>Overworld: Branches</title>
 <style>
 :root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;--mono:ui-monospace,Menlo,monospace;color-scheme:light dark;
   --bg:#FAF9F5;--panel:#FFFFFF;--line:#E3E0D5;--fg:#1B1B19;--mut:#66655F;--chip:#F0EEE6;--hot:#A34A12;--dot:#C96F00;--acc:#1F5F99;--onacc:#FFFFFF;--limb:#BDB9AB;
   --row:28px;--q:20px;--gap:28px}
 @media (prefers-color-scheme:dark){:root{--bg:#121214;--panel:#19191C;--line:#2D2D32;--fg:#ECECEE;--mut:#A0A0A8;--chip:#26262B;--hot:#F0A64B;--dot:#F0A64B;--acc:#6FAEE8;--onacc:#0B1520;--limb:#55555E}}
 *{box-sizing:border-box}[hidden]{display:none!important}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.45 var(--ui);overflow:hidden;-webkit-text-size-adjust:100%}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--ui);overflow:hidden;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:6px}
-header{height:48px;display:flex;align-items:center;gap:6px 14px;padding:0 16px;border-bottom:1px solid var(--line);white-space:nowrap}
+/* The page never scrolls, only the map and the conversation do: cmux's iPhone app insets the whole page under its own bars, and at the
+   end of a scrolled document its web view slides a header up behind the top bar. --top is the strip under its top bar, which 100dvh
+   counts; --bar is its address row, which covers the page. */
+html{--top:0px;--bar:0px;--foot:env(safe-area-inset-bottom)}
+html.cmux{height:100%;overflow:hidden;--top:env(safe-area-inset-top);--bar:calc(56px + env(safe-area-inset-bottom));--foot:0px}
+body{height:calc(100dvh - var(--top) - var(--bar));display:flex;flex-direction:column}
+.typing body{height:var(--tall);padding:var(--top) 0 var(--bar)}
+header{flex:none;height:48px;display:flex;align-items:center;gap:6px 14px;padding:0 16px;border-bottom:1px solid var(--line);white-space:nowrap}
 header h1{font-size:15px;margin:0;font-weight:650}
 .seg{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--chip)}
 .seg button{padding:0 10px;height:28px;border-radius:7px;color:var(--mut);font-weight:600;font-size:13px}
@@ -21,7 +28,9 @@ nav{display:flex;gap:4px}nav a{display:flex;align-items:center;min-height:28px;p
 .k{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 6px}
 .small #toast span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.small #toast{width:calc(100vw - 32px);justify-content:space-between}
 kbd{font:inherit;border:1px solid var(--line);border-radius:4px;padding:0 4px}
-#split{display:flex;height:calc(100dvh - 48px)}
+#beside{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 16px;border-bottom:1px solid var(--line);font-size:13px}
+#beside span{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#split{flex:1;min-height:0;display:flex}
 #map{flex:1;min-width:0;overflow:hidden auto;padding:16px 16px 80px}
 #cols{display:flex;gap:var(--gap);align-items:flex-start}
 .col{flex:1;min-width:0;max-width:560px}
@@ -40,6 +49,7 @@ li:not(:last-child)::after{content:"";position:absolute;left:4.5px;top:-2px;bott
 .ws span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row,.q{user-select:none;-webkit-user-select:none}
 .row{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--row);border-radius:6px;padding-right:6px;color:var(--mut)}
+.row:focus-visible{outline-offset:-2px}
 .row .d{flex:none;width:11px;height:11px;border-radius:50%;border:2px solid var(--mut);background:var(--bg);position:relative;z-index:1}
 .row .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .in{flex:1 10000 0;min-width:0;color:var(--mut);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -54,38 +64,48 @@ li:not(:last-child)::after{content:"";position:absolute;left:4.5px;top:-2px;bott
 .btn{flex:none;min-height:30px;border:1px solid var(--line);background:var(--chip);border-radius:8px;padding:5px 10px;font-size:13px;overflow-wrap:anywhere}
 .btn:hover{border-color:var(--mut)}.btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.go{background:var(--acc);border-color:var(--acc);color:var(--onacc);font-weight:600}
+a.btn{display:flex;align-items:center;text-decoration:none}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.acts .btn:not(.go){background:none}
 textarea{display:block;width:100%;min-height:36px;max-height:180px;resize:none;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);padding:7px 9px;font:14px/1.45 var(--ui)}
 .note{color:var(--hot);font-size:13px}
-.full{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:260px;overflow:auto;margin:6px 0 0}
+.full{overflow-wrap:anywhere;font-size:13px;max-height:260px;overflow:auto;margin:6px 0 0}
 details summary{color:var(--mut);font-size:12px;cursor:pointer;margin-top:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:var(--mut);max-height:260px;overflow:auto;margin:6px 0 0}
 #side{flex:0 0 min(52%,900px);display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);min-width:0}
 #side .top{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;border-bottom:1px solid var(--line)}
 #side .top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#side .stand{padding:6px 14px;color:var(--mut);font-size:12px;border-bottom:1px solid var(--line)}
 #talk{flex:1;overflow:auto;padding:4px 14px 16px}
 #talk>*{max-width:72ch}
-.msg{margin:14px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}.msg.you{margin-left:32px;padding:8px 12px;border-radius:12px;background:var(--chip)}
-#side form{display:flex;gap:8px;padding:8px 14px;border-top:1px solid var(--line);align-items:flex-end}
+.msg{margin:14px 0 0;overflow-wrap:anywhere}
+.msg p,.full p{margin:0 0 9px}.msg>:last-child{margin-bottom:0}.msg .h,.full .h{font-weight:650}.msg .li,.full .li{padding-left:16px;text-indent:-12px}
+.msg code,.full code{font:.88em/1.4 var(--mono);background:var(--chip);border-radius:4px;padding:1px 4px}.msg.you code{background:var(--bg)}
+.msg pre,.full pre,.screen{white-space:pre;overflow-x:auto;overflow-wrap:normal;max-height:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 9px;color:var(--fg)}
+.msg.you.sending{opacity:.6}.msg.you{margin-left:32px;padding:8px 12px;border-radius:12px;background:var(--chip)}
+/* cmux's app floats its round Mac button over the bottom right corner */
+.cmux #side form{padding-right:68px;box-shadow:0 var(--bar) 0 var(--panel)}
+#side form{display:flex;gap:8px;padding:8px 14px calc(8px + var(--foot));border-top:1px solid var(--line);align-items:flex-end}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:5;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);padding:9px 10px 9px 16px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px}
 body:not(.small) #toast{left:auto;right:12px;top:6px;bottom:auto;transform:none;max-width:min(620px,calc(100vw - 420px));height:36px;padding:0 6px 0 14px}body:not(.small) #toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#toast button{flex:none}
-.small.reading #toast{bottom:76px}
+.small #toast{bottom:calc(16px + var(--bar) + var(--foot))}.small.reading #toast{bottom:calc(76px + var(--bar) + var(--foot))}
 #toast button{padding:5px 10px;border-radius:7px;font-weight:650;border:1px solid currentColor}
 .small{--row:44px;--q:19px}.small .row .nm{font-size:15px}.small .q{line-height:19px;margin-top:-8px;margin-bottom:6px;padding-bottom:0;min-height:44px}
 .small .btn,.small textarea{min-height:44px}.small textarea{font-size:16px}.small .seg button{height:40px}.small #keys{display:none}
-.small.reading #map{display:none}.small #side{flex:1;border:0}.small .acts .btn{flex:1 0 auto;text-align:center}
+.small.reading #map,.small.reading header{display:none}.small #side{flex:1;border:0}.small .acts .btn{flex:1 0 auto;text-align:center}
 </style></head><body>
 <header><h1>Overworld</h1><div class="seg" role="group" aria-label="Show"><button id="all">All</button><button id="only">Needs you</button></div>
 <nav aria-label="Other views"><a href="/">List</a><a href="/classic">Map</a></nav>
 <span id="keys"><i class="k" style="background:var(--dot)"></i>needs you <i class="k" style="background:var(--acc)"></i>working <i class="k" style="border:2px solid var(--mut)"></i>quiet  <kbd>n</kbd> next question  <kbd>↑</kbd><kbd>↓</kbd> move  <kbd>↵</kbd> open  <kbd>esc</kbd> close  <kbd>z</kbd> undo</span></header>
+<div id="beside" role="status" hidden></div>
 <div id="split"><main id="map"><div id="cols">Reading your sessions</div></main>
-<section id="side" hidden aria-label="Session"><div class="top"><button id="back" class="btn">Back</button><b></b></div><div class="stand">Prototype stand-in. On the Mac the real tab opens here.</div><div id="talk"></div>
+<section id="side" hidden aria-label="Session"><div class="top"><button id="back" class="btn">Back</button><b></b><a id="incmux" class="btn" hidden>Open in cmux</a></div><div id="talk"></div>
 <form><textarea rows="1" placeholder="Reply" aria-label="Reply to this session"></textarea><button class="btn go">Send</button></form></section></div>
 <div id="toast" role="status" hidden></div>
 <script>
 "use strict";
-// Prototype. One page for phone, a pane beside a terminal, and a full window. Reads the same feeds as /m.
+// One page for the phone (/m), a pane beside a terminal, and a full window (/proto/branches.html).
+// On the Mac a click brings the session's real tab into the pane right of this map. On a phone, or in a window too narrow for that,
+// the session opens inside the page (#s=<terminal id>). The cmux app may show this page as a picture streamed from the Mac's browser,
+// where a cmux:// link would open on the Mac, so only a page the phone loaded itself offers one.
 // "Needs you" has one meaning everywhere: an open question, or a session stopped on a menu or permission.
 const HOLD = 5000, $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -95,25 +115,29 @@ const askKey = s => (s.full || s.ask || "").slice(-400);
 const get = async u => { const r = await fetch(u), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status); return j; };
 const post = async (u, b) => { const r = await fetch(u, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); };
 
-let lastAt = null, calmUntil = 0; // lastAt: the row to carry on from; calmUntil: a second press of the same button must not hit what slid under it
+let pressing = false, lastAt = null, calmUntil = 0; // lastAt: the row to carry on from; calmUntil: a second press of the same button must not hit what slid under it
+const ON_PHONE = /iPhone|iPad/.test(navigator.userAgent);
+let docked = null, wide = false, hold = null; // wide: this window has been wide enough to put a tab beside the map; hold: where the clicked row was, while cmux makes room
 let data = null, only = false, answering = null, box = null, reading = null, drawn = "", plans = {}, held = null;
-// survives a reload of this tab: put = questions put away { key, label }, gone = answered ones, drafts = unsent text, all by session
+// survives a reload of this tab, all by session: gone = question answered here, drafts = unsent text. put = put away here { key, label, until }, until the server says so too
 let kept = {}; try { kept = JSON.parse(sessionStorage.getItem("ow.one") || "{}"); } catch (e) { console.warn("saved state unreadable", e); }
-const put = kept.put || {}, gone = kept.gone || {}, drafts = kept.drafts || {};
-addEventListener("pagehide", () => sessionStorage.setItem("ow.one", JSON.stringify({ put, gone, drafts }))); // gone: question already answered or put away here, by session
+const put = kept.put || {}, gone = kept.gone || {}, drafts = kept.drafts || {}; wide = !!kept.wide;
+addEventListener("pagehide", () => { flush(); sessionStorage.setItem("ow.one", JSON.stringify({ put, gone, drafts, wide })); });
 
 function hiddenAsk(s, triage) {
-  const k = askKey(s), t = triage[s.id];
-  return gone[s.id] === k || !!t && t.ask === k && (t.verb === "dismiss" || t.verb === "block" && t.until > Date.now());
+  const k = askKey(s), t = triage[s.id], p = put[s.id];
+  return gone[s.id] === k || !!p && p.key === k && (!p.until || p.until > Date.now()) || !!t && t.ask === k && (t.verb === "dismiss" || t.verb === "block" && t.until > Date.now());
 }
 async function load() {
   const [st, triage, rail] = await Promise.all(["/api/state", "/api/triage", "/api/rail"].map(get));
-  const by = Object.fromEntries(st.regions.flatMap(r => r.sessions).map(s => [s.id, s])), parent = new Map(st.edges.map(e => [e.child, e.parent]));
+  docked = st.docked || null; const by = Object.fromEntries(st.regions.flatMap(r => r.sessions).map(s => [s.id, s])), parent = new Map(st.edges.map(e => [e.child, e.parent]));
   const sender = {}; for (const i of st.work?.items || []) { const p = (i.asked_by || []).at(-1); if (p) for (const t of i.tabs) sender[t] = p.person; }
   const node = (r, w) => {
-    const s = by[r.terminal] || {}, tr = triage[s.id], here = put[s.id]?.key === askKey(s) && put[s.id].label;
+    const s = by[r.terminal] || {}, tr = triage[s.id]; if (put[s.id] && (tr?.ask === put[s.id].key || put[s.id].key !== askKey(s))) delete put[s.id];
+    if (gone[s.id] && gone[s.id] !== askKey(s)) delete gone[s.id];
+    const p = put[s.id], here = p && (!p.until || p.until > Date.now()) && p.label;
     const parked = s.needs && (here || tr?.ask === askKey(s) && (tr.verb === "dismiss" ? "Dismissed" : tr.verb === "block" && tr.until > Date.now() ? "Until " + when(tr.until) : "")), open = s.needs && !hiddenAsk(s, triage), stopped = r.state === "needs";
-    return { id: r.terminal, name: r.name, role: r.role, ws: w.name, s, kids: [], parked, stopped, sender: sender[r.terminal], state: open || stopped ? "needs" : r.state === "working" ? "busy" : "quiet",
+    return { id: r.terminal, tab: r.tab, name: r.name, role: r.role, ws: w.name, s, kids: [], parked, stopped, sender: sender[r.terminal], state: open || stopped ? "needs" : r.state === "working" ? "busy" : "quiet",
       at: ts(s.turn_at) || r.at || ts(s.updated) || Date.now(), text: stopped && !open ? "Stopped on a menu or permission. Open it to choose." : s.action?.action || s.turn_role && (s.ask || s.recap) || "Finished its turn. Open it to read." };
   };
   const folders = rail.tree.map(f => {
@@ -135,7 +159,7 @@ const needing = () => [...data.nodes.values()].filter(n => n.state === "needs");
 // ---------- the map ----------
 const shows = n => !only || n.state === "needs" || n.id === answering || n.kids.some(shows);
 function item(n, alone) {
-  const li = el("li", n.state + (n.id === reading ? " sel" : "")), row = el("button", "row");
+  const li = el("li", n.state + (n.id === reading || n.id === beside() ? " sel" : "")), row = el("button", "row");
   li.dataset.id = n.id;
   // the workspace name is said once: not when it only repeats the session's
   const a = n.name.toLowerCase(), b = n.ws.toLowerCase(), where = alone && !a.includes(b) && !b.includes(a) ? n.ws : "";
@@ -183,9 +207,10 @@ function place(folders) {
 }
 function draw(force) {
   if (!data) return;
-  document.body.classList.toggle("small", innerWidth < 560);
+  if (innerWidth >= 560) wide = true;
+  strip(); document.body.classList.toggle("small", innerWidth < 560);
   document.body.classList.toggle("reading", !!reading);
-  const now = JSON.stringify([innerWidth, innerHeight, reading, answering, only, [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, n.text, n.parked, n.up?.id])]);
+  const now = JSON.stringify([innerWidth, innerHeight, reading, beside(), note, answering, only, [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, n.text, n.parked, n.up?.id])]);
   if (!force && now === drawn) return;
   drawn = now;
   const act = document.activeElement, ta = act?.tagName === "TEXTAREA" && box?.contains(act) && [act.selectionStart, act.selectionEnd];
@@ -200,12 +225,13 @@ function draw(force) {
   else if (foc) $("cols").querySelector(`li[data-id="${foc}"] > ${onQ ? ".q" : ".row"}`)?.focus({ preventScroll: true });
 }
 // what was clicked stays at the same height while the page changes around it
-function keeping(id, change) {
-  const y = () => $("cols").querySelector(`li[data-id="${id}"]`)?.getBoundingClientRect().top, a = y(), c = $("cols").style; change(); c.margin = ""; const b = y();
+const topOf = id => $("cols").querySelector(`li[data-id="${id}"]`)?.getBoundingClientRect().top;
+function keeping(id, change, at) {
+  const y = () => topOf(id), a = at ?? y(), c = $("cols").style; change(); c.margin = ""; const b = y();
   if (a == null || b == null) return;
   $("map").scrollTop += b - a;
   // at either end of the page there is nothing left to scroll, so while a session is open the page gets that much spare room
-  const off = Math.round(y() - a); if (!reading || !off) return;
+  const off = Math.round(y() - a); if (!(reading || beside()) || !off) return;
   if (off < 0) c.marginTop = -off + "px"; else { c.marginBottom = off + "px"; $("map").scrollTop += off; }
 }
 
@@ -221,7 +247,7 @@ function answerBox(n) {
   const b = el("div", "ans"), s = n.s, can = !n.stopped && !s.exited; b.dataset.key = askKey(s); b.onmousedown = e => { if (e.detail > 1 && !e.target.closest("textarea,.full")) e.preventDefault(); }; // a double click keeps the cursor in the reply
   b.append(el("div", "meta", n.sender && !/^robert\b/i.test(n.sender) ? "Asked by " + n.sender : ""), el("p", "", n.text));
   if (s.exited) b.append(el("p", "note", "This session's agent has exited. Open it and resume it first."));
-  if (can && s.action?.options?.length) { const o = el("div", "opts"); for (const x of s.action.options) { const c = el("button", "btn", x); c.onclick = () => send(n, x, x); o.append(c); } b.append(o); }
+  if (can && s.action?.options?.length) { const o = el("div", "opts"); for (const x of s.action.options) { const c = el("button", "btn", x); c.onclick = () => send(n, x, x, false, true); o.append(c); } b.append(o); }
   const t = el("textarea"); t.rows = 1; t.placeholder = s.action?.options?.length ? "Or write a reply (esc, then n for the next)" : "Reply (esc, then n for the next)"; if (document.body.classList.contains("small")) t.placeholder = "Reply"; t.value = drafts[n.id] || ""; t.disabled = !can; t.setAttribute("aria-label", "Reply to " + n.name);
   const acts = el("div", "acts"), go = el("button", "btn go", "Send"), mk = (l, f) => { const x = el("button", "btn", l); x.onclick = f; acts.append(x); return x; };
   const sync = () => { go.disabled = !can || !t.value.trim(); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
@@ -232,75 +258,136 @@ function answerBox(n) {
   if (!n.stopped) { mk("Tomorrow", () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); away(n, { verb: "block", until: +d }, "Back tomorrow at 9am"); }); mk("Dismiss", () => away(n, { verb: "dismiss" }, "Dismissed until it replies again")); }
   b.append(t, acts);
   if (s.full) { const d = el("details"); d.append(el("summary", "", "Full last reply"), plain("full", s.full.slice(-4000))); b.append(d); }
-  requestAnimationFrame(sync); return b;
+  sync(); requestAnimationFrame(sync); return b;
 }
-// The question leaves at once. The message itself waits 5 seconds so Undo is real, then is sent only if the question is still the latest.
+// The question leaves at once. The message waits 5 seconds so Undo is real; the server then refuses an answer if the session has replied again.
 const mark = (id, state) => { const n = data.nodes.get(id); if (n) n.state = state; }; // the box can hold a session from before the last refresh
 const nextAfter = id => { const q = [...$("cols").querySelectorAll("li.needs")].map(l => l.dataset.id), i = q.indexOf(id); return i > 0 ? q[i - 1] : null; };
-function leave(n) { const box0 = box; gone[n.id] = askKey(n.s); if (answering === n.id) answering = box = null; lastAt = nextAfter(n.id); mark(n.id, "quiet"); calmUntil = Date.now() + 500; if (box0?.contains(document.activeElement)) document.activeElement.blur(); keeping(n.id, () => draw(true)); }
+function leave(n, away) { const box0 = box; if (!away) gone[n.id] = askKey(n.s); if (answering === n.id) answering = box = null; lastAt = nextAfter(n.id); mark(n.id, "quiet"); calmUntil = Date.now() + 500; if (box0?.contains(document.activeElement)) document.activeElement.blur(); keeping(n.id, () => draw(true)); }
 function restore(n, why) { delete gone[n.id]; mark(n.id, "needs"); draw(true); if (why) toast(why); }
-function send(n, text, label, fromPane) {
-  const asked = n.state === "needs", was = gone[n.id]; flush(); leave(n); delete drafts[n.id];
-  const back = why => { [...document.querySelectorAll(`[data-mine="${n.id}"]`)].at(-1)?.remove(); drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
+function send(n, text, label, fromPane, picked) { // picked: an answer button, so a reply already typed comes back with Undo
+  const asked = n.state === "needs", typed = picked && drafts[n.id] || ""; flush(); leave(n); delete drafts[n.id];
+  const back = why => { [...document.querySelectorAll(`[data-mine="${n.id}"]`)].at(-1)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
   held = { undo: () => { back(); if (fromPane && reading === n.id) pane.focus(); else if (asked) answer(n.id); else read(n.id); }, run: async () => {
-    try { const now = (await get("/api/state")).regions.flatMap(r => r.sessions).find(s => s.id === n.id);
-      if (!now) throw new Error("that tab is closed"); if (askKey(now) !== askKey(n.s)) throw new Error("it has replied again since");
-      await post("/api/send", { workspace: n.s.workspace, surface: n.id, text }); toast(`Sent to ${n.name}`); }
+    try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); for (const m of document.querySelectorAll(`[data-mine="${n.id}"]`)) m.dataset.arrived = 1; }
     catch (e) { back(`Not sent to ${n.name}: ${e.message}`); } } };
   held.timer = setTimeout(flush, HOLD); let left = HOLD / 1000; const line = () => `Sending to ${n.name} in ${left}s: ${label}`, me = held;
   const beat = setInterval(() => { left--; if (held !== me || left < 1) return clearInterval(beat); $("toast").firstChild.textContent = line(); }, 1000);
   toast(line(), () => { clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); h.undo(); }, HOLD);
 }
 function flush() { if (!held) return; clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); h.run(); }
-addEventListener("pagehide", flush);
+// a phone stops the page's clock once you leave the app, so the message goes out then
+addEventListener("visibilitychange", () => { if (document.hidden && ON_PHONE) flush(); else if (!document.hidden) tick(); });
 function bring(n) { post("/api/triage", { id: n.id, verb: "undo" }).then(() => { $("toast").hidden = true; undoNow = null; delete put[n.id]; const c = data.nodes.get(n.id); if (c) c.parked = ""; restore(n); }, e => toast("Not brought back: " + e.message)); }
 function away(n, body, label) {
-  flush(); put[n.id] = { key: askKey(n.s), label: body.until ? "Until " + when(body.until) : "Dismissed" }; const c = data.nodes.get(n.id); if (c) c.parked = put[n.id].label; leave(n);
+  flush(); put[n.id] = { key: askKey(n.s), until: body.until, label: body.until ? "Until " + when(body.until) : "Dismissed" }; const c = data.nodes.get(n.id); if (c) c.parked = put[n.id].label; leave(n, true);
   post("/api/triage", { id: n.id, ask: askKey(n.s), ...body }).then(() => toast(`${n.name}: ${label}`, () => bring(n)), e => { delete put[n.id]; const x = data.nodes.get(n.id); if (x) x.parked = ""; restore(n, "Did not work: " + e.message); });
 }
 let tt, undoNow = null, later = [];
 // while a reply is counting down its Undo stays up; other news waits its turn
 function toast(text, undo, ms = 8000) { if (held && !undo) { later.push(text); return; } clearTimeout(tt); undoNow = undo || null; $("toast").replaceChildren(el("span", "", text)); if (undo) { const u = el("button", "", "Undo"); u.onclick = doUndo; $("toast").append(u); } $("toast").hidden = false; tt = setTimeout(() => { $("toast").hidden = true; undoNow = null; }, ms); }
-function doUndo() { const u = undoNow; if (!u) return; undoNow = null; $("toast").hidden = true; u(); }
+function doUndo() { const u = undoNow; if (!u) return; undoNow = null; calmUntil = 0; $("toast").hidden = true; u(); }
 
 // ---------- a session beside the map (full page on a phone) ----------
-function read(id) { if (answering) { answering = box = null; } if (id === reading) return draw(true); location.hash = "s=" + id; }
+function read(id) {
+  if (answering) answering = box = null;
+  if (ON_PHONE || !wide) { if (id === reading) return draw(true); location.hash = "s=" + id; return; }
+  if (reading) home(); const n = data.nodes.get(id); holdOn(id);
+  move(id, `Opening ${n.name}`, `Could not open ${n.name}`, () => post("/api/dock", { surface: id }));
+}
+// The session beside the map is the one the server says is docked, except while a click is on its way.
+let wanted, note = "", turn = 0;
+const beside = () => wanted !== undefined ? wanted : docked;
+async function move(target, busy, failed, steps) {
+  const mine = ++turn; wanted = target; note = busy; redraw(true);
+  let msg = ""; try { await steps(); } catch (e) { msg = `${failed}: ${e.message}`; }
+  if (mine !== turn) return; // a later click took over
+  await tick(); if (mine !== turn) return;
+  wanted = undefined; note = msg; redraw(true);
+}
+const sendBack = () => { holdOn(docked); return move(null, "Sending it back", "Could not send it back", () => post("/api/undock", {})); };
+const goTo = id => move(null, "Going to the session", "Could not go to it", async () => {
+  await post("/api/undock", {}); data = await load(); // its home may have changed while it was here
+  const n = data.nodes.get(id); if (!n?.s.workspace) throw new Error("that tab is closed");
+  await post("/api/focus", { workspace: n.s.workspace, surface: id });
+});
+function strip() {
+  const b = $("beside"), n = !note && docked && data.nodes.get(docked), now = note || (n ? n.id + n.name : "");
+  b.hidden = !now; if (b.dataset.now === now) return; b.dataset.now = now;
+  b.replaceChildren(el("span", "", note || (n ? "Beside the map: " + n.name : "")));
+  if (n) for (const [l, f] of [["Send back", sendBack], ["Go to session", () => goTo(n.id)]]) { const x = el("button", "btn", l); x.onclick = f; b.append(x); }
+}
 function route() {
   const id = (location.hash.match(/^#s=(term_[0-9a-f]+)$/) || [])[1] || null, was = reading, top = $("map").scrollTop;
   keeping(id || was, () => { reading = id; $("side").hidden = !id; draw(true); });
   if (!id && document.body.classList.contains("small")) $("map").scrollTop = route.top || 0; else if (!was) route.top = top;
   if (!id) return;
   const n = data?.nodes.get(id); $("side").querySelector(".top b").textContent = n ? n.name : "Closed session";
-  document.querySelector(".stand").hidden = document.body.classList.contains("small");
-  fillPane(id); $("talk").replaceChildren(el("p", "msg", "Loading the conversation")); talk(id);
+  const link = $("incmux"); link.hidden = !(ON_PHONE && n); if (n) link.href = "cmux://tab/" + n.tab;
+  pane.disabled = false; $("talk").dataset.last = ""; fillPane(id); $("talk").replaceChildren(el("p", "msg", "Loading the conversation")); talk(id);
 }
-function plain(cls, text) {
-  const b = el("div", cls);
-  text.split("\n").forEach((l, i) => { const h = /^#{1,6}\s+/.test(l), x = l.replace(/^#{1,6}\s+|^>\s?/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1"); if (i) b.append("\n"); b.append(h ? el("b", "", x) : x); });
-  return b;
+function inline(box, text) {
+  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+    if (/^`[^`]+`$/.test(part)) box.append(el("code", "", part.slice(1, -1)));
+    else if (/^\*\*[^*]+\*\*$/.test(part)) box.append(el("b", "", part.slice(2, -2)));
+    else box.append(part.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1"));
+  }
+  return box;
 }
-async function talk(id) {
+function plain(cls, text) { // headings, lists, bold, code; tables and code blocks keep their columns and scroll sideways
+  const box = el("div", cls); let block = null, code = false;
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) { code = !code; block = null; continue; }
+    if (code || /^\s*\|/.test(line)) { if (block?.tagName !== "PRE") { block = el("pre"); box.append(block); } block.append(line + "\n"); continue; }
+    if (block?.tagName === "PRE" || !line.trim()) block = null;
+    if (!line.trim()) continue;
+    const h = line.match(/^#{1,6}\s+(.*)/), li = line.match(/^\s*(?:[-*]|(\d+[.)]))\s+(.*)/);
+    if (h || li) { box.append(inline(el("p", h ? "h" : "li"), h ? h[1] : `${li[1] || "•"} ${li[2]}`)); block = null; continue; }
+    if (block) block.append(el("br")); else { block = el("p"); box.append(block); }
+    inline(block, line.replace(/^>\s?/, ""));
+  }
+  return box;
+}
+let told = "", asking = false; // told: the conversation as drawn, so a refresh that changes nothing leaves the page alone
+async function talk(id, again) {
+  if (again && (asking || pressing)) return;
+  asking = true;
   try { const j = await get("/api/thread?surface=" + id); if (reading !== id) return;
-    const t = $("talk"); const said = j.messages.filter((m, i, a) => !(/^\/\S+$/.test(m.text.trim()) && a[i + 1]?.text.trim() === m.text.trim()));
-    t.replaceChildren(...said.map(m => plain("msg " + m.who, m.text)));
-    if (j.screen) t.append(el("pre", "", j.screen)); if (!t.children.length) t.append(el("p", "msg", "Nothing said here yet.")); t.scrollTop = t.scrollHeight;
-  } catch (e) { if (reading === id) $("talk").replaceChildren(el("p", "note", "Could not load it: " + e.message)); }
+    const n = data?.nodes.get(id), why = !data ? "" : !n ? "This tab is closed." : n.s.exited ? "This session's agent has exited. Resume it from the Mac first."
+      : j.blocked ? "Stopped on a menu or a permission, which a typed reply can't answer. Pick the option in that session's own tab in cmux." : "";
+    pane.disabled = !!why; syncPane();
+    const now = JSON.stringify([id, j, why]); if (again && now === told) return; told = now;
+    const t = $("talk"), low = !again || t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+    // a reply of yours stays until the session itself shows it; agy has only a screen, so there cmux taking it is enough
+    const mine = [...t.querySelectorAll(`[data-mine="${id}"]`)].filter(m => j.messages.length ? !j.messages.some(x => x.who === "you" && x.at > m.dataset.after) : !m.dataset.arrived);
+    const said = j.messages.filter((m, i, a) => !(/^\/\S+$/.test(m.text.trim()) && a[i + 1]?.text.trim() === m.text.trim()));
+    t.dataset.last = j.messages.at(-1)?.at || "";
+    t.replaceChildren(...said.map(m => plain("msg " + m.who, m.text)), ...mine);
+    if (why) t.append(el("p", "note", why)); if (j.screen) t.append(el("pre", "screen", j.screen)); if (!t.children.length) t.append(el("p", "msg", "Nothing said here yet.")); if (low) t.scrollTop = t.scrollHeight;
+  } catch (e) { if (reading === id && !again) $("talk").replaceChildren(el("p", "note", "Could not load it: " + e.message)); }
+  finally { asking = false; }
 }
-$("back").onclick = () => { location.hash = ""; };
+setInterval(() => { if (reading && !document.hidden) talk(reading, true); }, 3000);
+const home = () => { location.hash = "list"; }; // a bare "#" also scrolls the page, up behind cmux's top bar
+$("back").onclick = home;
 const pane = $("side").querySelector("textarea"), paneGo = $("side").querySelector("form button");
-const syncPane = () => { paneGo.disabled = !pane.value.trim(); pane.style.height = "auto"; pane.style.height = pane.scrollHeight + 2 + "px"; };
+const syncPane = () => { paneGo.disabled = pane.disabled || !pane.value.trim(); pane.style.height = "auto"; pane.style.height = pane.scrollHeight + 2 + "px"; };
 const fillPane = id => { pane.value = drafts[id] || ""; syncPane(); };
 pane.oninput = () => { drafts[reading] = pane.value; syncPane(); };
 pane.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !document.body.classList.contains("small")) { e.preventDefault(); $("side").querySelector("form").requestSubmit(); } };
-$("side").querySelector("form").onsubmit = e => { e.preventDefault(); const t = e.target.querySelector("textarea"), n = data.nodes.get(reading), x = t.value.trim(); if (n && x) { send(n, x, x.length > 40 ? x.slice(0, 40) + "…" : x, true); fillPane(n.id); const m = el("div", "msg you", x); m.dataset.mine = n.id; $("talk").append(m); $("talk").scrollTop = $("talk").scrollHeight; if (!document.body.classList.contains("small")) document.activeElement.blur(); } };
+$("side").querySelector("form").onsubmit = e => { e.preventDefault(); const t = e.target.querySelector("textarea"), n = data.nodes.get(reading), x = t.value.trim(); if (n && x) { send(n, x, x.length > 40 ? x.slice(0, 40) + "…" : x, true); fillPane(n.id); const m = el("div", "msg you sending", x); m.dataset.mine = n.id; m.dataset.after = $("talk").dataset.last || ""; $("talk").append(m); $("talk").scrollTop = $("talk").scrollHeight; if (!document.body.classList.contains("small")) document.activeElement.blur(); } };
 $("cols").addEventListener("click", e => { if (Date.now() < calmUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
-addEventListener("hashchange", route); addEventListener("resize", () => draw());
+addEventListener("hashchange", route); // while cmux makes room, every redraw puts the clicked row back where it was; scrolling or clicking lets go of it
+function redraw(force) { if (hold && Date.now() < hold.until) keeping(hold.id, () => draw(force), hold.y); else draw(force); }
+const holdOn = id => { hold = { id, y: topOf(id), until: Date.now() + 6000 }; };
+for (const e of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(e, () => { hold = null; }, { capture: true, passive: true });
+addEventListener("resize", () => redraw());
 
 $("all").onclick = () => { only = false; draw(true); }; $("only").onclick = () => { only = true; $("map").scrollTop = 0; draw(true); };
 addEventListener("keydown", e => {
   if (e.metaKey && e.key === "z" && undoNow && !e.target.value) { e.preventDefault(); return doUndo(); }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "Escape") { if (answering) closeAnswer(); else if (reading) location.hash = ""; return; }
+  if (e.key === "Escape") { if (answering) closeAnswer(); else if (reading) home(); return; }
   if (e.target.closest("textarea")) return;
   if (e.key === "z") { e.preventDefault(); return doUndo(); } // the z must not land in the draft that comes back
   if (e.key === "n") { e.preventDefault(); const q = [...$("cols").querySelectorAll("li.needs")], at = document.activeElement.closest("#cols li[data-id]") || $("cols").querySelector(`li[data-id="${lastAt}"]`);
@@ -309,13 +396,31 @@ addEventListener("keydown", e => {
   e.preventDefault(); const rows = [...$("cols").querySelectorAll(".row")], i = rows.indexOf((document.activeElement.closest("#cols li") || $("cols").querySelector(`li[data-id="${lastAt}"]`))?.querySelector(".row"));
   (rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + step))])?.focus();
 });
-let pressing = false; addEventListener("pointerdown", () => { pressing = true; }); for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 300));
+addEventListener("pointerdown", () => { pressing = true; }); for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 300));
+// Opening the keyboard slides the whole page up under cmux's top bar. While typing the page is held there and drawn below
+// that bar and above the keyboard; afterwards it goes back to rest, which is above 0, as 0 is under the bar.
+document.documentElement.classList.toggle("cmux", ON_PHONE && !/Safari\//.test(navigator.userAgent)); // Safari has its own bars
+history.scrollRestoration = "manual";
+function settle() {
+  const root = document.documentElement, at = document.activeElement, typing = at.matches("textarea,input");
+  root.classList.toggle("typing", typing);
+  if (!typing) { root.style.removeProperty("--bar"); return scrollTo(0, -500); }
+  const soft = visualViewport.height < root.clientHeight - 100; // else a hardware keyboard: only its bar shows, uncounted
+  root.style.setProperty("--tall", visualViewport.height + "px"); root.style.setProperty("--bar", soft ? "60px" : "124px");
+  scrollTo(0, 1); if ($("map").contains(at)) at.scrollIntoView({ block: "nearest" });
+}
+if (document.documentElement.matches(".cmux")) {
+  let t; const soon = () => { clearTimeout(t); t = setTimeout(settle, 250); };
+  for (const e of ["scroll", "focusin", "focusout", "hashchange"]) addEventListener(e, soon);
+  visualViewport.addEventListener("resize", soon);
+}
 async function tick() {
   try { const d = await load(); if (pressing) return; const old = answering && box?.dataset.key; data = d;
     const n = answering && d.nodes.get(answering);
     if (answering && !n) answering = box = null; else if (n && old !== askKey(n.s)) { box = answerBox(n); box.prepend(el("p", "note", "It replied again. This is the new question.")); }
-    draw();
+    redraw();
   } catch (e) { toast("Server unreachable: " + e.message + (data ? ". Showing the last data." : "")); }
 }
+post("/api/log", { event: "open", detail: ON_PHONE ? "phone" : "branches" }).catch(e => console.warn("open not logged", e));
 tick().then(() => { if (location.hash) route(); }); setInterval(tick, 5000);
 </script></body></html>
