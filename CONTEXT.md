@@ -626,3 +626,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Leaving the app or closing the page within the 5 seconds sends the reply at once: a phone stops the page's clock.
 - Checked: `evals/page_walk.mjs`, `evals/cmux_webview/run.sh`, and a real dock, reply and send back on a throwaway session. Not checked: Robert's real iPhone.
 - Branch `proto/branch-motion` was drawn on the old Branches page and has to be redone on this one.
+- 2026-12-26: merged as PR #46 and live on 7717 (server restarted, both cmux tabs reloaded: 43 sessions, 5 need him). `cmux browser <browser id> reload` does not reach a tab the app hosts; use the tab id. Waits on Robert: a look on his real iPhone.
