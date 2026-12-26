@@ -617,4 +617,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - `view-log.jsonl` has no `verb` row: no answer from the shared answer panel is on record. Watch this after any launch.
 - Not checked: cmux's own browser engine, the real iPhone, real docking. `/m`'s fixes for cmux's bars must be carried over if this page replaces it.
 - Waits on Robert: whether this page replaces `/m` and Branches.
-- Independent user tests of `proto/one.html` (5 runs, the last one passed) found bugs the scripted checks missed: `z` leaking into the draft, undo cancelling an earlier Tomorrow, a second send losing its Undo. All fixed. Left as is: folders regroup when the column count changes, tables show as raw text, a put-away question is hidden in the Needs you view.
+- Independent user tests of `proto/one.html` (6 runs; the third and the last passed) found bugs the scripted checks missed: `z` leaking into the draft, undo cancelling an earlier Tomorrow, a second send losing its Undo. All fixed. Left as is: folders regroup when the column count changes, tables show as raw text, a put-away question is hidden in the Needs you view.
