@@ -649,3 +649,13 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Fixed after that, all seen on the iPhone: the Undo bar slid under cmux's address row once a keyboard had been up; cmux's floating laptop button covered Undo, so a tap there moved the tab to the Mac; an opened question hid its Send row.
 - Checked on the iPhone: Dismiss, Undo and Bring back on the stubbed copy; a real answer button on the live page reached a throwaway session. Typing needs full screen control in Mirroring, so a typed reply was not sent on this version.
 - Known: when a session opens or closes, the rows below it move, and a tap can land on the wrong row.
+
+## 2026-12-26 (goal note and Close on an opened session; live)
+- An opened session shows its goal, whether it is done (or what is left and who it waits on), and Close: in the strip on the Mac, under the name on a phone. `/api/goal`, `/api/close-session`.
+- Goal source, tested on 16 real sessions: the brief for a spin-off, otherwise a model reading all the asks. The first request and the work item's goal were both out of date once work moved on. Two runs gave the same verdict on all 16, and no "done" was wrong on reading the conversations.
+- "Done" needs three votes out of three, each quoting words that are really in a reply, and no open question on the map. Otherwise "Not done" or "Can't tell".
+- Notes are worked out when a session is opened (3 to 10 seconds), and ahead of time once it has been quiet for 10 minutes. Kept in `~/.overworld/goals.json`.
+- Close waits 5 seconds with Undo on the row. It asks first when the session is working, has an open question or has spin-offs. The server checks again and refuses if that changed. The conversation stays on disk.
+- Checked: `evals/test_goal.py`, `evals/page_walk.mjs`, a real dock, note, Undo and close on throwaway sessions. Not checked: the real iPhone.
+- Seen, not changed: the older Map page's x does not close a tab with a running agent on cmux 2.0 (it sends no --force); with the server down at first load, a narrow Branches window shows an empty message.
+- Robert said yes on the playable version, 2026-12-26: merge and make it live.
