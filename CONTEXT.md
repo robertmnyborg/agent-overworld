@@ -608,3 +608,12 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-25: Phone page checked on Robert's real iPhone through iPhone Mirroring: layout, Sessions, Branches, scrolling, opening a session, and a typed reply answered by a throwaway session. That found one more bug, fixed: opening the reply box slid the header up behind cmux's top bar. Not checked: the on-screen keyboard (Mirroring only shows a hardware keyboard bar). Waits on Robert: tap Reply with the phone in hand, then merge PR #45.
 - 2026-12-25: PR #45 merged on Robert's word, given after being asked to check on the phone that the header and reply box stay visible above the on-screen keyboard. Nothing is waiting on Robert. Still not built: answering a menu or permission from the phone page.
 - How to check phone changes, in order: `evals/phone_walk.mjs`; `evals/cmux_webview/run.sh` (Mac copy of cmux's web view with its bars); then the real phone through iPhone Mirroring.
+
+## 2026-12-25 (motion on Branches, prototype only)
+- Robert asked for packets on a working session's branch, packets between sessions, and a pulse on branches that wait on him. Prototype: `proto/branches-motion.html`, run `python3 proto/motion_server.py`, open http://127.0.0.1:7719/proto/branches-motion.html (branch `proto/branch-motion`; the live page is unchanged).
+- Packets are real transcript events, never a loop: tool call and final reply leave the session, tool result and prompt arrive. A spin-off's dashed line means its parent, so its tool packets run on their own line and only parent-child messages use the dashed one.
+- Messages between sessions are read on the receiving side (proof it arrived), which also covers socket addresses, renamed tabs and cmux agent messages that Village missed. The link stays 10 minutes with an arrow at the receiver.
+- Measured: 25 of 57 sessions waiting, every one over 25 h old; over 7 days 19 to 35 open asks, a median of 6 under a day old (max 19). So the pulse marks asks under a day old and older ones stay solid. Median active minute: 1 session working, 90th percentile 2.
+- Messages: about 130 in 14 days. Of 39 found in open tabs, 1 sender was still open, so past messages can rarely be drawn; only live ones.
+- Not covered: agy sessions (no packets), the phone page.
+- Waits on: Robert's yes on the prototype, then `/api/traffic` moves into `server.py` and the motion into `branches.html`.
