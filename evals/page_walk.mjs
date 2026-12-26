@@ -11,7 +11,7 @@ let bad = 0; const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "
 // record every POST; pretend the server docks what it is asked to
 const HOOK = `window.__posts = []; window.__dock = null; { const f = window.fetch; window.fetch = async (u, o) => {
   if (o && o.method === "POST") { __posts.push([u, o.body]); if (u === "/api/dock") __dock = JSON.parse(o.body).surface; if (u === "/api/undock") __dock = null; }
-  const r = await f(u, o); if (u !== "/api/state") return r; const j = await r.json(); j.docked = __dock; return new Response(JSON.stringify(j), { status: r.status }); }; }`;
+  const r = await f(u, o); if (window.__goal && String(u).startsWith("/api/goal")) return new Response(JSON.stringify(__goal)); if (u !== "/api/state") return r; const j = await r.json(); j.docked = __dock; return new Response(JSON.stringify(j), { status: r.status }); }; }`;
 
 async function tab(name, w, h, phone, path, body) {
   const target = await (await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" })).json(), ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -30,9 +30,31 @@ async function tab(name, w, h, phone, path, body) {
     if (phone) await send("Emulation.setUserAgentOverride", { userAgent: IPHONE });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: HOOK });
     await send("Page.navigate", { url: BASE + path }); await until(`document.querySelectorAll(".row").length`, name + ": the map");
-    await body({ run, until, click, shot, key, size, type: text => send("Input.insertText", { text }), ok: (v, what, got) => check(v, `${name}: ${what}`, got) });
+    await body({ name: name.replace(" ", "-"), run, until, click, shot, key, size, type: text => send("Input.insertText", { text }), ok: (v, what, got) => check(v, `${name}: ${what}`, got) });
     check(!errors.length, `${name}: no page errors`, errors.join("\n"));
   } catch (e) { check(false, `${name}: finished`, e.message); } finally { await fetch(`${CDP}/json/close/${target.id}`); ws.close(); }
+}
+// the longest note the rules allow, and then some
+const LONG = { goal: "Get the Desk and Parley pull requests reviewed, approved, merged and switched on so that Parley can read Desk from production", state: "open", left: "Tony has to review both pull requests, set up sign-in for the production service and follow the switch-on steps from Monday" };
+const DONE = { goal: "Find the usual yearly value of a Discover deal", state: "done", proof: "A new Discover deal is worth about $10K a year.", unchecked: "full-year value of pilots", left: "" };
+const press = (box, label) => `[...document.querySelectorAll("${box} .btn")].find(b => b.textContent === "${label}")`;
+const inside = box => `[...document.querySelectorAll("${box}, ${box} .btn")].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }) && [...document.querySelectorAll("${box} .btn, ${box} p")].every(e => e.getBoundingClientRect().bottom <= document.querySelector("${box}").getBoundingClientRect().bottom)`;
+async function closing(t, box, id) { // the note, then Close on a quiet session and on one that is working
+  const say = async (g, want) => { await t.run(`__goal = ${JSON.stringify(g)}; look("${id}")`); await t.until(`document.querySelector("${box} .stand").textContent.includes(${JSON.stringify(want)})`, want); };
+  const node = `data.nodes.get("${id}")`, calm = `(n => { n.state = "quiet"; n.stopped = false; n.s.needs = false; n.s.status = "idle"; n.s.subagents = []; n.kids = []; })(${node}); draw(true)`;
+  const high = await t.run(`document.querySelector("${box}").offsetHeight`);
+  await t.run(calm); await say(LONG, "Not done. Tony"); t.ok(await t.run(inside(box)), "a long goal and verdict stay inside the note"); await t.shot(t.name + "-note-open");
+  await t.run(calm); await say(DONE, "Done. Not checked: full-year"); t.ok(await t.run(`document.querySelector("${box}").offsetHeight`) === high, "the note keeps its height"); await t.shot(t.name + "-note-done");
+  await t.run(calm); await say({ goal: "", state: "unsure", left: "it has not replied to anything yet" }, "Can't tell. It has not");
+  await t.run(calm + `; ${node}.s.status = "working"; draw(true)`); await t.run(`${press(box, "Close")}.click()`);
+  t.ok(await t.run(`document.querySelector("${box}").textContent.includes("Closing stops it now") && !held`), "Close on a working session asks first");
+  const spot = b => t.run(`(r => [r.right, r.top].join())(${press(box, b)}.getBoundingClientRect())`), there = await spot("Keep open"); await t.shot(t.name + "-note-sure");
+  await t.run(`${press(box, "Keep open")}.click()`); t.ok(await t.run(`!!${press(box, "Close")} && !__posts.some(p => p[0] === "/api/close-session")`), "Keep open changes nothing"); t.ok(await spot("Close") === there, "Keep open sat where Close was, so a double click closes nothing");
+  await t.run(calm); await t.run(`${press(box, "Close")}.click()`); await sleep(200);
+  t.ok(await t.run(`$("toast").textContent.includes("Closing ") && !__posts.some(p => p[0] === "/api/close-session")`), "Close waits for Undo"); await t.run(`doUndo()`); await sleep(400);
+  t.ok(await t.run(`!leaving && !document.querySelector("${box}").hidden && !!${press(box, "Close")}`), "Undo keeps it, still open");
+  await t.run(calm); await t.run(`${press(box, "Close")}.click()`); await t.run(`flush()`); await t.until(`__posts.some(p => p[0] === "/api/close-session")`, "the close");
+  t.ok(await t.run(`(p => p.length === 1 && p[0][1] === JSON.stringify({ surface: "${id}", seen: "quiet" }))(__posts.filter(p => p[0] === "/api/close-session"))`), "left alone it closes that one session, once"); await t.run(`__goal = null`);
 }
 const rowAt = (lo, hi) => `[...document.querySelectorAll(".row")].find(a => { const y = a.getBoundingClientRect().y; return y > ${lo} && y < ${hi} && !data.nodes.get(a.closest("li").dataset.id).s.exited; })`;
 const fits = `document.documentElement.scrollWidth <= innerWidth && $("map").scrollWidth <= $("map").clientWidth`;
@@ -66,6 +88,8 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   await t.run(`__dock = "${all[0].terminal}"`); await t.run(`tick()`); t.ok(await t.run(`$("beside").hidden && !beside()`), "a tab docked on the Mac does not show on the phone"); await t.run(`__dock = null`);
   await t.click(`$("back")`); await sleep(300);
   t.ok(Math.abs(await t.run(`$("map").scrollTop`) - at) < 60, "Back returns to the same place", await t.run(`$("map").scrollTop`) + " vs " + at);
+  const quiet = await t.run(`${row}.closest("li").dataset.id`); await t.run(`read("${quiet}")`); await t.until(`!$("about").hidden`, "the note"); await closing(t, "#about", quiet); await sleep(300);
+  t.ok(await t.run(`!reading && !!$("map").offsetHeight`), "after closing the phone is back on the list");
   await t.run(`location.hash = "#s=term_" + "0".repeat(32)`); await t.until(`$("talk").textContent.includes("This tab is closed.") || $("talk").textContent.includes("Could not load")`, "a closed session says so");
 });
 const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async t => {
@@ -79,7 +103,8 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   const now = await t.run(`topOf("${id}")`); t.ok(Math.abs(now - y) < 3, "the clicked row stays put when the tab opens beside it", `${y} -> ${now}`);
   t.ok(await t.run(`$("side").hidden && document.querySelector('li.sel').dataset.id === "${id}"`), "the row is marked and no copy of the conversation opens");
   t.ok(await t.run(fits + ` && $("beside").scrollWidth <= innerWidth`), "the half window fits"); await t.shot(`mac-${w}-beside`);
-  const other = rowAt(100, h * .4); await t.click(other); await sleep(1500);
+  await closing(t, "#beside", id); await sleep(300);
+  const other = rowAt(170, h * .6); await t.click(other); await sleep(1500);
   t.ok(await t.run(`__posts.filter(p => p[0] === "/api/dock").length`) === 2 && await t.run(`$("side").hidden`), "a second click swaps it, also in a narrow pane");
   await t.click(`[...document.querySelectorAll("#beside .btn")].find(b => b.textContent === "Send back")`); await t.until(`$("beside").hidden`, "Send back clears the strip"); await t.size(w, h); await sleep(300);
   if (!(await t.run(`needing().some(n => !n.stopped && !n.s.exited)`))) return;

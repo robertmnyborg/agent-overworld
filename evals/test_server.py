@@ -20,6 +20,7 @@ if PORT == 7717:
 
 server.docked = lambda: None  # state() would delete a stale dock record; the test copy never touches it
 server.work_out_action = lambda full, prompt: None  # cached actions only, no model calls
+server.work_out_goal = lambda sess, key: None  # kept goal notes only, no model calls
 STUBBED = []
 
 
