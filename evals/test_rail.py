@@ -43,7 +43,7 @@ assert all(own[s["terminal"]] == s["tab"] for s in rows + got["waiting"])
 
 # a session shown beside the map keeps its place: in a workspace that is still there, and in one cmux closed because it was the only tab
 def beside(home, spaces, **extra):
-    moved = {**snap, "tabs": [{**t, "pane_id": "pane_1"} if t["content_id"] == "term_5x" else t for t in snap["tabs"]]}
+    moved = {**snap, "tabs": [{**t, "pane_id": "pane_1", "index": 0} if t["content_id"] == "term_5x" else t for t in snap["tabs"]]}
     dock = {"surface": "term_5x", "home_ws": home, "home_ws_title": "W2", "home_index": 1, **extra}
     return build(moved, spaces, [{"id": "grp_a", "name": "Area", "collapsed": True}], NOW, dock)["tree"]
 

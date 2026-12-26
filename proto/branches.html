@@ -130,7 +130,8 @@ function hiddenAsk(s, triage) {
 }
 async function load() {
   const [st, triage, rail] = await Promise.all(["/api/state", "/api/triage", "/api/rail"].map(get));
-  docked = st.docked || null; const by = Object.fromEntries(st.regions.flatMap(r => r.sessions).map(s => [s.id, s])), parent = new Map(st.edges.map(e => [e.child, e.parent]));
+  docked = !ON_PHONE && st.docked || null; // the Mac's window is not the phone's business
+  const by = Object.fromEntries(st.regions.flatMap(r => r.sessions).map(s => [s.id, s])), parent = new Map(st.edges.map(e => [e.child, e.parent]));
   const sender = {}; for (const i of st.work?.items || []) { const p = (i.asked_by || []).at(-1); if (p) for (const t of i.tabs) sender[t] = p.person; }
   const node = (r, w) => {
     const s = by[r.terminal] || {}, tr = triage[s.id]; if (put[s.id] && (tr?.ask === put[s.id].key || put[s.id].key !== askKey(s))) delete put[s.id];
@@ -265,17 +266,18 @@ const mark = (id, state) => { const n = data.nodes.get(id); if (n) n.state = sta
 const nextAfter = id => { const q = [...$("cols").querySelectorAll("li.needs")].map(l => l.dataset.id), i = q.indexOf(id); return i > 0 ? q[i - 1] : null; };
 function leave(n, away) { const box0 = box; if (!away) gone[n.id] = askKey(n.s); if (answering === n.id) answering = box = null; lastAt = nextAfter(n.id); mark(n.id, "quiet"); calmUntil = Date.now() + 500; if (box0?.contains(document.activeElement)) document.activeElement.blur(); keeping(n.id, () => draw(true)); }
 function restore(n, why) { delete gone[n.id]; mark(n.id, "needs"); draw(true); if (why) toast(why); }
+let sends = 0; // numbers each message, so its bubble in the conversation is found again
 function send(n, text, label, fromPane, picked) { // picked: an answer button, so a reply already typed comes back with Undo
-  const asked = n.state === "needs", typed = picked && drafts[n.id] || ""; flush(); leave(n); delete drafts[n.id];
-  const back = why => { [...document.querySelectorAll(`[data-mine="${n.id}"]`)].at(-1)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
+  const asked = n.state === "needs", typed = picked && drafts[n.id] || "", was = gone[n.id], bubble = `[data-mine="${n.id}"][data-sent="${++sends}"]`; flush(); leave(n); delete drafts[n.id];
+  const back = why => { document.querySelector(bubble)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
   held = { undo: () => { back(); if (fromPane && reading === n.id) pane.focus(); else if (asked) answer(n.id); else read(n.id); }, run: async () => {
-    try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); for (const m of document.querySelectorAll(`[data-mine="${n.id}"]`)) m.dataset.arrived = 1; }
+    try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); const m = document.querySelector(bubble); if (m) { m.dataset.arrived = 1; told = ""; } }
     catch (e) { back(`Not sent to ${n.name}: ${e.message}`); } } };
   held.timer = setTimeout(flush, HOLD); let left = HOLD / 1000; const line = () => `Sending to ${n.name} in ${left}s: ${label}`, me = held;
   const beat = setInterval(() => { left--; if (held !== me || left < 1) return clearInterval(beat); $("toast").firstChild.textContent = line(); }, 1000);
   toast(line(), () => { clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); h.undo(); }, HOLD);
 }
-function flush() { if (!held) return; clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); h.run(); }
+function flush() { if (!held) return; clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); else { $("toast").hidden = true; undoNow = null; } h.run(); }
 // a phone stops the page's clock once you leave the app, so the message goes out then
 addEventListener("visibilitychange", () => { if (document.hidden && ON_PHONE) flush(); else if (!document.hidden) tick(); });
 function bring(n) { post("/api/triage", { id: n.id, verb: "undo" }).then(() => { $("toast").hidden = true; undoNow = null; delete put[n.id]; const c = data.nodes.get(n.id); if (c) c.parked = ""; restore(n); }, e => toast("Not brought back: " + e.message)); }
@@ -291,7 +293,7 @@ function doUndo() { const u = undoNow; if (!u) return; undoNow = null; calmUntil
 // ---------- a session beside the map (full page on a phone) ----------
 function read(id) {
   if (answering) answering = box = null;
-  if (ON_PHONE || !wide) { if (id === reading) return draw(true); location.hash = "s=" + id; return; }
+  if (ON_PHONE || !wide && !(docked && location.pathname !== "/m")) { if (id === reading) return draw(true); location.hash = "s=" + id; return; }
   if (reading) home(); const n = data.nodes.get(id); holdOn(id);
   move(id, `Opening ${n.name}`, `Could not open ${n.name}`, () => post("/api/dock", { surface: id }));
 }
@@ -303,7 +305,8 @@ async function move(target, busy, failed, steps) {
   let msg = ""; try { await steps(); } catch (e) { msg = `${failed}: ${e.message}`; }
   if (mine !== turn) return; // a later click took over
   await tick(); if (mine !== turn) return;
-  wanted = undefined; note = msg; redraw(true);
+  if (hold) hold.until = Date.now() + 2000; // cmux may still be sizing the pane
+  wanted = undefined; note = ""; redraw(true); if (msg) toast(msg);
 }
 const sendBack = () => { holdOn(docked); return move(null, "Sending it back", "Could not send it back", () => post("/api/undock", {})); };
 const goTo = id => move(null, "Going to the session", "Could not go to it", async () => {
@@ -375,11 +378,11 @@ const syncPane = () => { paneGo.disabled = pane.disabled || !pane.value.trim(); 
 const fillPane = id => { pane.value = drafts[id] || ""; syncPane(); };
 pane.oninput = () => { drafts[reading] = pane.value; syncPane(); };
 pane.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !document.body.classList.contains("small")) { e.preventDefault(); $("side").querySelector("form").requestSubmit(); } };
-$("side").querySelector("form").onsubmit = e => { e.preventDefault(); const t = e.target.querySelector("textarea"), n = data.nodes.get(reading), x = t.value.trim(); if (n && x) { send(n, x, x.length > 40 ? x.slice(0, 40) + "…" : x, true); fillPane(n.id); const m = el("div", "msg you sending", x); m.dataset.mine = n.id; m.dataset.after = $("talk").dataset.last || ""; $("talk").append(m); $("talk").scrollTop = $("talk").scrollHeight; if (!document.body.classList.contains("small")) document.activeElement.blur(); } };
+$("side").querySelector("form").onsubmit = e => { e.preventDefault(); const t = e.target.querySelector("textarea"), n = data.nodes.get(reading), x = t.value.trim(); if (n && x) { send(n, x, x.length > 40 ? x.slice(0, 40) + "…" : x, true); fillPane(n.id); const m = el("div", "msg you sending", x); m.dataset.mine = n.id; m.dataset.sent = sends; m.dataset.after = $("talk").dataset.last || ""; $("talk").append(m); $("talk").scrollTop = $("talk").scrollHeight; if (!document.body.classList.contains("small")) document.activeElement.blur(); } };
 $("cols").addEventListener("click", e => { if (Date.now() < calmUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
 addEventListener("hashchange", route); // while cmux makes room, every redraw puts the clicked row back where it was; scrolling or clicking lets go of it
 function redraw(force) { if (hold && Date.now() < hold.until) keeping(hold.id, () => draw(force), hold.y); else draw(force); }
-const holdOn = id => { hold = { id, y: topOf(id), until: Date.now() + 6000 }; };
+const holdOn = id => { hold = { id, y: topOf(id), until: Date.now() + 30000 }; };
 for (const e of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(e, () => { hold = null; }, { capture: true, passive: true });
 addEventListener("resize", () => redraw());
 

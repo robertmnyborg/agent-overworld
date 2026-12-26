@@ -3179,7 +3179,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/send":
             # Bracketed paste + Enter, so multi-line text arrives as one message. Errors go back to the page.
             sess = agent_sessions().get(body["surface"])
-            if body.get("ask") and sess and sess.get("full") and not sess["full"].endswith(body["ask"]):
+            ask, full = body.get("ask"), (sess or {}).get("full")
+            whole = ask and len(ask.encode("utf-16-le")) // 2 < 399  # the page sends the last 400 UTF-16 units; anything shorter is the whole reply
+            if ask and full and (full != ask if whole else not full.endswith(ask)):
                 return self._send(409, {"error": "it has replied again since"})
             if sess and not alive(sess["pid"]):  # its agent exited: the paste would run as a shell command
                 return self._send(409, {"error": "This session's agent has exited, so the reply would run as a shell command. Open the tab and resume it first."})

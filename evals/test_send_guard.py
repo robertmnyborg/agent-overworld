@@ -8,7 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server  # noqa: E402
 
 pasted = []
-server.agent_sessions = lambda: {"term_a": {"full": "Older text. Ship it? \U0001F680 yes or no", "pid": os.getpid()}, "term_b": {"full": "", "pid": os.getpid()}}
+LONG = "Older text. " * 60 + "Ship it? \U0001F680 yes or no"
+server.agent_sessions = lambda: {"term_a": {"full": LONG, "pid": os.getpid()}, "term_c": {"full": "All done. Proceed?", "pid": os.getpid()}, "term_b": {"full": "", "pid": os.getpid()}}
 server.alive = lambda pid: True
 server.subprocess = SimpleNamespace(**{**vars(server.subprocess), "run": lambda *a, **k: pasted.append(k["input"]) or SimpleNamespace(returncode=0, stderr="")})
 httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
@@ -23,9 +24,11 @@ def send(surface, **extra):
         return e.code
 
 
-assert send("term_a", ask="Ship it? \U0001F680 yes or no") == 200
+assert send("term_a", ask=LONG[-399:]) == 200  # 400 UTF-16 units: the rocket takes two
 assert send("term_a", ask="Which colour?") == 409, "it replied again"
 assert send("term_a") == 200, "pages that send no question still work"
 assert send("term_b", ask="read off the screen") == 200, "no transcript to compare with"
-assert pasted == ["yes"] * 3, pasted
+assert send("term_c", ask="Proceed?") == 409, "a new reply that ends the same way"
+assert send("term_c", ask="All done. Proceed?") == 200
+assert pasted == ["yes"] * 4, pasted
 print("ok")

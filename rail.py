@@ -42,7 +42,8 @@ def build(snap, spaces, groups, now_ms, dock=None):
                     key=lambda w: w["index"] if w["sidebar_position"] is None else w["sidebar_position"])
     sessions = {w["id"]: [] for w in spaces}
     names = {w["id"]: w["name"] for w in spaces}
-    for t in sorted(snap["tabs"], key=lambda t: t["index"]):
+    # the docked tab goes in last, once the tabs before it are there
+    for t in sorted(snap["tabs"], key=lambda t: (bool(dock) and t["content_id"] == dock["surface"], t["index"])):
         ws, agent = ws_of_pane[t["pane_id"]], agent_at.get(t["content_id"])
         beside = dock and t["content_id"] == dock["surface"]
         if beside:

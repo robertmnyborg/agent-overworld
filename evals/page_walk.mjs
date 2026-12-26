@@ -62,13 +62,16 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   await sleep(3500); t.ok(await t.run(`!!document.querySelector(".msg.you.sending")`), "it stays through a refresh");
   await t.run(`Object.defineProperty(document, "hidden", { configurable: true, value: true }); document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))`); await sleep(300);
   t.ok(await t.run(`__posts.filter(p => p[0] === "/api/send").length`) === 1, "leaving the app sends it, once");
-  await t.run(`delete document.hidden`);
+  t.ok(await t.run(`!undoNow`), "and Undo is gone with it"); await t.run(`delete document.hidden`);
+  await t.run(`__dock = "${all[0].terminal}"`); await t.run(`tick()`); t.ok(await t.run(`$("beside").hidden && !beside()`), "a tab docked on the Mac does not show on the phone"); await t.run(`__dock = null`);
   await t.click(`$("back")`); await sleep(300);
   t.ok(Math.abs(await t.run(`$("map").scrollTop`) - at) < 60, "Back returns to the same place", await t.run(`$("map").scrollTop`) + " vs " + at);
   await t.run(`location.hash = "#s=term_" + "0".repeat(32)`); await t.until(`$("talk").textContent.includes("This tab is closed.") || $("talk").textContent.includes("Could not load")`, "a closed session says so");
 });
 const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async t => {
   t.ok(await t.run(fits), "nothing runs off the side");
+  await t.run(`move(null, "Trying", "Could not open it", async () => { throw new Error("no such tab"); })`); await sleep(100);
+  t.ok(await t.run(`$("beside").hidden && $("toast").textContent.includes("Could not open it: no such tab")`), "a failed open says why and does not stay"); await t.run(`$("toast").hidden = true`);
   await t.shot("mac-" + w);
   await t.run(`$("map").scrollTop = 200`); const row = rowAt(h * .5, h * .9), id = await t.run(`${row}.closest("li").dataset.id`), y = await t.run(`topOf("${id}")`);
   await t.click(row); await t.until(`__posts.some(p => p[0] === "/api/dock" && JSON.parse(p[1]).surface === "${id}")`, "a click docks the session");
@@ -86,6 +89,8 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   await t.key("z"); await sleep(150); t.ok(await t.run(`needing().length === ${count} && document.activeElement.value === "walk" && !__posts.some(p => p[0] === "/api/send")`), "z takes it back, unsent");
   await t.key("Enter", 13); await t.until(`__posts.some(p => p[0] === "/api/send")`, "the send"); await sleep(1500);
   t.ok(await t.run(`(p => p.length === 1 && JSON.parse(p[0][1]).ask.length > 0)(__posts.filter(p => p[0] === "/api/send"))`), "left alone it is sent once, with the question it answers", await t.run(`JSON.stringify([__posts.map(p => [p[0], p[1].slice(0, 160)]), $("toast").textContent, document.activeElement.tagName])`));
+  await t.run(`(n => { send(n, "more", "more"); doUndo(); })(data.nodes.get("${ask}"))`); await t.run(`tick()`);
+  t.ok(await t.run(`data.nodes.get("${ask}").state`) !== "needs", "undoing a second message does not bring back the answered question"); await t.run(`home()`); await sleep(100);
   const pick = await t.run(`needing().find(n => !n.stopped && !n.s.exited && n.s.action?.options?.length)?.id`);
   if (pick) { await t.run(`drafts["${pick}"] = "typed first"; answer("${pick}"); document.querySelector(".opts .btn").click()`); await sleep(100); await t.key("z"); await sleep(100);
     t.ok(await t.run(`document.querySelector(".ans textarea").value`) === "typed first", "Undo after an answer button brings back what was typed"); await t.run(`delete drafts["${pick}"]; closeAnswer()`); }
