@@ -635,8 +635,10 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Messages are read on the receiving side, which proves they arrived and covers renamed tabs and cmux agent messages.
 - Measured 2026-12-25: 19 to 35 open questions over 7 days, a median of 6 under a day old (max 19); about 130 messages between sessions in 14 days.
 - The first prototype, on the old page, is on branch `proto/branch-motion`.
-- Not seen live: a message between two open sessions (staged and unit-tested only).
 - 2026-12-26: Robert picked the still ring for questions over a day old. Merged as PR #48 and live on 7717 (server restarted, open cmux tabs reloaded). Second-model review: 5 bugs fixed, 2 findings dropped. Checked on the live page: real tool packets both ways, the one fresh question pulses, the 3 older ones hold still, nothing moves under reduced motion, no page errors. The playable copy is stopped and its script deleted. Not checked: Robert's real iPhone. Antigravity sessions show no packets.
+- 2026-12-26: tested with real messages to and from a throwaway session. Two bugs found and fixed, both live. PR #50: a message that arrives while a session is working is recorded as an `attachment` (`queued_command`), which the reader skipped; 39 of 165 messages over 14 days. PR #51: such a message is stamped when queued but written when taken in, over 15 seconds later in 17 of 42 cases, so its line was drawn without a packet. The second-model review failed to run on both.
+- Testing this: watch with one page open at a time. Chrome marks the other page hidden, and a hidden page pauses on purpose. Calls sent in one batch count as one step, so a reply is taken in only after the whole batch.
+- Real iPhone, seen through iPhone Mirroring: the page loads with the still orange ring. Not yet seen there: a packet or a pulse. Waits on the Overworld design review session, which holds desktop control.
 
 ## 2026-12-26 (the one page on Robert's real iPhone)
 - Robert asked for the phone check to be done through iPhone Mirroring, now and for any phone work.

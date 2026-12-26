@@ -57,7 +57,7 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   t.ok(await t.run(`!__posts.some(p => p[0] === "/api/dock")`), "a tap never moves a tab on the Mac");
   t.ok(await t.run(`$("incmux").href.startsWith("cmux://tab/")`), "it offers the real tab in the app");
   await t.shot("phone-session");
-  await t.size(390, 500); await sleep(400); t.ok(await t.run(`$("talk").scrollHeight - $("talk").scrollTop - $("talk").clientHeight < 4`), "the newest message stays in view when the keyboard opens"); await t.size(390, 844); await sleep(300);
+  await t.size(390, 500); await t.until(`$("talk").clientHeight < 500 && $("talk").scrollHeight - $("talk").scrollTop - $("talk").clientHeight < 4`, "the newest message in view when the keyboard opens"); await t.size(390, 844); await sleep(300);
   await t.click(`pane`); await t.type("walk test reply"); await t.click(`paneGo`); await sleep(200);
   t.ok(await t.run(`!!document.querySelector(".msg.you.sending") && !__posts.some(p => p[0] === "/api/send")`), "a reply shows at once and waits for Undo");
   await sleep(3500); t.ok(await t.run(`!!document.querySelector(".msg.you.sending")`), "it stays through a refresh");
@@ -92,12 +92,12 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   t.ok(await t.run(`__posts.filter(p => p[0] === "/api/dock").length`) === 2 && await t.run(`$("side").hidden`), "a second click swaps it, also in a narrow pane");
   await t.click(`[...document.querySelectorAll("#beside .btn")].find(b => b.textContent === "Send back")`); await t.until(`$("beside").hidden`, "Send back clears the strip"); await t.size(w, h); await sleep(300);
   if (!(await t.run(`needing().some(n => !n.stopped && !n.s.exited)`))) return;
-  const ask = await t.run(`[...document.querySelectorAll("li.needs")].map(l => l.dataset.id).find(i => { const n = data.nodes.get(i); return !n.stopped && !n.s.exited; })`), count = await t.run(`needing().length`);
+  const ask = await t.run(`[...document.querySelectorAll("li.needs")].map(l => l.dataset.id).find(i => { const n = data.nodes.get(i); return !n.stopped && !n.s.exited; })`), count = await t.run(`needing().length`), asked = await t.run(`askKey(data.nodes.get("${ask}").s).length`); // some sessions wait without a question
   await t.run(`answer("${ask}")`); await t.type("walk"); await t.key("Enter", 13); await sleep(150);
   t.ok(await t.run(`needing().length`) === count - 1, "an answer leaves the list at once");
   await t.key("z"); await sleep(150); t.ok(await t.run(`needing().length === ${count} && document.activeElement.value === "walk" && !__posts.some(p => p[0] === "/api/send")`), "z takes it back, unsent");
   await t.key("Enter", 13); await t.until(`__posts.some(p => p[0] === "/api/send")`, "the send"); await sleep(1500);
-  t.ok(await t.run(`(p => p.length === 1 && JSON.parse(p[0][1]).ask.length > 0)(__posts.filter(p => p[0] === "/api/send"))`), "left alone it is sent once, with the question it answers", await t.run(`JSON.stringify([__posts.map(p => [p[0], p[1].slice(0, 160)]), $("toast").textContent, document.activeElement.tagName])`));
+  t.ok(await t.run(`(p => p.length === 1 && JSON.parse(p[0][1]).ask.length > 0 === ${asked > 0})(__posts.filter(p => p[0] === "/api/send"))`), "left alone it is sent once, with the question it answers", await t.run(`JSON.stringify([__posts.map(p => [p[0], p[1].slice(0, 160)]), $("toast").textContent, document.activeElement.tagName])`));
   await t.run(`(n => { send(n, "more", "more"); doUndo(); })(data.nodes.get("${ask}"))`); await t.run(`tick()`);
   t.ok(await t.run(`data.nodes.get("${ask}").state`) !== "needs", "undoing a second message does not bring back the answered question"); await t.run(`home()`); await sleep(100);
   const pick = await t.run(`needing().find(n => !n.stopped && !n.s.exited && n.s.action?.options?.length)?.id`);

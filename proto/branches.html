@@ -362,7 +362,7 @@ function restore(n, why) { delete gone[n.id]; mark(n.id, "needs"); draw(true); i
 let sends = 0; // numbers each message, so its bubble in the conversation is found again
 function send(n, text, label, fromPane, picked) { // picked: an answer button, so a reply already typed comes back with Undo
   const asked = n.state === "needs", typed = picked && drafts[n.id] || "", was = gone[n.id], bubble = `[data-mine="${n.id}"][data-sent="${++sends}"]`; flush(); leave(n); delete drafts[n.id];
-  const back = why => { document.querySelector(bubble)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
+  const back = why => { document.querySelector(bubble)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was !== undefined) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
   held = { undo: () => { back(); if (fromPane && reading === n.id) pane.focus(); else if (asked) answer(n.id); else read(n.id); }, run: async () => {
     try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); const m = document.querySelector(bubble); if (m) { m.dataset.arrived = 1; told = ""; } }
     catch (e) { back(`Not sent to ${n.name}: ${e.message}`); } } };
