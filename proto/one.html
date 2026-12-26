@@ -15,7 +15,11 @@ header h1{font-size:15px;margin:0;font-weight:650}
 .seg{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--chip)}
 .seg button{padding:0 10px;height:28px;border-radius:7px;color:var(--mut);font-weight:600;font-size:13px}
 .seg button[aria-pressed=true]{background:var(--panel);color:var(--fg);box-shadow:0 0 0 1px var(--line)}
+nav{display:flex;gap:4px}nav a{display:flex;align-items:center;min-height:28px;padding:0 8px;border-radius:7px;color:var(--mut);font-size:13px;text-decoration:none}nav a:hover{color:var(--fg);background:var(--chip)}
+.small h1{display:none}.small nav{margin-left:auto}.small nav a{min-height:44px}
 #keys{margin-left:auto;color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.k{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 6px}
+.small #toast span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.small #toast{width:calc(100vw - 32px);justify-content:space-between}
 kbd{font:inherit;border:1px solid var(--line);border-radius:4px;padding:0 4px}
 #split{display:flex;height:calc(100dvh - 48px)}
 #map{flex:1;min-width:0;overflow:hidden auto;padding:16px 16px 80px}
@@ -34,13 +38,14 @@ li:not(:last-child)::after{content:"";position:absolute;left:4.5px;top:-2px;bott
 .ws{display:flex;align-items:center;gap:8px;height:var(--row);color:var(--mut);font-size:13px}
 .ws::before{content:"";width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--limb);flex:none}
 .ws span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row,.q{user-select:none;-webkit-user-select:none}
 .row{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--row);border-radius:6px;padding-right:6px;color:var(--mut)}
 .row .d{flex:none;width:11px;height:11px;border-radius:50%;border:2px solid var(--mut);background:var(--bg);position:relative;z-index:1}
 .row .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .in{flex:1 10000 0;min-width:0;color:var(--mut);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .needs>.row,.busy>.row{color:var(--fg)}.needs>.row{font-weight:600}
 .needs>.row .d{background:var(--dot);border-color:var(--dot)}.busy>.row .d{background:var(--acc);border-color:var(--acc)}
-.q{display:block;width:calc(100% - 13px);margin:-4px 0 4px 13px;padding:2px 6px;border-radius:6px;color:var(--mut);font-size:13px;line-height:var(--q);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.q{display:block;width:calc(100% - 13px);margin:-4px 0 4px 13px;padding:2px 6px;border-radius:6px;color:var(--mut);font-size:13px;line-height:18px;min-height:24px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 @media(hover:hover){.row:hover,.q:hover{background:var(--chip);color:var(--fg)}}
 .row:active,.q:active,.sel>.row{background:var(--chip);color:var(--fg)}
 .ans{margin:-2px 0 10px 13px;padding:10px 12px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
@@ -52,6 +57,7 @@ li:not(:last-child)::after{content:"";position:absolute;left:4.5px;top:-2px;bott
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.acts .btn:not(.go){background:none}
 textarea{display:block;width:100%;min-height:36px;max-height:180px;resize:none;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);padding:7px 9px;font:14px/1.45 var(--ui)}
 .note{color:var(--hot);font-size:13px}
+.full{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:260px;overflow:auto;margin:6px 0 0}
 details summary{color:var(--mut);font-size:12px;cursor:pointer;margin-top:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:var(--mut);max-height:260px;overflow:auto;margin:6px 0 0}
 #side{flex:0 0 min(52%,900px);display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);min-width:0}
@@ -63,15 +69,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:
 .msg{margin:14px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}.msg.you{margin-left:32px;padding:8px 12px;border-radius:12px;background:var(--chip)}
 #side form{display:flex;gap:8px;padding:8px 14px;border-top:1px solid var(--line);align-items:flex-end}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:5;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);padding:9px 10px 9px 16px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px}
-body.reading #toast{bottom:76px}
+body:not(.small) #toast{left:auto;right:12px;top:6px;bottom:auto;transform:none;max-width:min(620px,calc(100vw - 420px));height:36px;padding:0 6px 0 14px}body:not(.small) #toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#toast button{flex:none}
+.small.reading #toast{bottom:76px}
 #toast button{padding:5px 10px;border-radius:7px;font-weight:650;border:1px solid currentColor}
-.small{--row:44px;--q:19px}.small .row .nm{font-size:15px}.small .q{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-top:-8px;margin-bottom:6px;padding-bottom:0;min-height:44px}
+.small{--row:44px;--q:19px}.small .row .nm{font-size:15px}.small .q{line-height:19px;margin-top:-8px;margin-bottom:6px;padding-bottom:0;min-height:44px}
 .small .btn,.small textarea{min-height:44px}.small textarea{font-size:16px}.small .seg button{height:40px}.small #keys{display:none}
 .small.reading #map{display:none}.small #side{flex:1;border:0}.small .acts .btn{flex:1 0 auto;text-align:center}
 </style></head><body>
 <header><h1>Overworld</h1><div class="seg" role="group" aria-label="Show"><button id="all">All</button><button id="only">Needs you</button></div>
-<span id="keys"><kbd>n</kbd> next question  <kbd>↑</kbd><kbd>↓</kbd> move  <kbd>↵</kbd> open  <kbd>esc</kbd> close  <kbd>z</kbd> undo</span></header>
-<div id="split"><main id="map"><div id="cols"></div></main>
+<nav aria-label="Other views"><a href="/">List</a><a href="/classic">Map</a></nav>
+<span id="keys"><i class="k" style="background:var(--dot)"></i>needs you <i class="k" style="background:var(--acc)"></i>working <i class="k" style="border:2px solid var(--mut)"></i>quiet  <kbd>n</kbd> next question  <kbd>↑</kbd><kbd>↓</kbd> move  <kbd>↵</kbd> open  <kbd>esc</kbd> close  <kbd>z</kbd> undo</span></header>
+<div id="split"><main id="map"><div id="cols">Reading your sessions</div></main>
 <section id="side" hidden aria-label="Session"><div class="top"><button id="back" class="btn">Back</button><b></b></div><div class="stand">Prototype stand-in. On the Mac the real tab opens here.</div><div id="talk"></div>
 <form><textarea rows="1" placeholder="Reply" aria-label="Reply to this session"></textarea><button class="btn go">Send</button></form></section></div>
 <div id="toast" role="status" hidden></div>
@@ -82,12 +90,17 @@ body.reading #toast{bottom:76px}
 const HOLD = 5000, $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const ts = x => x == null ? null : typeof x === "number" ? (x > 1e11 ? x : x * 1000) : Date.parse(x);
+const when = t => new Date(t).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 const askKey = s => (s.full || s.ask || "").slice(-400);
 const get = async u => { const r = await fetch(u), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status); return j; };
 const post = async (u, b) => { const r = await fetch(u, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); };
 
-let data = null, only = false, answering = null, box = null, reading = null, drawn = "", spots = null, held = null;
-const gone = {}, drafts = {}; // gone: question already answered or put away here, by session
+let lastAt = null, calmUntil = 0; // lastAt: the row to carry on from; calmUntil: a second press of the same button must not hit what slid under it
+let data = null, only = false, answering = null, box = null, reading = null, drawn = "", plans = {}, held = null;
+// survives a reload of this tab: put = questions put away { key, label }, gone = answered ones, drafts = unsent text, all by session
+let kept = {}; try { kept = JSON.parse(sessionStorage.getItem("ow.one") || "{}"); } catch (e) { console.warn("saved state unreadable", e); }
+const put = kept.put || {}, gone = kept.gone || {}, drafts = kept.drafts || {};
+addEventListener("pagehide", () => sessionStorage.setItem("ow.one", JSON.stringify({ put, gone, drafts }))); // gone: question already answered or put away here, by session
 
 function hiddenAsk(s, triage) {
   const k = askKey(s), t = triage[s.id];
@@ -98,8 +111,9 @@ async function load() {
   const by = Object.fromEntries(st.regions.flatMap(r => r.sessions).map(s => [s.id, s])), parent = new Map(st.edges.map(e => [e.child, e.parent]));
   const sender = {}; for (const i of st.work?.items || []) { const p = (i.asked_by || []).at(-1); if (p) for (const t of i.tabs) sender[t] = p.person; }
   const node = (r, w) => {
-    const s = by[r.terminal] || {}, open = s.needs && !hiddenAsk(s, triage), stopped = r.state === "needs";
-    return { id: r.terminal, name: r.name, role: r.role, ws: w.name, s, kids: [], stopped, sender: sender[r.terminal], state: open || stopped ? "needs" : r.state === "working" ? "busy" : "quiet",
+    const s = by[r.terminal] || {}, tr = triage[s.id], here = put[s.id]?.key === askKey(s) && put[s.id].label;
+    const parked = s.needs && (here || tr?.ask === askKey(s) && (tr.verb === "dismiss" ? "Dismissed" : tr.verb === "block" && tr.until > Date.now() ? "Until " + when(tr.until) : "")), open = s.needs && !hiddenAsk(s, triage), stopped = r.state === "needs";
+    return { id: r.terminal, name: r.name, role: r.role, ws: w.name, s, kids: [], parked, stopped, sender: sender[r.terminal], state: open || stopped ? "needs" : r.state === "working" ? "busy" : "quiet",
       at: ts(s.turn_at) || r.at || ts(s.updated) || Date.now(), text: stopped && !open ? "Stopped on a menu or permission. Open it to choose." : s.action?.action || s.turn_role && (s.ask || s.recap) || "Finished its turn. Open it to read." };
   };
   const folders = rail.tree.map(f => {
@@ -116,7 +130,7 @@ async function load() {
   }).filter(f => f.all.length);
   return { folders, nodes: new Map(folders.flatMap(f => f.all).map(n => [n.id, n])) };
 }
-const needing = () => [...data.nodes.values()].filter(n => n.state === "needs").sort((a, b) => a.at - b.at);
+const needing = () => [...data.nodes.values()].filter(n => n.state === "needs");
 
 // ---------- the map ----------
 const shows = n => !only || n.state === "needs" || n.id === answering || n.kids.some(shows);
@@ -132,6 +146,7 @@ function item(n, alone) {
   li.append(row);
   if (n.id === answering && box) li.append(box);
   else if (n.state === "needs") { const q = el("button", "q", n.text); q.title = n.text; q.setAttribute("aria-label", "Answer: " + n.text); q.onclick = () => answer(n.id); li.append(q); }
+  else if (n.parked) { const q = el("button", "q", n.parked + ". "); q.append(el("u", "", "Bring back")); q.onclick = () => bring(n); li.append(q); }
   const kids = n.kids.filter(shows);
   if (kids.length) { const ul = el("ul", "spin"); ul.append(...kids.map(k => item(k))); li.append(ul); }
   return li;
@@ -150,10 +165,11 @@ function folder(f) {
 // Folders keep their column until the number of columns or the set of folders changes, so answering never reshuffles the map.
 function place(folders) {
   const small = document.body.classList.contains("small"), W = $("map").clientWidth - 32, most = Math.max(1, Math.floor((W + 28) / 328)), room = $("map").clientHeight - 32;
-  const key = [W, small, only, folders.map(f => f.id)].join();
-  if (spots && spots.key === key) return spots;
-  const r = small ? 44 : 28, q = small ? 40 : 19;
-  const tall = f => 52 + f.spaces.reduce((h, w) => { const v = w.all.filter(shows); return h + v.length * r + v.filter(n => n.state === "needs").length * q + (!f.own && w.tops.length > 1 && v.length ? r : 0); }, 0);
+  const key = [W, small, folders.map(f => f.id)].join();
+  if (plans[key]) return plans[key];
+  const r = small ? 44 : 28, q = small ? 40 : 34;
+  // height is judged by how many sessions a folder has, not by who is asking right now, so folders stay put across reloads
+  const tall = f => 52 + f.spaces.reduce((h, w) => { const v = w.all; return h + v.length * (r + q / 2) + (!f.own && w.tops.length > 1 && v.length ? r : 0); }, 0);
   // the fewest columns that fit without scrolling; if none do, the fewest that are about as short as it gets. Tallest folders are placed first.
   const tries = Array.from({ length: most }, (_, k) => {
     const h = Array(k + 1).fill(0), at = {};
@@ -163,20 +179,20 @@ function place(folders) {
     return { key, cols: order.length, at, high: Math.max(...h) };
   });
   const low = Math.max(room, Math.min(...tries.map(t => t.high)) * 1.08);
-  return spots = tries.find(t => t.high <= low);
+  return plans[key] = tries.find(t => t.high <= low);
 }
 function draw(force) {
   if (!data) return;
   document.body.classList.toggle("small", innerWidth < 560);
   document.body.classList.toggle("reading", !!reading);
-  const now = JSON.stringify([innerWidth, innerHeight, reading, answering, only, [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, n.text, n.up?.id])]);
+  const now = JSON.stringify([innerWidth, innerHeight, reading, answering, only, [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, n.text, n.parked, n.up?.id])]);
   if (!force && now === drawn) return;
   drawn = now;
   const act = document.activeElement, ta = act?.tagName === "TEXTAREA" && box?.contains(act) && [act.selectionStart, act.selectionEnd];
   const foc = act?.closest?.("#cols li")?.dataset.id, onQ = act?.classList.contains("q"), top = $("map").scrollTop;
   const n = needing().length; $("only").textContent = `Needs you ${n}`; $("all").textContent = `All ${data.nodes.size}`;
   $("only").setAttribute("aria-pressed", only); $("all").setAttribute("aria-pressed", !only);
-  const fs = data.folders.filter(f => f.all.some(shows)), p = place(fs), cols = Array.from({ length: p.cols }, () => el("div", "col"));
+  const fs = data.folders.filter(f => f.all.some(shows)), p = place(data.folders), cols = Array.from({ length: p.cols }, () => el("div", "col"));
   for (const f of fs) { const s = folder(f); if (s) cols[p.at[f.id]].append(s); }
   if (!fs.length) cols[0].append(el("p", "", "Nothing needs you."));
   $("cols").replaceChildren(...cols); $("map").scrollTop = top;
@@ -185,8 +201,12 @@ function draw(force) {
 }
 // what was clicked stays at the same height while the page changes around it
 function keeping(id, change) {
-  const y = () => $("cols").querySelector(`li[data-id="${id}"]`)?.getBoundingClientRect().top, a = y(); change(); const b = y();
-  if (a != null && b != null) $("map").scrollTop += b - a;
+  const y = () => $("cols").querySelector(`li[data-id="${id}"]`)?.getBoundingClientRect().top, a = y(), c = $("cols").style; change(); c.margin = ""; const b = y();
+  if (a == null || b == null) return;
+  $("map").scrollTop += b - a;
+  // at either end of the page there is nothing left to scroll, so while a session is open the page gets that much spare room
+  const off = Math.round(y() - a); if (!reading || !off) return;
+  if (off < 0) c.marginTop = -off + "px"; else { c.marginBottom = off + "px"; $("map").scrollTop += off; }
 }
 
 // ---------- answer in place ----------
@@ -196,13 +216,13 @@ function answer(id, fromKey) {
   const li = $("cols").querySelector(`li[data-id="${id}"]`); li.scrollIntoView({ block: "nearest" });
   (box.querySelector("textarea:not(:disabled)") || box.querySelector("button")).focus({ preventScroll: true });
 }
-function closeAnswer() { const id = answering; answering = box = null; keeping(id, () => draw(true)); $("cols").querySelector(`li[data-id="${id}"] > .q`)?.focus({ preventScroll: true }); }
+function closeAnswer() { const id = lastAt = answering; answering = box = null; keeping(id, () => draw(true)); $("cols").querySelector(`li[data-id="${id}"] > .q`)?.focus({ preventScroll: true }); }
 function answerBox(n) {
-  const b = el("div", "ans"), s = n.s, can = !n.stopped && !s.exited; b.dataset.key = askKey(s);
-  b.append(el("div", "meta", n.sender ? "Asked by " + n.sender : ""), el("p", "", n.text));
+  const b = el("div", "ans"), s = n.s, can = !n.stopped && !s.exited; b.dataset.key = askKey(s); b.onmousedown = e => { if (e.detail > 1 && !e.target.closest("textarea,.full")) e.preventDefault(); }; // a double click keeps the cursor in the reply
+  b.append(el("div", "meta", n.sender && !/^robert\b/i.test(n.sender) ? "Asked by " + n.sender : ""), el("p", "", n.text));
   if (s.exited) b.append(el("p", "note", "This session's agent has exited. Open it and resume it first."));
   if (can && s.action?.options?.length) { const o = el("div", "opts"); for (const x of s.action.options) { const c = el("button", "btn", x); c.onclick = () => send(n, x, x); o.append(c); } b.append(o); }
-  const t = el("textarea"); t.rows = 1; t.placeholder = s.action?.options?.length ? "Or write a reply" : "Reply"; t.value = drafts[n.id] || ""; t.disabled = !can; t.setAttribute("aria-label", "Reply to " + n.name);
+  const t = el("textarea"); t.rows = 1; t.placeholder = s.action?.options?.length ? "Or write a reply (esc, then n for the next)" : "Reply (esc, then n for the next)"; if (document.body.classList.contains("small")) t.placeholder = "Reply"; t.value = drafts[n.id] || ""; t.disabled = !can; t.setAttribute("aria-label", "Reply to " + n.name);
   const acts = el("div", "acts"), go = el("button", "btn go", "Send"), mk = (l, f) => { const x = el("button", "btn", l); x.onclick = f; acts.append(x); return x; };
   const sync = () => { go.disabled = !can || !t.value.trim(); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
   t.oninput = () => { drafts[n.id] = t.value; sync(); };
@@ -211,34 +231,40 @@ function answerBox(n) {
   acts.append(go); mk("Open", () => read(n.id));
   if (!n.stopped) { mk("Tomorrow", () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); away(n, { verb: "block", until: +d }, "Back tomorrow at 9am"); }); mk("Dismiss", () => away(n, { verb: "dismiss" }, "Dismissed until it replies again")); }
   b.append(t, acts);
-  if (s.full) { const d = el("details"); d.append(el("summary", "", "Full last reply"), el("pre", "", s.full.slice(-4000))); b.append(d); }
+  if (s.full) { const d = el("details"); d.append(el("summary", "", "Full last reply"), plain("full", s.full.slice(-4000))); b.append(d); }
   requestAnimationFrame(sync); return b;
 }
 // The question leaves at once. The message itself waits 5 seconds so Undo is real, then is sent only if the question is still the latest.
 const mark = (id, state) => { const n = data.nodes.get(id); if (n) n.state = state; }; // the box can hold a session from before the last refresh
-function leave(n) { gone[n.id] = askKey(n.s); if (answering === n.id) answering = box = null; mark(n.id, "quiet"); keeping(n.id, () => draw(true)); }
+const nextAfter = id => { const q = [...$("cols").querySelectorAll("li.needs")].map(l => l.dataset.id), i = q.indexOf(id); return i > 0 ? q[i - 1] : null; };
+function leave(n) { const box0 = box; gone[n.id] = askKey(n.s); if (answering === n.id) answering = box = null; lastAt = nextAfter(n.id); mark(n.id, "quiet"); calmUntil = Date.now() + 500; if (box0?.contains(document.activeElement)) document.activeElement.blur(); keeping(n.id, () => draw(true)); }
 function restore(n, why) { delete gone[n.id]; mark(n.id, "needs"); draw(true); if (why) toast(why); }
-function send(n, text, label) {
-  flush(); leave(n);
-  held = { undo: () => { drafts[n.id] = text; restore(n); answer(n.id); }, run: async () => {
+function send(n, text, label, fromPane) {
+  const asked = n.state === "needs", was = gone[n.id]; flush(); leave(n); delete drafts[n.id];
+  const back = why => { [...document.querySelectorAll(`[data-mine="${n.id}"]`)].at(-1)?.remove(); drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
+  held = { undo: () => { back(); if (fromPane && reading === n.id) pane.focus(); else if (asked) answer(n.id); else read(n.id); }, run: async () => {
     try { const now = (await get("/api/state")).regions.flatMap(r => r.sessions).find(s => s.id === n.id);
       if (!now) throw new Error("that tab is closed"); if (askKey(now) !== askKey(n.s)) throw new Error("it has replied again since");
-      await post("/api/send", { workspace: n.s.workspace, surface: n.id, text }); delete drafts[n.id]; toast(`Sent to ${n.name}`); }
-    catch (e) { drafts[n.id] = text; restore(n, `Not sent to ${n.name}: ${e.message}`); } } };
-  held.timer = setTimeout(flush, HOLD); toast(`Sending to ${n.name}: ${label}`, () => { clearTimeout(held.timer); const h = held; held = null; h.undo(); }, HOLD);
+      await post("/api/send", { workspace: n.s.workspace, surface: n.id, text }); toast(`Sent to ${n.name}`); }
+    catch (e) { back(`Not sent to ${n.name}: ${e.message}`); } } };
+  held.timer = setTimeout(flush, HOLD); let left = HOLD / 1000; const line = () => `Sending to ${n.name} in ${left}s: ${label}`, me = held;
+  const beat = setInterval(() => { left--; if (held !== me || left < 1) return clearInterval(beat); $("toast").firstChild.textContent = line(); }, 1000);
+  toast(line(), () => { clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); h.undo(); }, HOLD);
 }
-function flush() { if (!held) return; clearTimeout(held.timer); const h = held; held = null; h.run(); }
+function flush() { if (!held) return; clearTimeout(held.timer); const h = held; held = null; if (later.length) toast(later.splice(0).join(" · ")); h.run(); }
 addEventListener("pagehide", flush);
+function bring(n) { post("/api/triage", { id: n.id, verb: "undo" }).then(() => { $("toast").hidden = true; undoNow = null; delete put[n.id]; const c = data.nodes.get(n.id); if (c) c.parked = ""; restore(n); }, e => toast("Not brought back: " + e.message)); }
 function away(n, body, label) {
-  flush(); leave(n);
-  post("/api/triage", { id: n.id, ask: askKey(n.s), ...body }).then(() => toast(`${n.name}: ${label}`, () => post("/api/triage", { id: n.id, verb: "undo" }).then(() => restore(n), e => toast("Not undone: " + e.message))), e => restore(n, "Did not work: " + e.message));
+  flush(); put[n.id] = { key: askKey(n.s), label: body.until ? "Until " + when(body.until) : "Dismissed" }; const c = data.nodes.get(n.id); if (c) c.parked = put[n.id].label; leave(n);
+  post("/api/triage", { id: n.id, ask: askKey(n.s), ...body }).then(() => toast(`${n.name}: ${label}`, () => bring(n)), e => { delete put[n.id]; const x = data.nodes.get(n.id); if (x) x.parked = ""; restore(n, "Did not work: " + e.message); });
 }
-let tt, undoNow = null;
-function toast(text, undo, ms = 8000) { clearTimeout(tt); undoNow = undo || null; $("toast").replaceChildren(el("span", "", text)); if (undo) { const u = el("button", "", "Undo"); u.onclick = doUndo; $("toast").append(u); } $("toast").hidden = false; tt = setTimeout(() => { $("toast").hidden = true; undoNow = null; }, ms); }
+let tt, undoNow = null, later = [];
+// while a reply is counting down its Undo stays up; other news waits its turn
+function toast(text, undo, ms = 8000) { if (held && !undo) { later.push(text); return; } clearTimeout(tt); undoNow = undo || null; $("toast").replaceChildren(el("span", "", text)); if (undo) { const u = el("button", "", "Undo"); u.onclick = doUndo; $("toast").append(u); } $("toast").hidden = false; tt = setTimeout(() => { $("toast").hidden = true; undoNow = null; }, ms); }
 function doUndo() { const u = undoNow; if (!u) return; undoNow = null; $("toast").hidden = true; u(); }
 
 // ---------- a session beside the map (full page on a phone) ----------
-function read(id) { if (id === reading) return; location.hash = "s=" + id; }
+function read(id) { if (answering) { answering = box = null; } if (id === reading) return draw(true); location.hash = "s=" + id; }
 function route() {
   const id = (location.hash.match(/^#s=(term_[0-9a-f]+)$/) || [])[1] || null, was = reading, top = $("map").scrollTop;
   keeping(id || was, () => { reading = id; $("side").hidden = !id; draw(true); });
@@ -246,28 +272,41 @@ function route() {
   if (!id) return;
   const n = data?.nodes.get(id); $("side").querySelector(".top b").textContent = n ? n.name : "Closed session";
   document.querySelector(".stand").hidden = document.body.classList.contains("small");
-  $("side").querySelector("textarea").value = drafts[id] || ""; $("talk").replaceChildren(el("p", "msg", "Loading the conversation")); talk(id);
+  fillPane(id); $("talk").replaceChildren(el("p", "msg", "Loading the conversation")); talk(id);
+}
+function plain(cls, text) {
+  const b = el("div", cls);
+  text.split("\n").forEach((l, i) => { const h = /^#{1,6}\s+/.test(l), x = l.replace(/^#{1,6}\s+|^>\s?/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1"); if (i) b.append("\n"); b.append(h ? el("b", "", x) : x); });
+  return b;
 }
 async function talk(id) {
   try { const j = await get("/api/thread?surface=" + id); if (reading !== id) return;
-    const t = $("talk"); t.replaceChildren(...j.messages.map(m => el("div", "msg " + m.who, m.text.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1"))));
+    const t = $("talk"); const said = j.messages.filter((m, i, a) => !(/^\/\S+$/.test(m.text.trim()) && a[i + 1]?.text.trim() === m.text.trim()));
+    t.replaceChildren(...said.map(m => plain("msg " + m.who, m.text)));
     if (j.screen) t.append(el("pre", "", j.screen)); if (!t.children.length) t.append(el("p", "msg", "Nothing said here yet.")); t.scrollTop = t.scrollHeight;
   } catch (e) { if (reading === id) $("talk").replaceChildren(el("p", "note", "Could not load it: " + e.message)); }
 }
 $("back").onclick = () => { location.hash = ""; };
-$("side").querySelector("textarea").oninput = e => { drafts[reading] = e.target.value; };
-$("side").querySelector("form").onsubmit = e => { e.preventDefault(); const t = e.target.querySelector("textarea"), n = data.nodes.get(reading), x = t.value.trim(); if (n && x) { t.value = ""; send(n, x, x.slice(0, 40)); } };
+const pane = $("side").querySelector("textarea"), paneGo = $("side").querySelector("form button");
+const syncPane = () => { paneGo.disabled = !pane.value.trim(); pane.style.height = "auto"; pane.style.height = pane.scrollHeight + 2 + "px"; };
+const fillPane = id => { pane.value = drafts[id] || ""; syncPane(); };
+pane.oninput = () => { drafts[reading] = pane.value; syncPane(); };
+pane.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !document.body.classList.contains("small")) { e.preventDefault(); $("side").querySelector("form").requestSubmit(); } };
+$("side").querySelector("form").onsubmit = e => { e.preventDefault(); const t = e.target.querySelector("textarea"), n = data.nodes.get(reading), x = t.value.trim(); if (n && x) { send(n, x, x.length > 40 ? x.slice(0, 40) + "…" : x, true); fillPane(n.id); const m = el("div", "msg you", x); m.dataset.mine = n.id; $("talk").append(m); $("talk").scrollTop = $("talk").scrollHeight; if (!document.body.classList.contains("small")) document.activeElement.blur(); } };
+$("cols").addEventListener("click", e => { if (Date.now() < calmUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
 addEventListener("hashchange", route); addEventListener("resize", () => draw());
 
 $("all").onclick = () => { only = false; draw(true); }; $("only").onclick = () => { only = true; $("map").scrollTop = 0; draw(true); };
 addEventListener("keydown", e => {
+  if (e.metaKey && e.key === "z" && undoNow && !e.target.value) { e.preventDefault(); return doUndo(); }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "Escape") { if (answering) closeAnswer(); else if (reading) location.hash = ""; return; }
   if (e.target.closest("textarea")) return;
-  if (e.key === "z") return doUndo();
-  if (e.key === "n") { e.preventDefault(); const q = needing(), i = q.findIndex(n => n.id === answering); if (q.length) answer(q[(i + 1) % q.length].id); return; }
+  if (e.key === "z") { e.preventDefault(); return doUndo(); } // the z must not land in the draft that comes back
+  if (e.key === "n") { e.preventDefault(); const q = [...$("cols").querySelectorAll("li.needs")], at = document.activeElement.closest("#cols li[data-id]") || $("cols").querySelector(`li[data-id="${lastAt}"]`);
+    const to = at && q.find(l => at.compareDocumentPosition(l) & 4) || q[0]; if (to) answer(to.dataset.id); return; }
   const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key]; if (!step) return;
-  e.preventDefault(); const rows = [...$("cols").querySelectorAll(".row")], i = rows.indexOf(document.activeElement.closest("li")?.querySelector(".row"));
+  e.preventDefault(); const rows = [...$("cols").querySelectorAll(".row")], i = rows.indexOf((document.activeElement.closest("#cols li") || $("cols").querySelector(`li[data-id="${lastAt}"]`))?.querySelector(".row"));
   (rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + step))])?.focus();
 });
 let pressing = false; addEventListener("pointerdown", () => { pressing = true; }); for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 300));
