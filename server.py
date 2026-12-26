@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import cmux2, rail, steps, tab_marks, tab_roles
+import cmux2, rail, steps, tab_marks, tab_roles, traffic
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
@@ -3088,6 +3088,10 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
                 print(f"{time.strftime('%H:%M:%S')} thread failed: {e!r}"[:400], flush=True)
                 self._send(502, {"error": f"Could not read this session: {e}"[:300]})
+        elif re.fullmatch(r"/api/traffic\?since=-?\d+", self.path):
+            self._send(200, traffic.since(int(self.path.split("=")[1]),
+                                          lambda: list(load_json(CMUXTERM / "claude-hook-sessions.json").get("sessions", {}).values()),
+                                          lambda: [json.loads(f.read_text()) for f in (Path.home() / ".overworld" / "spinoffs").glob("*.json")]))
         elif self.path.startswith("/api/steps?surface="):
             self._send(200, recent_steps(self.path.split("=", 1)[1]))
         elif self.path.startswith("/api/search?q="):

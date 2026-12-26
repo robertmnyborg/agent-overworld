@@ -32,7 +32,7 @@ kbd{font:inherit;border:1px solid var(--line);border-radius:4px;padding:0 4px}
 #beside span{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #split{flex:1;min-height:0;display:flex}
 #map{flex:1;min-width:0;overflow:hidden auto;padding:16px 16px 80px}
-#cols{display:flex;gap:var(--gap);align-items:flex-start}
+#cols{position:relative;isolation:isolate;display:flex;gap:var(--gap);align-items:flex-start}
 .col{flex:1;min-width:0;max-width:560px}
 .folder{margin:0 0 24px}
 .folder h2{display:flex;align-items:center;gap:8px;margin:0;height:28px;font-size:15px;font-weight:650}
@@ -55,6 +55,18 @@ li:not(:last-child)::after{content:"";position:absolute;left:4.5px;top:-2px;bott
 .row .in{flex:1 10000 0;min-width:0;color:var(--mut);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .needs>.row,.busy>.row{color:var(--fg)}.needs>.row{font-weight:600}
 .needs>.row .d{background:var(--dot);border-color:var(--dot)}.busy>.row .d{background:var(--acc);border-color:var(--acc)}
+/* a question under a day old pulses with its branch; an older one stays put: a ring and a colored branch */
+.old>.row{font-weight:400}.old>.row .d{background:var(--bg);border-width:3px}
+.fresh::before,.old::before{border-color:var(--dot)!important;border-width:0 0 2px 2px!important;z-index:1}
+.fresh>.row .d::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--dot);animation:ring 2.4s cubic-bezier(.23,1,.32,1) var(--beat) infinite}
+.fresh::before{animation:glow 2.4s ease-in-out var(--beat) infinite}
+@keyframes ring{0%{opacity:.9;transform:scale(1)}70%,100%{opacity:0;transform:scale(2.1)}}
+@keyframes glow{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.fresh::before,.fresh>.row .d::after{animation:none}}
+/* packets: see traffic.py. The wires and links run behind the names, the packets in front */
+#wires,#packets{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}#wires{z-index:-1}#packets{z-index:0}
+.wire{fill:none;stroke:var(--acc);stroke-width:2;opacity:.5}.link{fill:none;stroke:var(--fg);stroke-width:1.5}.tip{fill:var(--fg)}
+.packet{fill:var(--acc);stroke:var(--bg);stroke-width:1.5}.packet.msg-p{fill:var(--fg)}
 .q{display:block;width:calc(100% - 13px);margin:-4px 0 4px 13px;padding:2px 6px;border-radius:6px;color:var(--mut);font-size:13px;line-height:18px;min-height:24px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 @media(hover:hover){.row:hover,.q:hover{background:var(--chip);color:var(--fg)}}
 .row:active,.q:active,.sel>.row{background:var(--chip);color:var(--fg)}
@@ -94,7 +106,7 @@ body:not(.small) #toast{left:auto;right:12px;top:6px;bottom:auto;transform:none;
 </style></head><body>
 <header><h1>Overworld</h1><div class="seg" role="group" aria-label="Show"><button id="all">All</button><button id="only">Needs you</button></div>
 <nav aria-label="Other views"><a href="/">List</a><a href="/classic">Map</a></nav>
-<span id="keys"><i class="k" style="background:var(--dot)"></i>needs you <i class="k" style="background:var(--acc)"></i>working <i class="k" style="border:2px solid var(--mut)"></i>quiet  <kbd>n</kbd> next question  <kbd>↑</kbd><kbd>↓</kbd> move  <kbd>↵</kbd> open  <kbd>esc</kbd> close  <kbd>z</kbd> undo</span></header>
+<span id="keys"><i class="k" style="background:var(--dot)"></i>needs you <i class="k" style="border:3px solid var(--dot)"></i>for over a day <i class="k" style="background:var(--acc)"></i>working <i class="k" style="border:2px solid var(--mut)"></i>quiet  <kbd>n</kbd> next question  <kbd>↑</kbd><kbd>↓</kbd> move  <kbd>↵</kbd> open  <kbd>esc</kbd> close  <kbd>z</kbd> undo</span></header>
 <div id="beside" role="status" hidden></div>
 <div id="split"><main id="map"><div id="cols">Reading your sessions</div></main>
 <section id="side" hidden aria-label="Session"><div class="top"><button id="back" class="btn">Back</button><b></b><a id="incmux" class="btn" hidden>Open in cmux</a></div><div id="talk"></div>
@@ -139,7 +151,7 @@ async function load() {
     const p = put[s.id], here = p && (!p.until || p.until > Date.now()) && p.label;
     const parked = s.needs && (here || tr?.ask === askKey(s) && (tr.verb === "dismiss" ? "Dismissed" : tr.verb === "block" && tr.until > Date.now() ? "Until " + when(tr.until) : "")), open = s.needs && !hiddenAsk(s, triage), stopped = r.state === "needs";
     return { id: r.terminal, tab: r.tab, name: r.name, role: r.role, ws: w.name, s, kids: [], parked, stopped, sender: sender[r.terminal], state: open || stopped ? "needs" : r.state === "working" ? "busy" : "quiet",
-      at: ts(s.turn_at) || r.at || ts(s.updated) || Date.now(), text: stopped && !open ? "Stopped on a menu or permission. Open it to choose." : s.action?.action || s.turn_role && (s.ask || s.recap) || "Finished its turn. Open it to read." };
+      at: ts(s.turn_at) || r.at || ts(s.updated) || Date.now(), asked: ts(s.turn_at) || stopped && r.at || 0, text: stopped && !open ? "Stopped on a menu or permission. Open it to choose." : s.action?.action || s.turn_role && (s.ask || s.recap) || "Finished its turn. Open it to read." };
   };
   const folders = rail.tree.map(f => {
     const spaces = (f.workspaces || [f]).filter(w => w.sessions.length).map(w => {
@@ -155,18 +167,19 @@ async function load() {
   }).filter(f => f.all.length);
   return { folders, nodes: new Map(folders.flatMap(f => f.all).map(n => [n.id, n])) };
 }
+const fresh = n => n.state === "needs" && Date.now() - n.asked < 864e5;
 const needing = () => [...data.nodes.values()].filter(n => n.state === "needs");
 
 // ---------- the map ----------
 const shows = n => !only || n.state === "needs" || n.id === answering || n.kids.some(shows);
 function item(n, alone) {
-  const li = el("li", n.state + (n.id === reading || n.id === beside() ? " sel" : "")), row = el("button", "row");
+  const li = el("li", n.state + (n.state !== "needs" ? "" : fresh(n) ? " fresh" : " old") + (n.id === reading || n.id === beside() ? " sel" : "")), row = el("button", "row");
   li.dataset.id = n.id;
   // the workspace name is said once: not when it only repeats the session's
   const a = n.name.toLowerCase(), b = n.ws.toLowerCase(), where = alone && !a.includes(b) && !b.includes(a) ? n.ws : "";
   row.append(el("i", "d"), el("span", "nm", n.name), el("span", "in", where));
   row.title = n.name + (where ? " · " + where : "");
-  row.setAttribute("aria-label", `${n.name}, ${{ needs: "needs you", busy: "working", quiet: "quiet" }[n.state]}, in ${n.ws}`);
+  row.setAttribute("aria-label", `${n.name}, ${{ needs: fresh(n) ? "needs you" : "has needed you for over a day", busy: "working", quiet: "quiet" }[n.state]}, in ${n.ws}`);
   row.onclick = () => read(n.id);
   li.append(row);
   if (n.id === answering && box) li.append(box);
@@ -211,7 +224,7 @@ function draw(force) {
   if (innerWidth >= 560) wide = true;
   strip(); document.body.classList.toggle("small", innerWidth < 560);
   document.body.classList.toggle("reading", !!reading);
-  const now = JSON.stringify([innerWidth, innerHeight, reading, beside(), note, answering, only, [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, n.text, n.parked, n.up?.id])]);
+  const now = JSON.stringify([innerWidth, innerHeight, reading, beside(), note, answering, only, [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, fresh(n), n.text, n.parked, n.up?.id])]);
   if (!force && now === drawn) return;
   drawn = now;
   const act = document.activeElement, ta = act?.tagName === "TEXTAREA" && box?.contains(act) && [act.selectionStart, act.selectionEnd];
@@ -221,9 +234,86 @@ function draw(force) {
   const fs = data.folders.filter(f => f.all.some(shows)), p = place(data.folders), cols = Array.from({ length: p.cols }, () => el("div", "col"));
   for (const f of fs) { const s = folder(f); if (s) cols[p.at[f.id]].append(s); }
   if (!fs.length) cols[0].append(el("p", "", "Nothing needs you."));
-  $("cols").replaceChildren(...cols); $("map").scrollTop = top;
+  $("cols").style.setProperty("--beat", -(Date.now() % 2400) + "ms"); // every pulse beats together, and a redraw does not restart it
+  $("cols").replaceChildren(under, ...cols, over); $("map").scrollTop = top; rewire();
   if (ta) { const t = box.querySelector("textarea"); t.focus({ preventScroll: true }); t.setSelectionRange(...ta); }
   else if (foc) $("cols").querySelector(`li[data-id="${foc}"] > ${onQ ? ".q" : ".row"}`)?.focus({ preventScroll: true });
+}
+// ---------- packets: one per real event, never a loop ----------
+// A call or a reply leaves the session, a tool's answer or your message arrives. That runs between the session and its folder: a
+// spin-off's dashed line means the session it came from, so only messages between those two use it.
+const svg = (t, a, up) => { const e = document.createElementNS("http://www.w3.org/2000/svg", t); for (const k in a) e.setAttribute(k, a[k]); up?.append(e); return e; };
+const under = svg("svg", { id: "wires", "aria-hidden": true }), over = svg("svg", { id: "packets", "aria-hidden": true });
+const calm = matchMedia("(prefers-reduced-motion: reduce)"), LEG = 800, KEEP = 6e5; // a message's line stays 10 minutes, faint where it crosses names
+let links = [], paths = new Map(), flying = []; const queues = new Map();
+const liOf = id => $("cols").querySelector(`li[data-id="${id}"]`);
+const spot = e => { const a = e.getBoundingClientRect(), b = $("cols").getBoundingClientRect(); return { x: a.x + a.width / 2 - b.x, y: a.y + a.height / 2 - b.y }; };
+const trunk = li => li.getBoundingClientRect().x - $("cols").getBoundingClientRect().x + 5.25; // where li::before draws its line
+const down = (x, p) => `V${p.y - 8}Q${x},${p.y} ${x + 8},${p.y}H${p.x}`;
+function branch(id) {
+  const li = liOf(id), n = data.nodes.get(id); if (!li || !n) return "";
+  let top = n; while (top.up) top = top.up;
+  const first = liOf(top.id), ws = first.parentNode.closest("li"), a = spot(first.closest(".folder").querySelector("h2 i")), x = trunk(first);
+  let d = `M${ws ? trunk(ws) : x},${a.y}`;
+  if (ws) { const w = spot(ws.querySelector(".ws")); d += down(trunk(ws), { x, y: w.y }); }
+  return d + down(x, spot(li.querySelector(".row .d")));
+}
+function between(from, to) {
+  const a = liOf(from), b = liOf(to); if (!a || !b) return "";
+  const p = spot(a.querySelector(".row .d")), q = spot(b.querySelector(".row .d")), up = id => data.nodes.get(id)?.up?.id;
+  if (up(to) === from) return `M${p.x},${p.y}` + down(trunk(b), q);
+  if (up(from) === to) { const x = trunk(a); return `M${p.x},${p.y}H${x + 8}Q${x},${p.y} ${x},${p.y - 8}V${q.y}`; }
+  if (a.closest(".col") === b.closest(".col")) { const x = Math.min(p.x, q.x) - 34; return `M${p.x},${p.y}C${x},${p.y} ${x},${q.y} ${q.x},${q.y}`; }
+  return `M${p.x},${p.y}C${p.x - 60},${p.y} ${q.x - 60},${q.y} ${q.x},${q.y}`; // names sit right of the dots, so it leaves and arrives on the left
+}
+const lineOf = p => { if (!paths.has(p.key)) { const d = p.to ? between(p.id, p.to) : branch(p.id); paths.set(p.key, d && svg("path", { d })); } return paths.get(p.key); };
+function rewire() { // after anything that moves the rows
+  paths = new Map(); under.replaceChildren(); over.querySelectorAll(".tip").forEach(e => e.remove());
+  if (!data || !$("map").offsetHeight) return;
+  for (const n of data.nodes.values()) if (n.state === "busy") { const d = branch(n.id); if (d) svg("path", { class: "wire", d }, under); }
+  links = links.filter(l => Date.now() - l.at < KEEP);
+  for (const l of links) {
+    const d = between(l.from, l.to); if (!d) continue;
+    const opacity = Math.max(.25, .8 - (Date.now() - l.at) / KEEP), near = data.nodes.get(l.from).up?.id === l.to || data.nodes.get(l.to).up?.id === l.from;
+    const p = svg("path", { class: "link", d, opacity: near ? opacity : opacity * .4 }, under), n = p.getTotalLength();
+    const e = p.getPointAtLength(n - 7), b = p.getPointAtLength(n - 10), turn = Math.atan2(e.y - b.y, e.x - b.x) * 180 / Math.PI;
+    svg("path", { class: "tip", d: "M0,0L-9,-5V5Z", transform: `translate(${e.x},${e.y})rotate(${turn})`, opacity }, over);
+  }
+}
+new ResizeObserver(rewire).observe($("cols"));
+function launch(p) {
+  if (calm.matches || document.hidden || !$("map").offsetHeight) return;
+  const q = queues.get(p.key) || []; queues.set(p.key, q);
+  const last = q.at(-1); if (q.length > 1 && last.back === p.back && last.msg === p.msg) return; // calls sent together travel as one
+  if (q.length > 5) q.splice(1, 2); // far behind: skip a whole round trip
+  q.push(p); if (q.length === 1) fly(p);
+}
+function fly(p) { p.t0 = performance.now(); flying.push(p); if (flying.length === 1) requestAnimationFrame(step); }
+function step(now) {
+  for (const p of [...flying]) {
+    const line = lineOf(p), t = Math.min(1, (now - p.t0) / LEG);
+    if (line && t < 1) {
+      const k = t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2, at = line.getPointAtLength(line.getTotalLength() * (p.back ? 1 - k : k));
+      p.dot ||= svg("circle", { class: "packet" + (p.msg ? " msg-p" : ""), r: p.msg ? 5.5 : 4 }, over);
+      p.dot.setAttribute("cx", at.x); p.dot.setAttribute("cy", at.y); continue;
+    }
+    p.dot?.remove(); flying = flying.filter(x => x !== p);
+    const q = queues.get(p.key); q.shift(); if (q.length) fly(q[0]);
+  }
+  if (flying.length) requestAnimationFrame(step);
+}
+function play(e) {
+  const now = Date.now() - e.at * 1000 < 15e3;
+  if (e.kind === "message") {
+    links = links.filter(l => l.from !== e.from || l.to !== e.tab); links.push({ from: e.from, to: e.tab, at: e.at * 1000 }); rewire();
+    if (now) launch({ key: e.from + ">" + e.tab, id: e.from, to: e.tab, msg: true });
+  } else if (now) launch({ key: e.tab, id: e.tab, back: e.kind === "call" || e.kind === "reply", msg: e.kind === "prompt" || e.kind === "reply" });
+}
+let heard = -1, deaf = false;
+async function listen() {
+  if (data && !document.hidden) try { const j = await get("/api/traffic?since=" + heard); heard = j.seq; deaf = false; j.events.forEach(play); }
+    catch (e) { if (!deaf) console.warn("no packets", e); deaf = true; } // tick() already tells him when the server is down
+  setTimeout(listen, 1000);
 }
 // what was clicked stays at the same height while the page changes around it
 const topOf = id => $("cols").querySelector(`li[data-id="${id}"]`)?.getBoundingClientRect().top;
@@ -425,5 +515,5 @@ async function tick() {
   } catch (e) { toast("Server unreachable: " + e.message + (data ? ". Showing the last data." : "")); }
 }
 post("/api/log", { event: "open", detail: ON_PHONE ? "phone" : "branches" }).catch(e => console.warn("open not logged", e));
-tick().then(() => { if (location.hash) route(); }); setInterval(tick, 5000);
+tick().then(() => { if (location.hash) route(); listen(); }); setInterval(tick, 5000); setInterval(rewire, 3e4);
 </script></body></html>
