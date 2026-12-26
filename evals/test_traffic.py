@@ -63,4 +63,12 @@ a.write_text(rec("user", "rewritten"))
 assert look() == [("term_a", "prompt", None)], "a transcript rewritten shorter is read from its start"
 add(a, rec("user", "why does it say [cmux agent message] from Lead?"))
 assert look() == [("term_a", "prompt", None)], "quoting a message is not one"
+traffic.TAIL = 1_000_000
+queued = lambda prompt, kind, ago=0, **x: json.dumps({"type": "attachment", "timestamp": stamp(ago), "attachment": {"type": "queued_command", "prompt": prompt, "origin": {"kind": kind}, **x}}) + "\n"
+add(a, queued(peer.split("\n", 1)[1], "peer", isMeta=True))
+assert look() == [("term_a", "message", "term_b")], "a message that arrives mid-turn"
+add(a, queued(hook.format("Spin-off: Side job"), "task-notification"), queued("<task-notification>x", "task-notification"))
+assert look() == [("term_a", "message", "term_b")], "a cmux message mid-turn, and a plain notification is nothing"
+add(a, queued("typed", "human"), queued([{"type": "text", "text": "typed with a picture"}], "human"), json.dumps({"type": "attachment", "timestamp": stamp(), "attachment": {"type": "file"}}) + "\n")
+assert look() == [("term_a", "prompt", None)] * 2, "typed mid-turn"
 print("ok")
