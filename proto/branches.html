@@ -124,7 +124,7 @@ const el = (t, c, x) => { const e = document.createElement(t); if (c) e.classNam
 const ts = x => x == null ? null : typeof x === "number" ? (x > 1e11 ? x : x * 1000) : Date.parse(x);
 const when = t => new Date(t).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 const askKey = s => (s.full || s.ask || "").slice(-400);
-const get = async u => { const r = await fetch(u), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status); return j; };
+const get = async u => { const r = await fetch(u, { cache: "no-store" }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status); return j; };
 const post = async (u, b) => { const r = await fetch(u, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); };
 
 let pressing = false, lastAt = null, calmUntil = 0; // lastAt: the row to carry on from; calmUntil: a second press of the same button must not hit what slid under it
