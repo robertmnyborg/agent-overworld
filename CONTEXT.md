@@ -638,9 +638,19 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-26: Robert picked the still ring for questions over a day old. Merged as PR #48 and live on 7717 (server restarted, open cmux tabs reloaded). Second-model review: 5 bugs fixed, 2 findings dropped. Checked on the live page: real tool packets both ways, the one fresh question pulses, the 3 older ones hold still, nothing moves under reduced motion, no page errors. The playable copy is stopped and its script deleted. Not checked: Robert's real iPhone. Antigravity sessions show no packets.
 - 2026-12-26: tested with real messages to and from a throwaway session. Two bugs found and fixed, both live. PR #50: a message that arrives while a session is working is recorded as an `attachment` (`queued_command`), which the reader skipped; 39 of 165 messages over 14 days. PR #51: such a message is stamped when queued but written when taken in, over 15 seconds later in 17 of 42 cases, so its line was drawn without a packet. The second-model review failed to run on both.
 - Testing this: watch with one page open at a time. Chrome marks the other page hidden, and a hidden page pauses on purpose. Calls sent in one batch count as one step, so a reply is taken in only after the whole batch.
-- Real iPhone, seen through iPhone Mirroring: the page loads with the still orange ring. Not yet seen there: a packet or a pulse. Waits on the Overworld design review session, which holds desktop control.
+- Real iPhone, 2026-12-26, page loaded by the phone itself, Needs you view: new questions pulse, the over-a-day ring stays still, tool packets run both ways and a reply packet leaves. Filmed through iPhone Mirroring with `screencapture -l<window id>`, about 5 frames a second. Not seen there: the line between two messaging sessions, because the sender's row is hidden in that view. Nothing waits on Robert.
 
-## 2026-12-26 (goal note and Close on an opened session; branch feat/goal-note-close, not live yet)
+## 2026-12-26 (the one page on Robert's real iPhone)
+- Robert asked for the phone check to be done through iPhone Mirroring, now and for any phone work.
+- cmux's iPhone app has two ways to show a browser tab. By default the phone loads it. The laptop button at the bottom right switches that tab to a browser on the Mac and streams the picture (a keyboard button then takes its place). The Phone tab was in the second mode, which reports a Mac user agent with a 393 point wide screen. This is why it sometimes streamed on 2026-12-25.
+- Fixed: the page knows the phone by its screen size in that mode; Reply keeps the newest message in view; the header stays whole with Reply open.
+- Checked on the iPhone against the stubbed copy, both modes: the map, opening a session and Back, and Reply focus when the phone loads the page itself. Not checked: the soft keyboard (Mirroring shows only a hardware keyboard bar). The second-model review failed twice.
+- 2026-12-26: PR #54 (every server answer is `Cache-Control: no-store`) rested on a wrong finding. The "old" page on the phone was another session's prototype tab with frozen data; the phone had jumped to it when it opened on the Mac. The live phone page was up to date all along. The header is harmless and stays.
+- Fixed after that, all seen on the iPhone: the Undo bar slid under cmux's address row once a keyboard had been up; cmux's floating laptop button covered Undo, so a tap there moved the tab to the Mac; an opened question hid its Send row.
+- Checked on the iPhone: Dismiss, Undo and Bring back on the stubbed copy; a real answer button on the live page reached a throwaway session. Typing needs full screen control in Mirroring, so a typed reply was not sent on this version.
+- Known: when a session opens or closes, the rows below it move, and a tap can land on the wrong row.
+
+## 2026-12-26 (goal note and Close on an opened session; live)
 - An opened session shows its goal, whether it is done (or what is left and who it waits on), and Close: in the strip on the Mac, under the name on a phone. `/api/goal`, `/api/close-session`.
 - Goal source, tested on 16 real sessions: the brief for a spin-off, otherwise a model reading all the asks. The first request and the work item's goal were both out of date once work moved on. Two runs gave the same verdict on all 16, and no "done" was wrong on reading the conversations.
 - "Done" needs three votes out of three, each quoting words that are really in a reply, and no open question on the map. Otherwise "Not done" or "Can't tell".
@@ -648,4 +658,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Close waits 5 seconds with Undo on the row. It asks first when the session is working, has an open question or has spin-offs. The server checks again and refuses if that changed. The conversation stays on disk.
 - Checked: `evals/test_goal.py`, `evals/page_walk.mjs`, a real dock, note, Undo and close on throwaway sessions. Not checked: the real iPhone.
 - Seen, not changed: the older Map page's x does not close a tab with a running agent on cmux 2.0 (it sends no --force); with the server down at first load, a narrow Branches window shows an empty message.
-- Waits on Robert: a yes on the playable version. Then merge and restart 7717.
+- Robert said yes on the playable version, 2026-12-26: merge and make it live.

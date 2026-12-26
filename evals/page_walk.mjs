@@ -21,7 +21,7 @@ async function tab(name, w, h, phone, path, body) {
   const send = (method, params = {}) => new Promise(r => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
   const run = async e => { const r = await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value; };
   const until = async (e, what) => { for (let n = 0; n < 75; n++) { if (await run(e)) return; await sleep(200); } throw new Error("never: " + what); };
-  const size = (w, h) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+  const size = (w, h) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone, screenWidth: phone || w < 560 ? w : 1720, screenHeight: phone || w < 560 ? h : 1000 });
   const click = async sel => { const p = await run(`(() => { const r = (${sel}).getBoundingClientRect(); return { x: r.x + Math.min(60, r.width / 2), y: r.y + r.height / 2 }; })()`); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
   const shot = async n => { if (DIR) writeFileSync(`${DIR}/${n}.png`, Buffer.from((await send("Page.captureScreenshot")).result.data, "base64")); };
   const key = async (k, code = 0) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, windowsVirtualKeyCode: code, ...(k.length === 1 && type === "keyDown" ? { text: k } : {}) }); };
@@ -65,6 +65,8 @@ async function threads() {
   await Promise.all([1, 2, 3].map(async () => { while (queue.length) codes.push((await fetch(BASE + "/api/thread?surface=" + queue.pop().terminal)).status); }));
   check(codes.every(c => c === 200), `every session's conversation loads (${codes.length})`, codes.join());
   check((await fetch(BASE + "/api/thread?surface=--help")).status === 400, "a bad session id is refused");
+  const kept = await Promise.all(["/m", "/api/state", "/api/rail", "/api/triage"].map(async u => (await fetch(BASE + u)).headers.get("cache-control")));
+  check(kept.every(c => c === "no-store"), "no answer may be saved and shown again later", kept.join());
 }
 const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   t.ok(await t.run(`document.querySelectorAll(".row").length`) === all.length, "every session shows once");
@@ -79,6 +81,7 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   t.ok(await t.run(`!__posts.some(p => p[0] === "/api/dock")`), "a tap never moves a tab on the Mac");
   t.ok(await t.run(`$("incmux").href.startsWith("cmux://tab/")`), "it offers the real tab in the app");
   await t.shot("phone-session");
+  await t.size(390, 500); await t.until(`$("talk").clientHeight < 500 && $("talk").scrollHeight - $("talk").scrollTop - $("talk").clientHeight < 4`, "the newest message in view when the keyboard opens"); await t.size(390, 844); await sleep(300);
   await t.click(`pane`); await t.type("walk test reply"); await t.click(`paneGo`); await sleep(200);
   t.ok(await t.run(`!!document.querySelector(".msg.you.sending") && !__posts.some(p => p[0] === "/api/send")`), "a reply shows at once and waits for Undo");
   await sleep(3500); t.ok(await t.run(`!!document.querySelector(".msg.you.sending")`), "it stays through a refresh");
@@ -91,6 +94,14 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   const quiet = await t.run(`${row}.closest("li").dataset.id`); await t.run(`read("${quiet}")`); await t.until(`!$("about").hidden`, "the note"); await closing(t, "#about", quiet); await sleep(300);
   t.ok(await t.run(`!reading && !!$("map").offsetHeight`), "after closing the phone is back on the list");
   await t.run(`location.hash = "#s=term_" + "0".repeat(32)`); await t.until(`$("talk").textContent.includes("This tab is closed.") || $("talk").textContent.includes("Could not load")`, "a closed session says so");
+});
+// cmux's laptop button: the page runs in a browser on the Mac that calls itself a Mac, on a screen the size of the phone's
+const streamed = path => tab(`streamed ${path}`, 393, 645, false, path, async t => {
+  await t.run(`__dock = "${all[0].terminal}"`); await t.run(`tick()`); t.ok(await t.run(`$("beside").hidden && !beside()`), "a tab docked on the Mac does not show on the phone");
+  await t.click(rowAt(150, 500)); await t.until(`document.querySelectorAll("#talk > .msg.agent, #talk > .msg.you, .screen").length`, "the conversation");
+  t.ok(await t.run(`!$("side").hidden && !__posts.some(p => p[0] === "/api/dock")`), "a tap opens the session in the page and never moves a tab on the Mac");
+  t.ok(await t.run(`$("incmux").hidden`), "no link that would open on the Mac");
+  t.ok(await t.run(`pane.getBoundingClientRect().bottom <= innerHeight`), "the reply box is on the screen"); await t.shot("streamed" + path.replaceAll("/", "-"));
 });
 const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async t => {
   t.ok(await t.run(fits), "nothing runs off the side");
@@ -108,12 +119,12 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   t.ok(await t.run(`__posts.filter(p => p[0] === "/api/dock").length`) === 2 && await t.run(`$("side").hidden`), "a second click swaps it, also in a narrow pane");
   await t.click(`[...document.querySelectorAll("#beside .btn")].find(b => b.textContent === "Send back")`); await t.until(`$("beside").hidden`, "Send back clears the strip"); await t.size(w, h); await sleep(300);
   if (!(await t.run(`needing().some(n => !n.stopped && !n.s.exited)`))) return;
-  const ask = await t.run(`[...document.querySelectorAll("li.needs")].map(l => l.dataset.id).find(i => { const n = data.nodes.get(i); return !n.stopped && !n.s.exited; })`), count = await t.run(`needing().length`);
+  const ask = await t.run(`[...document.querySelectorAll("li.needs")].map(l => l.dataset.id).find(i => { const n = data.nodes.get(i); return !n.stopped && !n.s.exited; })`), count = await t.run(`needing().length`), asked = await t.run(`askKey(data.nodes.get("${ask}").s).length`); // some sessions wait without a question
   await t.run(`answer("${ask}")`); await t.type("walk"); await t.key("Enter", 13); await sleep(150);
   t.ok(await t.run(`needing().length`) === count - 1, "an answer leaves the list at once");
   await t.key("z"); await sleep(150); t.ok(await t.run(`needing().length === ${count} && document.activeElement.value === "walk" && !__posts.some(p => p[0] === "/api/send")`), "z takes it back, unsent");
   await t.key("Enter", 13); await t.until(`__posts.some(p => p[0] === "/api/send")`, "the send"); await sleep(1500);
-  t.ok(await t.run(`(p => p.length === 1 && JSON.parse(p[0][1]).ask.length > 0)(__posts.filter(p => p[0] === "/api/send"))`), "left alone it is sent once, with the question it answers", await t.run(`JSON.stringify([__posts.map(p => [p[0], p[1].slice(0, 160)]), $("toast").textContent, document.activeElement.tagName])`));
+  t.ok(await t.run(`(p => p.length === 1 && JSON.parse(p[0][1]).ask.length > 0 === ${asked > 0})(__posts.filter(p => p[0] === "/api/send"))`), "left alone it is sent once, with the question it answers", await t.run(`JSON.stringify([__posts.map(p => [p[0], p[1].slice(0, 160)]), $("toast").textContent, document.activeElement.tagName])`));
   await t.run(`(n => { send(n, "more", "more"); doUndo(); })(data.nodes.get("${ask}"))`); await t.run(`tick()`);
   t.ok(await t.run(`data.nodes.get("${ask}").state`) !== "needs", "undoing a second message does not bring back the answered question"); await t.run(`home()`); await sleep(100);
   const pick = await t.run(`needing().find(n => !n.stopped && !n.s.exited && n.s.action?.options?.length)?.id`);
@@ -122,7 +133,7 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   const next = await t.run(`document.querySelector("li.needs")?.dataset.id`); if (!next) return;
   await t.run(`answer("${next}"); [...document.querySelectorAll(".ans .btn")].find(b => b.textContent === "Tomorrow")?.click()`); await sleep(300);
   t.ok(await t.run(`document.querySelector('li[data-id="${next}"] .q')?.textContent.startsWith("Until")`), "Tomorrow says so on the row");
-  await t.run(`put["${next}"].until = Date.now() - 1`); await t.run(`tick()`); t.ok(await t.run(`data.nodes.get("${next}").state`) === "needs", "and it comes back when the time is up");
+  await t.run(`put["${next}"].until = Date.now() - 1`); await t.until(`data.nodes.get("${next}").state === "needs"`, "a question put off until tomorrow comes back when the time is up"); // the next refresh, 5 s at most
 });
-await Promise.all([threads(), phone(), mac(1190, 770), mac(1720, 1000)]);
+await Promise.all([threads(), phone(), streamed("/m"), streamed("/proto/branches.html"), mac(1190, 770), mac(1720, 1000)]);
 process.exit(bad ? 1 : 0);

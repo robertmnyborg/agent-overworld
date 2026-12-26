@@ -16,7 +16,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 html{--top:0px;--bar:0px;--foot:env(safe-area-inset-bottom)}
 html.cmux{height:100%;overflow:hidden;--top:env(safe-area-inset-top);--bar:calc(56px + env(safe-area-inset-bottom));--foot:0px}
 body{height:calc(100dvh - var(--top) - var(--bar));display:flex;flex-direction:column}
-.typing body{height:var(--tall);padding:var(--top) 0 var(--bar)}
+.typing body{height:var(--tall);padding:calc(var(--top) + 6px) 0 var(--bar)}
 header{flex:none;height:48px;display:flex;align-items:center;gap:6px 14px;padding:0 16px;border-bottom:1px solid var(--line);white-space:nowrap}
 header h1{font-size:15px;margin:0;font-weight:650}
 .seg{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--chip)}
@@ -105,7 +105,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:
 #side form{display:flex;gap:8px;padding:8px 14px calc(8px + var(--foot));border-top:1px solid var(--line);align-items:flex-end}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:5;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);padding:9px 10px 9px 16px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px}
 body:not(.small) #toast{left:auto;right:12px;top:6px;bottom:auto;transform:none;max-width:min(620px,calc(100vw - 420px));height:36px;padding:0 6px 0 14px}body:not(.small) #toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#toast button{flex:none}
-.small #toast{bottom:calc(16px + var(--bar) + var(--foot))}.small.reading #toast{bottom:calc(76px + var(--bar) + var(--foot))}
+/* on a phone it hangs from the page, which ends above cmux's address row: fixed to the screen, it slid under that row once a keyboard had been up */
+.small{position:relative}.small #toast{--up:0px;position:absolute;bottom:calc(16px + var(--up) + var(--foot))}.small.reading #toast{--up:60px}
+.typing .small #toast{bottom:calc(16px + var(--up) + var(--bar))}
+.cmux .small #toast{left:16px;transform:none;width:calc(100vw - 84px)} /* cmux's laptop button floats in that corner: a tap on Undo hit it and moved the tab to the Mac */
 #toast button{padding:5px 10px;border-radius:7px;font-weight:650;border:1px solid currentColor}
 .small{--row:44px;--q:19px}.small .row .nm{font-size:15px}.small .q{line-height:19px;margin-top:-8px;margin-bottom:6px;padding-bottom:0;min-height:44px}
 .small .btn,.small textarea{min-height:44px}.small textarea{font-size:16px}.small .seg button{height:40px}.small #keys{display:none}
@@ -131,11 +134,13 @@ const el = (t, c, x) => { const e = document.createElement(t); if (c) e.classNam
 const ts = x => x == null ? null : typeof x === "number" ? (x > 1e11 ? x : x * 1000) : Date.parse(x);
 const when = t => new Date(t).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 const askKey = s => (s.full || s.ask || "").slice(-400);
-const get = async u => { const r = await fetch(u), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status); return j; };
+const get = async u => { const r = await fetch(u, { cache: "no-store" }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status); return j; };
 const post = async (u, b) => { const r = await fetch(u, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); };
 
 let pressing = false, lastAt = null, calmUntil = 0; // lastAt: the row to carry on from; calmUntil: a second press of the same button must not hit what slid under it
-const ON_PHONE = /iPhone|iPad/.test(navigator.userAgent);
+// OWN: the phone loaded this page itself. Otherwise cmux may run it in a browser on the Mac and stream the picture (its laptop button);
+// that browser calls itself a Mac, but its screen is the phone's.
+const OWN = /iPhone|iPad/.test(navigator.userAgent), ON_PHONE = OWN || Math.min(screen.width, screen.height) < 560;
 let docked = null, wide = false, hold = null; // wide: this window has been wide enough to put a tab beside the map; hold: where the clicked row was, while cmux makes room
 let data = null, only = false, answering = null, box = null, reading = null, drawn = "", plans = {}, held = null;
 // survives a reload of this tab, all by session: gone = question answered here, drafts = unsent text. put = put away here { key, label, until }, until the server says so too
@@ -368,7 +373,7 @@ function restore(n, why) { delete gone[n.id]; mark(n.id, "needs"); draw(true); i
 let sends = 0; // numbers each message, so its bubble in the conversation is found again
 function send(n, text, label, fromPane, picked) { // picked: an answer button, so a reply already typed comes back with Undo
   const asked = n.state === "needs", typed = picked && drafts[n.id] || "", was = gone[n.id], bubble = `[data-mine="${n.id}"][data-sent="${++sends}"]`; flush(); keep(n.id); leave(n); delete drafts[n.id];
-  const back = why => { document.querySelector(bubble)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
+  const back = why => { document.querySelector(bubble)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was !== undefined) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
   held = { undo: () => { back(); if (fromPane && reading === n.id) pane.focus(); else if (asked) answer(n.id); else read(n.id); }, run: async () => {
     try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); const m = document.querySelector(bubble); if (m) { m.dataset.arrived = 1; told = ""; } }
     catch (e) { back(`Not sent to ${n.name}: ${e.message}`); } } };
@@ -486,7 +491,7 @@ function route() {
   if (!id && document.body.classList.contains("small")) $("map").scrollTop = route.top || 0; else if (!was) route.top = top;
   if (!id) return;
   const n = data?.nodes.get(id); $("side").querySelector(".top b").textContent = n ? n.name : "Closed session";
-  const link = $("incmux"); link.hidden = !(ON_PHONE && n); if (n) link.href = "cmux://tab/" + n.tab;
+  const link = $("incmux"); link.hidden = !(OWN && n); if (n) link.href = "cmux://tab/" + n.tab;
   pane.disabled = false; $("talk").dataset.last = ""; fillPane(id); look(id); $("talk").replaceChildren(el("p", "msg", "Loading the conversation")); talk(id);
 }
 function inline(box, text) {
@@ -562,15 +567,18 @@ addEventListener("keydown", e => {
 addEventListener("pointerdown", () => { pressing = true; }); for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 300));
 // Opening the keyboard slides the whole page up under cmux's top bar. While typing the page is held there and drawn below
 // that bar and above the keyboard; afterwards it goes back to rest, which is above 0, as 0 is under the bar.
-document.documentElement.classList.toggle("cmux", ON_PHONE && !/Safari\//.test(navigator.userAgent)); // Safari has its own bars
+document.documentElement.classList.toggle("cmux", OWN && !/Safari\//.test(navigator.userAgent)); // Safari has its own bars
 history.scrollRestoration = "manual";
+let atEnd = true, tall = 0; // the newest message stays in view when the keyboard takes part of the screen; WebKit also scrolls by itself while it resizes, which is not you scrolling
+$("talk").addEventListener("scroll", () => { const t = $("talk"); if (t.clientHeight === tall) atEnd = t.scrollHeight - t.scrollTop - tall < 40; });
+new ResizeObserver(() => { const t = $("talk"); tall = t.clientHeight; if (atEnd) t.scrollTop = t.scrollHeight; }).observe($("talk"));
 function settle() {
   const root = document.documentElement, at = document.activeElement, typing = at.matches("textarea,input");
   root.classList.toggle("typing", typing);
   if (!typing) { root.style.removeProperty("--bar"); return scrollTo(0, -500); }
   const soft = visualViewport.height < root.clientHeight - 100; // else a hardware keyboard: only its bar shows, uncounted
   root.style.setProperty("--tall", visualViewport.height + "px"); root.style.setProperty("--bar", soft ? "60px" : "124px");
-  scrollTo(0, 1); if ($("map").contains(at)) at.scrollIntoView({ block: "nearest" });
+  scrollTo(0, 1); if ($("map").contains(at)) for (const x of [at.closest(".ans"), at]) x?.scrollIntoView({ block: "nearest" }); // the card with its Send row, and never without the reply box
 }
 if (document.documentElement.matches(".cmux")) {
   let t; const soon = () => { clearTimeout(t); t = setTimeout(settle, 250); };
@@ -585,6 +593,6 @@ async function tick() {
     redraw(); look(reading || beside());
   } catch (e) { toast("Server unreachable: " + e.message + (data ? ". Showing the last data." : "")); }
 }
-post("/api/log", { event: "open", detail: ON_PHONE ? "phone" : "branches" }).catch(e => console.warn("open not logged", e));
+post("/api/log", { event: "open", detail: OWN ? "phone" : ON_PHONE ? "phone, streamed" : "branches" }).catch(e => console.warn("open not logged", e));
 tick().then(() => { if (location.hash) route(); listen(); }); setInterval(tick, 5000); setInterval(rewire, 3e4);
 </script></body></html>
