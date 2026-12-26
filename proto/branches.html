@@ -245,7 +245,7 @@ function draw(force) {
 const svg = (t, a, up) => { const e = document.createElementNS("http://www.w3.org/2000/svg", t); for (const k in a) e.setAttribute(k, a[k]); up?.append(e); return e; };
 const under = svg("svg", { id: "wires", "aria-hidden": true }), over = svg("svg", { id: "packets", "aria-hidden": true });
 const calm = matchMedia("(prefers-reduced-motion: reduce)"), LEG = 800, KEEP = 6e5; // a message's line stays 10 minutes, faint where it crosses names
-let links = [], paths = new Map(), flying = []; const queues = new Map();
+let links = [], paths = new Map(), flying = [], frame = 0; const queues = new Map();
 const liOf = id => $("cols").querySelector(`li[data-id="${id}"]`);
 const spot = e => { const a = e.getBoundingClientRect(), b = $("cols").getBoundingClientRect(); return { x: a.x + a.width / 2 - b.x, y: a.y + a.height / 2 - b.y }; };
 const trunk = li => li.getBoundingClientRect().x - $("cols").getBoundingClientRect().x + 5.25; // where li::before draws its line
@@ -288,10 +288,11 @@ function launch(p) {
   if (q.length > 5) q.splice(1, 2); // far behind: skip a whole round trip
   q.push(p); if (q.length === 1) fly(p);
 }
-function fly(p) { p.t0 = performance.now(); flying.push(p); if (flying.length === 1) requestAnimationFrame(step); }
+function fly(p) { p.t0 = performance.now(); flying.push(p); frame ||= requestAnimationFrame(step); }
 function step(now) {
+  frame = 0;
   for (const p of [...flying]) {
-    const line = lineOf(p), t = Math.min(1, (now - p.t0) / LEG);
+    const line = lineOf(p), t = Math.min(1, Math.max(0, now - p.t0) / LEG);
     if (line && t < 1) {
       const k = t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2, at = line.getPointAtLength(line.getTotalLength() * (p.back ? 1 - k : k));
       p.dot ||= svg("circle", { class: "packet" + (p.msg ? " msg-p" : ""), r: p.msg ? 5.5 : 4 }, over);
@@ -300,7 +301,7 @@ function step(now) {
     p.dot?.remove(); flying = flying.filter(x => x !== p);
     const q = queues.get(p.key); q.shift(); if (q.length) fly(q[0]);
   }
-  if (flying.length) requestAnimationFrame(step);
+  if (flying.length) frame ||= requestAnimationFrame(step);
 }
 function play(e) {
   const now = Date.now() - e.at * 1000 < 15e3;

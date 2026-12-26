@@ -52,4 +52,15 @@ assert look() == [("term_a", "prompt", None)], "a record cut in half is read onc
 traffic.TAIL = 400
 add(a, rec("user", "x" * 1000), rec("user", "after a long gap"))
 assert look() == [("term_a", "prompt", None)], "a long gap starts at a whole record"
+with a.open("a") as f:  # a record bigger than one read, seen half written
+    f.write(rec("user", "y" * 1000)[:-300])
+assert look() == []
+add(a, "z" * 200 + "\"}}\n", rec("user", "next"))
+assert look() == [("term_a", "prompt", None)], "the rest of a cut record is skipped, the one after it is read"
+add(a, "not json\n", rec("user", "after a bad line"))
+assert look() == [("term_a", "prompt", None)], "one unreadable record does not lose the others"
+a.write_text(rec("user", "rewritten"))
+assert look() == [("term_a", "prompt", None)], "a transcript rewritten shorter is read from its start"
+add(a, rec("user", "why does it say [cmux agent message] from Lead?"))
+assert look() == [("term_a", "prompt", None)], "quoting a message is not one"
 print("ok")

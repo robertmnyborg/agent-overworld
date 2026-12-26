@@ -7,7 +7,6 @@ Each event is a line its transcript just gained, so nothing on the page moves wi
 Reads happen only while a page asks. agy sessions have no events here.
 """
 import json, re, threading, time
-from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -16,11 +15,12 @@ TAIL = 1_000_000  # bytes read at most per session and look
 EVERY = 0.5  # seconds between looks, however many pages ask
 
 PEER = re.compile(r'Another Claude session sent a message:\s*<cross-session-message from="uds:[^"]*?(\d+)\.sock"')
-AGENT = re.compile(r"\[cmux agent message\] from (Spin-off: )?(.+)")
+AGENT = re.compile(r"(?:<task-notification>.{0,300}?)?\[cmux agent message\] from (Spin-off: )?([^\n]+)", re.S)
 
 _lock = threading.Lock()
 _offsets = {}  # transcript path -> bytes read so far
-_events = deque(maxlen=2000)
+_cut = set()  # transcripts whose next record was entered part way through
+_events = []
 _seq = int(time.time() * 1000)  # higher after every restart, so a page's old cursor stays valid
 _looked = 0
 
@@ -36,7 +36,7 @@ def sender(text, sessions, roles):
     m = PEER.match(text)
     if m:
         return True, next((s["surfaceId"] for s in sessions if s["pid"] == int(m[1])), None)
-    m = AGENT.search(text[:600])
+    m = AGENT.match(text)
     if not m:
         return False, None
     name, tab_of = m[2].strip(), {s["sessionId"]: s["surfaceId"] for s in sessions}
@@ -67,16 +67,29 @@ def events_of(e, tab, sessions, roles):
 
 def new_records(path):
     """Records added since the last look. The first look takes the end of the file."""
-    size = path.stat().st_size
-    start = max(_offsets.get(path, 0), size - TAIL)
-    cut = start != _offsets.get(path, 0)  # starts mid-record
+    size, seen = path.stat().st_size, _offsets.get(path, 0)
+    if size < seen:  # rewritten shorter
+        seen = 0
+        _cut.discard(path)
+    start = max(seen, size - TAIL)
+    if start != seen:
+        _cut.add(path)
     with path.open("rb") as f:
         f.seek(start)
         raw = f.read(size - start)
     end = raw.rfind(b"\n") + 1  # a record still being written waits for the next look
     _offsets[path] = start + end
-    lines = raw[:end].splitlines()[1 if cut else 0:]
-    return [json.loads(l) for l in lines if l.strip()]
+    lines = raw[:end].splitlines()
+    if lines and path in _cut:  # the reading began inside this record
+        _cut.discard(path)
+        lines = lines[1:]
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError as e:
+            print(f"{time.strftime('%H:%M:%S')} traffic: {path.name}: unreadable record: {e}"[:300], flush=True)
+    return out
 
 
 def look(sessions, roles, now):
@@ -91,12 +104,13 @@ def look(sessions, roles, now):
             continue
         try:
             found += [x for e in new_records(path) for x in events_of(e, s["surfaceId"], sessions, roles)]
-        except (OSError, ValueError) as e:
+        except OSError as e:
             print(f"{time.strftime('%H:%M:%S')} traffic: {path.name}: {e!r}"[:300], flush=True)
-    for x in sorted(found, key=lambda x: x["at"]):
-        if now - x["at"] < (RECENT if x["kind"] == "message" else 15):
-            _seq += 1
-            _events.append({"seq": _seq, **x})
+    fits = lambda x: now - x["at"] < (RECENT if x["kind"] == "message" else 15)
+    _events[:] = filter(fits, _events)
+    for x in sorted(filter(fits, found), key=lambda x: x["at"]):
+        _seq += 1
+        _events.append({"seq": _seq, **x})
 
 
 def since(seq, sessions, roles):
