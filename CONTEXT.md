@@ -628,7 +628,7 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Branch `proto/branch-motion` was drawn on the old Branches page and has to be redone on this one.
 - 2026-12-26: merged as PR #46 and live on 7717 (server restarted, both cmux tabs reloaded: 43 sessions, 5 need him). `cmux browser <browser id> reload` does not reach a tab the app hosts; use the tab id. Waits on Robert: a look on his real iPhone.
 
-## 2026-12-26 (motion on Branches, redone on the new page; waits on Robert's yes)
+## 2026-12-26 (motion on Branches, redone on the new page; live)
 - Robert's picks: a pulse for questions under a day old and a different look for older ones; packets for everything, tool calls included.
 - Older than a day = an orange ring and a still orange branch, regular weight. No age on the row: he had ages taken off the rail as not useful. The age is the last turn's time; a question without one counts as old, because cmux's own time resets when it restarts.
 - Packets are real transcript events, never a loop (`traffic.py`). They run between a session and its folder. A spin-off's dashed line means the session it came from, so only messages between those two use it.
@@ -636,4 +636,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Measured 2026-12-25: 19 to 35 open questions over 7 days, a median of 6 under a day old (max 19); about 130 messages between sessions in 14 days.
 - The first prototype, on the old page, is on branch `proto/branch-motion`.
 - Not seen live: a message between two open sessions (staged and unit-tested only).
-- 2026-12-26: PR #48 is open, not merged. Second-model review: 5 bugs fixed, 2 findings dropped. Playable copy on 7719 (`~/.overworld/branch-motion-demo.py`, clicks do nothing). Waits on Robert: yes to the still ring for questions over a day old, or a slow pulse instead. Then merge, restart the server on 7717, stop the copy and delete its script.
+- 2026-12-26: Robert picked the still ring for questions over a day old. Merged as PR #48 and live on 7717 (server restarted, open cmux tabs reloaded). Second-model review: 5 bugs fixed, 2 findings dropped. Checked on the live page: real tool packets both ways, the one fresh question pulses, the 3 older ones hold still, nothing moves under reduced motion, no page errors. The playable copy is stopped and its script deleted. Not checked: Robert's real iPhone. Antigravity sessions show no packets.
