@@ -44,7 +44,7 @@ async function threads() {
   check(codes.every(c => c === 200), `every session's conversation loads (${codes.length})`, codes.join());
   check((await fetch(BASE + "/api/thread?surface=--help")).status === 400, "a bad session id is refused");
   const kept = await Promise.all(["/m", "/api/state", "/api/rail", "/api/triage"].map(async u => (await fetch(BASE + u)).headers.get("cache-control")));
-  check(kept.every(c => c === "no-store"), "no answer may be saved and shown again later (the phone did)", kept.join());
+  check(kept.every(c => c === "no-store"), "no answer may be saved and shown again later", kept.join());
 }
 const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   t.ok(await t.run(`document.querySelectorAll(".row").length`) === all.length, "every session shows once");
