@@ -656,6 +656,6 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - "Done" needs three votes out of three, each quoting words that are really in a reply, and no open question on the map. Otherwise "Not done" or "Can't tell".
 - Notes are worked out when a session is opened (3 to 10 seconds), and ahead of time once it has been quiet for 10 minutes. Kept in `~/.overworld/goals.json`.
 - Close waits 5 seconds with Undo on the row. It asks first when the session is working, has an open question or has spin-offs. The server checks again and refuses if that changed. The conversation stays on disk.
-- Checked: `evals/test_goal.py`, `evals/page_walk.mjs`, a real dock, note, Undo and close on throwaway sessions. Not checked: the real iPhone.
+- Checked: `evals/test_goal.py`, `evals/page_walk.mjs`, a real dock, note, Undo and close on throwaway sessions. On the real iPhone (through iPhone Mirroring, live page): the note, Close, and Undo tapped in time.
 - Seen, not changed: the older Map page's x does not close a tab with a running agent on cmux 2.0 (it sends no --force); with the server down at first load, a narrow Branches window shows an empty message.
-- Robert said yes on the playable version, 2026-12-26: merge and make it live.
+- 2026-12-26: Robert said yes. Merged as PR #57 and live on 7717 (server restarted, both cmux tabs reloaded). Nothing waits on Robert.
