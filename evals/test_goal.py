@@ -44,9 +44,19 @@ assert server.goal_note("term_a")["pending"], "a first turn still running gets i
 time.sleep(0.3)
 assert server.goal_note("term_a") == {"goal": "Build it", "behind": True}
 
+# a running session changes with every step, yet only one check of it runs at a time
+server.GOALS.unlink()
+server.judge_goal = lambda tr: judged.append(tr) or time.sleep(0.5) or {"goal": "Build it", "state": "unsure"}
+judged.clear()
+for n in range(5):
+    sess.update(turn_role="tool_use", turn_at=f"step {n}")
+    server.goal_note("term_a")
+    time.sleep(0.05)
+assert len(judged) == 1, judged
+
 # closing
 A, B, OW = ("term_" + c * 32 for c in "abc")
-tab = lambda i, **k: {"id": i, "title": i[:6], "status": "idle", "needs": False, "subagents": [], **k}
+tab = lambda i, **k: {"id": i, "title": i[:6], "status": "idle", "needs": False, "subagents": [], "turn_role": "assistant", **k}
 tabs, closed = {}, []
 server.state = lambda: {"regions": [{"sessions": list(tabs.values())}]}
 server._where = lambda s: None if s in closed else ({"id": "ws_1", "title": "Overworld" if s in (OW, B) else "Work"}, None, 0)
@@ -67,8 +77,15 @@ for bad in ("", None, "--all", "term_a"):
 assert refused(A) == "that tab is already closed"
 tabs.update({A: tab(A, status="working"), B: tab(B), OW: tab(OW)})
 assert refused(A) == refused(A, "question") == "it started working again"
+tabs[A] = tab(A, turn_role="user")
+assert refused(A) == "it started working again", "the status has not caught up with the new turn yet"
+agents = [{"terminal_id": A, "state": "blocked"}]
+server.cmux2.snapshot = lambda: {"agents": agents}
+tabs[A] = tab(A)
+assert refused(A) == "it is waiting on an answer from you", "stopped on a permission"
+agents.clear()
 tabs[A] = tab(A, needs=True, status="waiting")
-assert refused(A) == "it is waiting on an answer from you"
+assert refused(A) == refused(A, "working") == "it is waiting on an answer from you"
 assert refused(OW) == "that tab is part of the Overworld itself"
 assert closed == [], closed
 assert server.close_session(A, "question") == {"closed": A} and closed == [A]

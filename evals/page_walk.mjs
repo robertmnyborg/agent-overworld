@@ -41,19 +41,19 @@ const press = (box, label) => `[...document.querySelectorAll("${box} .btn")].fin
 const inside = box => `[...document.querySelectorAll("${box}, ${box} .btn")].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }) && [...document.querySelectorAll("${box} .btn, ${box} p")].every(e => e.getBoundingClientRect().bottom <= document.querySelector("${box}").getBoundingClientRect().bottom)`;
 async function closing(t, box, id) { // the note, then Close on a quiet session and on one that is working
   const say = async (g, want) => { await t.run(`__goal = ${JSON.stringify(g)}; look("${id}")`); await t.until(`document.querySelector("${box} .stand").textContent.includes(${JSON.stringify(want)})`, want); };
-  const node = `data.nodes.get("${id}")`, calm = `(n => { n.state = "quiet"; n.stopped = false; n.s.needs = false; n.s.status = "idle"; n.s.subagents = []; n.kids = []; })(${node}); draw(true)`;
+  const node = `data.nodes.get("${id}")`, calm = `(n => { n.state = "quiet"; n.stopped = false; n.s.needs = false; n.s.status = "idle"; n.s.turn_role = "assistant"; n.s.subagents = []; n.kids = []; })(${node}); draw(true)`;
   const high = await t.run(`document.querySelector("${box}").offsetHeight`);
   await t.run(calm); await say(LONG, "Not done. Tony"); t.ok(await t.run(inside(box)), "a long goal and verdict stay inside the note"); await t.shot(t.name + "-note-open");
   await t.run(calm); await say(DONE, "Done. Not checked: full-year"); t.ok(await t.run(`document.querySelector("${box}").offsetHeight`) === high, "the note keeps its height"); await t.shot(t.name + "-note-done");
   await t.run(calm); await say({ goal: "", state: "unsure", left: "it has not replied to anything yet" }, "Can't tell. It has not");
   await t.run(calm + `; ${node}.s.status = "working"; draw(true)`); await t.run(`${press(box, "Close")}.click()`);
-  t.ok(await t.run(`document.querySelector("${box}").textContent.includes("Closing stops it now") && !held`), "Close on a working session asks first");
+  t.ok(await t.run(`document.querySelector("${box}").textContent.includes("Closing stops it now") && !leaving.size`), "Close on a working session asks first");
   const spot = b => t.run(`(r => [r.right, r.top].join())(${press(box, b)}.getBoundingClientRect())`), there = await spot("Keep open"); await t.shot(t.name + "-note-sure");
   await t.run(`${press(box, "Keep open")}.click()`); t.ok(await t.run(`!!${press(box, "Close")} && !__posts.some(p => p[0] === "/api/close-session")`), "Keep open changes nothing"); t.ok(await spot("Close") === there, "Keep open sat where Close was, so a double click closes nothing");
   await t.run(calm); await t.run(`${press(box, "Close")}.click()`); await sleep(200);
   t.ok(await t.run(`$("toast").textContent.includes("Closing ") && !__posts.some(p => p[0] === "/api/close-session")`), "Close waits for Undo"); await t.run(`doUndo()`); await sleep(400);
-  t.ok(await t.run(`!leaving && !document.querySelector("${box}").hidden && !!${press(box, "Close")}`), "Undo keeps it, still open");
-  await t.run(calm); await t.run(`${press(box, "Close")}.click()`); await t.run(`flush()`); await t.until(`__posts.some(p => p[0] === "/api/close-session")`, "the close");
+  t.ok(await t.run(`!leaving.size && !document.querySelector("${box}").hidden && !!${press(box, "Close")}`), "Undo keeps it, still open");
+  await t.run(calm); await t.run(`${press(box, "Close")}.click()`); await sleep(200); await t.run(`flush(); toast("Something else")`); t.ok(await t.run(`leaving.size === 1 && document.querySelector('li[data-id="${id}"] .q').textContent === "Closing. Undo" && !__posts.some(p => p[0] === "/api/close-session")`), "other clicks neither hurry the close nor take Undo away"); await t.until(`__posts.some(p => p[0] === "/api/close-session")`, "the close");
   t.ok(await t.run(`(p => p.length === 1 && p[0][1] === JSON.stringify({ surface: "${id}", seen: "quiet" }))(__posts.filter(p => p[0] === "/api/close-session"))`), "left alone it closes that one session, once"); await t.run(`__goal = null`);
 }
 const rowAt = (lo, hi) => `[...document.querySelectorAll(".row")].find(a => { const y = a.getBoundingClientRect().y; return y > ${lo} && y < ${hi} && !data.nodes.get(a.closest("li").dataset.id).s.exited; })`;
