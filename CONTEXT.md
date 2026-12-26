@@ -639,3 +639,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-26: tested with real messages to and from a throwaway session. Two bugs found and fixed, both live. PR #50: a message that arrives while a session is working is recorded as an `attachment` (`queued_command`), which the reader skipped; 39 of 165 messages over 14 days. PR #51: such a message is stamped when queued but written when taken in, over 15 seconds later in 17 of 42 cases, so its line was drawn without a packet. The second-model review failed to run on both.
 - Testing this: watch with one page open at a time. Chrome marks the other page hidden, and a hidden page pauses on purpose. Calls sent in one batch count as one step, so a reply is taken in only after the whole batch.
 - Real iPhone, seen through iPhone Mirroring: the page loads with the still orange ring. Not yet seen there: a packet or a pulse. Waits on the Overworld design review session, which holds desktop control.
+
+## 2026-12-26 (the one page on Robert's real iPhone)
+- Robert asked for the phone check to be done through iPhone Mirroring, now and for any phone work.
+- cmux's iPhone app has two ways to show a browser tab. By default the phone loads it. The laptop button at the bottom right switches that tab to a browser on the Mac and streams the picture (a keyboard button then takes its place). The Phone tab was in the second mode, which reports a Mac user agent with a 393 point wide screen. This is why it sometimes streamed on 2026-12-25.
+- Fixed: the page knows the phone by its screen size in that mode; Reply keeps the newest message in view; the header stays whole with Reply open.
+- Checked on the iPhone against the stubbed copy, both modes: the map, opening a session and Back, and Reply focus when the phone loads the page itself. Not checked: the soft keyboard (Mirroring shows only a hardware keyboard bar). The second-model review failed twice.
