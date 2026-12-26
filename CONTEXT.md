@@ -637,3 +637,9 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - The first prototype, on the old page, is on branch `proto/branch-motion`.
 - Not seen live: a message between two open sessions (staged and unit-tested only).
 - 2026-12-26: Robert picked the still ring for questions over a day old. Merged as PR #48 and live on 7717 (server restarted, open cmux tabs reloaded). Second-model review: 5 bugs fixed, 2 findings dropped. Checked on the live page: real tool packets both ways, the one fresh question pulses, the 3 older ones hold still, nothing moves under reduced motion, no page errors. The playable copy is stopped and its script deleted. Not checked: Robert's real iPhone. Antigravity sessions show no packets.
+
+## 2026-12-26 (the one page on Robert's real iPhone)
+- Robert asked for the phone check to be done through iPhone Mirroring, now and for any phone work.
+- cmux's iPhone app has two ways to show a browser tab. By default the phone loads it. The laptop button at the bottom right switches that tab to a browser on the Mac and streams the picture (a keyboard button then takes its place). The Phone tab was in the second mode, which reports a Mac user agent with a 393 point wide screen. This is why it sometimes streamed on 2026-12-25.
+- Fixed: the page knows the phone by its screen size in that mode; Reply keeps the newest message in view; the header stays whole with Reply open.
+- Checked on the iPhone against the stubbed copy, both modes: the map, opening a session and Back, and Reply focus when the phone loads the page itself. Not checked: the soft keyboard (Mirroring shows only a hardware keyboard bar). The second-model review failed twice.
