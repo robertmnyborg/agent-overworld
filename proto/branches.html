@@ -448,7 +448,7 @@ function stand(n) { // [goal, verdict, the rest]
       (c === "working" ? "Closing stops it now." : c === "question" ? "Closing leaves that unanswered." : "") + (k ? ` ${k} spin-off${k > 1 ? "s report" : " reports"} back to it.` : "")]; }
   if (cuts(n) === "working" && !(midTurn(n) && n.state === "quiet" && n.s.status !== "working")) return [goal, "Not done.", "It is working on it now."];
   if (n.stopped) return [goal, "Not done.", "It is stopped on a menu or permission."];
-  if (j.behind) return [goal, "Can't tell yet.", "It has not answered the last message."];
+  if (j.behind) return [goal, "Can't tell yet.", "The last message here has no answer."];
   if (j.pending) return [goal, "Checking", "whether it is done."];
   if (j.error) return [goal, "Can't tell.", DOT(j.error)];
   if (j.state === "done") return [goal, "Done.", (j.unchecked ? `Not checked: ${DOT(j.unchecked)} ` : "") + `It said: “${j.proof}”`];

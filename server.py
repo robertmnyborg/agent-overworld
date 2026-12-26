@@ -2920,7 +2920,7 @@ def goal_note(surface):
     if sess["agent"] != "claude":
         return {"error": "Goal notes only read Claude sessions."}
     hit, key = load_json(GOALS).get(Path(sess["transcript"]).stem), goal_key(sess)
-    behind = sess["turn_role"] != "assistant" and alive(sess["pid"])
+    behind = sess["turn_role"] in ("user", "tool_use") and alive(sess["pid"])  # None: compacted while idle, so the last turn is far up the file
     if hit and hit["key"] == key and not behind:
         note = hit["note"]
         act = cached_action(sess["full"])
@@ -2945,7 +2945,8 @@ def keep_goals():
             kept = load_json(GOALS)
             for t in [t for r in state()["regions"] for t in r["sessions"]]:
                 sess = {k: t[k] for k in ("transcript", "turn_at", "full")}
-                if t["agent"] != "claude" or t["turn_role"] != "assistant" or not t["full"] or time.time() - _epoch(t["turn_at"]) < GOAL_QUIET:
+                if t["agent"] != "claude" or not Path(t["transcript"] or "").is_file() or t["turn_role"] in ("user", "tool_use") \
+                        or t["turn_at"] and time.time() - _epoch(t["turn_at"]) < GOAL_QUIET:
                     continue
                 key = goal_key(sess)
                 if kept.get(Path(t["transcript"]).stem, {}).get("key") != key and time.time() - _goals["failed"].get(t["transcript"], (0,))[0] > 3600:

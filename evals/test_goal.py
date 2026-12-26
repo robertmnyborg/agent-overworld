@@ -39,6 +39,10 @@ server.cached_action = lambda full: {"kind": "decision", "action": "Pick a color
 assert (server.goal_note("term_a")["state"], server.goal_note("term_a")["left"]) == ("open", "Pick a color"), "it still needs him"
 sess.update(turn_role="user", turn_at="later")
 assert server.goal_note("term_a") == {"goal": "Build it", "behind": True}, "an old verdict does not outlive a new ask"
+sess.update(turn_role=None, turn_at=None, full="")
+assert server.goal_note("term_a")["behind"] is False, "compacted while idle: nothing is unanswered"
+time.sleep(0.3)
+sess.update(turn_role="user", turn_at="later", full="Built.")
 server.GOALS.unlink()
 assert server.goal_note("term_a")["pending"], "a first turn still running gets its goal from the ask"
 time.sleep(0.3)

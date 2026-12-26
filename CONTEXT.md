@@ -639,3 +639,13 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-26: tested with real messages to and from a throwaway session. Two bugs found and fixed, both live. PR #50: a message that arrives while a session is working is recorded as an `attachment` (`queued_command`), which the reader skipped; 39 of 165 messages over 14 days. PR #51: such a message is stamped when queued but written when taken in, over 15 seconds later in 17 of 42 cases, so its line was drawn without a packet. The second-model review failed to run on both.
 - Testing this: watch with one page open at a time. Chrome marks the other page hidden, and a hidden page pauses on purpose. Calls sent in one batch count as one step, so a reply is taken in only after the whole batch.
 - Real iPhone, seen through iPhone Mirroring: the page loads with the still orange ring. Not yet seen there: a packet or a pulse. Waits on the Overworld design review session, which holds desktop control.
+
+## 2026-12-26 (goal note and Close on an opened session; branch feat/goal-note-close, not live yet)
+- An opened session shows its goal, whether it is done (or what is left and who it waits on), and Close: in the strip on the Mac, under the name on a phone. `/api/goal`, `/api/close-session`.
+- Goal source, tested on 16 real sessions: the brief for a spin-off, otherwise a model reading all the asks. The first request and the work item's goal were both out of date once work moved on. Two runs gave the same verdict on all 16, and no "done" was wrong on reading the conversations.
+- "Done" needs three votes out of three, each quoting words that are really in a reply, and no open question on the map. Otherwise "Not done" or "Can't tell".
+- Notes are worked out when a session is opened (3 to 10 seconds), and ahead of time once it has been quiet for 10 minutes. Kept in `~/.overworld/goals.json`.
+- Close waits 5 seconds with Undo on the row. It asks first when the session is working, has an open question or has spin-offs. The server checks again and refuses if that changed. The conversation stays on disk.
+- Checked: `evals/test_goal.py`, `evals/page_walk.mjs`, a real dock, note, Undo and close on throwaway sessions. Not checked: the real iPhone.
+- Seen, not changed: the older Map page's x does not close a tab with a running agent on cmux 2.0 (it sends no --force); with the server down at first load, a narrow Branches window shows an empty message.
+- Waits on Robert: a yes on the playable version. Then merge and restart 7717.
