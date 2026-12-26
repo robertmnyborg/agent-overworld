@@ -22,12 +22,10 @@ Work view (default, `w` toggles to the tab map): tabs map to work items (`~/.ove
 
 Groups: sections follow cmux's native workspace groups (the sidebar folders). Drag a workspace header onto a section to regroup it.
 
-Folders and parking: the server keeps the folders in `FOLDERS` (`server.py`: Peek eng, Discover, Sales, Insights, Harness, Content, Career, Parked) and recreates any that cmux deletes when its last workspace leaves. Every 10 minutes a workspace with no Claude turn in 5 days moves to Parked, and back to its folder (remembered in `~/.overworld/parked.json`) after a new turn. A Scratch tab idle 2 days becomes its own workspace in Parked. Selected workspaces, ones with an unread notification, Overworld and Scratch are never parked. Captures file into an area folder and never create folders. To change the folders, edit `FOLDERS` and restart the server.
+Folders and parking: the server keeps the folders listed in `~/.overworld/settings.json` (default: Work, Tooling, Personal), plus Parked, and recreates any that cmux deletes when its last workspace leaves. Every 10 minutes a workspace with no Claude turn in 5 days moves to Parked, and back to its folder (remembered in `~/.overworld/parked.json`) after a new turn. A Scratch tab idle 2 days becomes its own workspace in Parked. Selected workspaces, ones with an unread notification, Overworld and Scratch are never parked. Captures file into an area folder and never create folders. To set your own, write `{"folders": ["Work", "Home"], "slack_domain": "yourteam"}` to that file and restart the server. `slack_domain` makes Slack threads on a work item clickable.
 
 Shortcuts: ⌘1 opens the Overworld (it stays pinned in slot 1). ⌘⇧1 goes back to your last tab, via this line in `~/.config/cmux/cmux.json`:
 
 ```jsonc
 "shortcuts": { "bindings": { "focusHistoryBack": "cmd+shift+1", "newWorkspaceGroup": "cmd+shift+g", "groupSelectedWorkspaces": "cmd+ctrl+g" } }
 ```
-
-History and design notes live in `CONTEXT.md` and `BUILD-SHEET.md`.

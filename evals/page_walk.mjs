@@ -35,15 +35,15 @@ async function tab(name, w, h, phone, path, body) {
   } catch (e) { check(false, `${name}: finished`, e.message); } finally { await fetch(`${CDP}/json/close/${target.id}`); ws.close(); }
 }
 // the longest note the rules allow, and then some
-const LONG = { goal: "Get the Desk and Parley pull requests reviewed, approved, merged and switched on so that Parley can read Desk from production", state: "open", left: "Tony has to review both pull requests, set up sign-in for the production service and follow the switch-on steps from Monday" };
-const DONE = { goal: "Find the usual yearly value of a Discover deal", state: "done", proof: "A new Discover deal is worth about $10K a year.", unchecked: "full-year value of pilots", left: "" };
+const LONG = { goal: "Get the search and billing pull requests reviewed, approved, merged and switched on so that search can read billing in production", state: "open", left: "Sam has to review both pull requests, set up sign-in for the production service and follow the switch-on steps from Monday" };
+const DONE = { goal: "Find the usual yearly cost of a hosting plan", state: "done", proof: "A new plan costs about $100 a year.", unchecked: "full-year cost of trials", left: "" };
 const press = (box, label) => `[...document.querySelectorAll("${box} .btn")].find(b => b.textContent === "${label}")`;
 const inside = box => `[...document.querySelectorAll("${box}, ${box} .btn")].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }) && [...document.querySelectorAll("${box} .btn, ${box} p")].every(e => e.getBoundingClientRect().bottom <= document.querySelector("${box}").getBoundingClientRect().bottom)`;
 async function closing(t, box, id) { // the note, then Close on a quiet session and on one that is working
   const say = async (g, want) => { await t.run(`__goal = ${JSON.stringify(g)}; look("${id}")`); await t.until(`document.querySelector("${box} .stand").textContent.includes(${JSON.stringify(want)})`, want); };
   const node = `data.nodes.get("${id}")`, calm = `(n => { n.state = "quiet"; n.stopped = false; n.s.needs = false; n.s.status = "idle"; n.s.turn_role = "assistant"; n.s.subagents = []; n.kids = []; })(${node}); draw(true)`;
   const high = await t.run(`document.querySelector("${box}").offsetHeight`);
-  await t.run(calm); await say(LONG, "Not done. Tony"); t.ok(await t.run(inside(box)), "a long goal and verdict stay inside the note"); await t.shot(t.name + "-note-open");
+  await t.run(calm); await say(LONG, "Not done. Sam"); t.ok(await t.run(inside(box)), "a long goal and verdict stay inside the note"); await t.shot(t.name + "-note-open");
   await t.run(calm); await say(DONE, "Done. Not checked: full-year"); t.ok(await t.run(`document.querySelector("${box}").offsetHeight`) === high, "the note keeps its height"); await t.shot(t.name + "-note-done");
   await t.run(calm); await say({ goal: "", state: "unsure", left: "it has not replied to anything yet" }, "Can't tell. It has not");
   await t.run(calm + `; ${node}.s.status = "working"; draw(true)`); await t.run(`${press(box, "Close")}.click()`);
