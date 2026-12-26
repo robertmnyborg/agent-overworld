@@ -21,7 +21,7 @@ async function tab(name, w, h, phone, path, body) {
   const send = (method, params = {}) => new Promise(r => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
   const run = async e => { const r = await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value; };
   const until = async (e, what) => { for (let n = 0; n < 75; n++) { if (await run(e)) return; await sleep(200); } throw new Error("never: " + what); };
-  const size = (w, h) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+  const size = (w, h) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone, screenWidth: phone || w < 560 ? w : 1720, screenHeight: phone || w < 560 ? h : 1000 });
   const click = async sel => { const p = await run(`(() => { const r = (${sel}).getBoundingClientRect(); return { x: r.x + Math.min(60, r.width / 2), y: r.y + r.height / 2 }; })()`); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
   const shot = async n => { if (DIR) writeFileSync(`${DIR}/${n}.png`, Buffer.from((await send("Page.captureScreenshot")).result.data, "base64")); };
   const key = async (k, code = 0) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, windowsVirtualKeyCode: code, ...(k.length === 1 && type === "keyDown" ? { text: k } : {}) }); };
@@ -68,6 +68,14 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   t.ok(Math.abs(await t.run(`$("map").scrollTop`) - at) < 60, "Back returns to the same place", await t.run(`$("map").scrollTop`) + " vs " + at);
   await t.run(`location.hash = "#s=term_" + "0".repeat(32)`); await t.until(`$("talk").textContent.includes("This tab is closed.") || $("talk").textContent.includes("Could not load")`, "a closed session says so");
 });
+// cmux's laptop button: the page runs in a browser on the Mac that calls itself a Mac, on a screen the size of the phone's
+const streamed = path => tab(`streamed ${path}`, 393, 645, false, path, async t => {
+  await t.run(`__dock = "${all[0].terminal}"`); await t.run(`tick()`); t.ok(await t.run(`$("beside").hidden && !beside()`), "a tab docked on the Mac does not show on the phone");
+  await t.click(rowAt(150, 500)); await t.until(`document.querySelectorAll("#talk > .msg.agent, #talk > .msg.you, .screen").length`, "the conversation");
+  t.ok(await t.run(`!$("side").hidden && !__posts.some(p => p[0] === "/api/dock")`), "a tap opens the session in the page and never moves a tab on the Mac");
+  t.ok(await t.run(`$("incmux").hidden`), "no link that would open on the Mac");
+  t.ok(await t.run(`pane.getBoundingClientRect().bottom <= innerHeight`), "the reply box is on the screen"); await t.shot("streamed" + path.replaceAll("/", "-"));
+});
 const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async t => {
   t.ok(await t.run(fits), "nothing runs off the side");
   await t.run(`move(null, "Trying", "Could not open it", async () => { throw new Error("no such tab"); })`); await sleep(100);
@@ -99,5 +107,5 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   t.ok(await t.run(`document.querySelector('li[data-id="${next}"] .q')?.textContent.startsWith("Until")`), "Tomorrow says so on the row");
   await t.run(`put["${next}"].until = Date.now() - 1`); await t.run(`tick()`); t.ok(await t.run(`data.nodes.get("${next}").state`) === "needs", "and it comes back when the time is up");
 });
-await Promise.all([threads(), phone(), mac(1190, 770), mac(1720, 1000)]);
+await Promise.all([threads(), phone(), streamed("/m"), streamed("/proto/branches.html"), mac(1190, 770), mac(1720, 1000)]);
 process.exit(bad ? 1 : 0);

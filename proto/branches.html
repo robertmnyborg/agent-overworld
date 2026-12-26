@@ -128,7 +128,9 @@ const get = async u => { const r = await fetch(u), j = await r.json(); if (!r.ok
 const post = async (u, b) => { const r = await fetch(u, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); };
 
 let pressing = false, lastAt = null, calmUntil = 0; // lastAt: the row to carry on from; calmUntil: a second press of the same button must not hit what slid under it
-const ON_PHONE = /iPhone|iPad/.test(navigator.userAgent);
+// OWN: the phone loaded this page itself. Otherwise cmux may run it in a browser on the Mac and stream the picture (its laptop button);
+// that browser calls itself a Mac, but its screen is the phone's.
+const OWN = /iPhone|iPad/.test(navigator.userAgent), ON_PHONE = OWN || Math.min(screen.width, screen.height) < 560;
 let docked = null, wide = false, hold = null; // wide: this window has been wide enough to put a tab beside the map; hold: where the clicked row was, while cmux makes room
 let data = null, only = false, answering = null, box = null, reading = null, drawn = "", plans = {}, held = null;
 // survives a reload of this tab, all by session: gone = question answered here, drafts = unsent text. put = put away here { key, label, until }, until the server says so too
@@ -417,7 +419,7 @@ function route() {
   if (!id && document.body.classList.contains("small")) $("map").scrollTop = route.top || 0; else if (!was) route.top = top;
   if (!id) return;
   const n = data?.nodes.get(id); $("side").querySelector(".top b").textContent = n ? n.name : "Closed session";
-  const link = $("incmux"); link.hidden = !(ON_PHONE && n); if (n) link.href = "cmux://tab/" + n.tab;
+  const link = $("incmux"); link.hidden = !(OWN && n); if (n) link.href = "cmux://tab/" + n.tab;
   pane.disabled = false; $("talk").dataset.last = ""; fillPane(id); $("talk").replaceChildren(el("p", "msg", "Loading the conversation")); talk(id);
 }
 function inline(box, text) {
@@ -493,7 +495,7 @@ addEventListener("keydown", e => {
 addEventListener("pointerdown", () => { pressing = true; }); for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => setTimeout(() => { pressing = false; }, 300));
 // Opening the keyboard slides the whole page up under cmux's top bar. While typing the page is held there and drawn below
 // that bar and above the keyboard; afterwards it goes back to rest, which is above 0, as 0 is under the bar.
-document.documentElement.classList.toggle("cmux", ON_PHONE && !/Safari\//.test(navigator.userAgent)); // Safari has its own bars
+document.documentElement.classList.toggle("cmux", OWN && !/Safari\//.test(navigator.userAgent)); // Safari has its own bars
 history.scrollRestoration = "manual";
 function settle() {
   const root = document.documentElement, at = document.activeElement, typing = at.matches("textarea,input");
@@ -515,6 +517,6 @@ async function tick() {
     redraw();
   } catch (e) { toast("Server unreachable: " + e.message + (data ? ". Showing the last data." : "")); }
 }
-post("/api/log", { event: "open", detail: ON_PHONE ? "phone" : "branches" }).catch(e => console.warn("open not logged", e));
+post("/api/log", { event: "open", detail: OWN ? "phone" : ON_PHONE ? "phone, streamed" : "branches" }).catch(e => console.warn("open not logged", e));
 tick().then(() => { if (location.hash) route(); listen(); }); setInterval(tick, 5000); setInterval(rewire, 3e4);
 </script></body></html>
