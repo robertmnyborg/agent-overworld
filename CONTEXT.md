@@ -608,3 +608,12 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-25: Phone page checked on Robert's real iPhone through iPhone Mirroring: layout, Sessions, Branches, scrolling, opening a session, and a typed reply answered by a throwaway session. That found one more bug, fixed: opening the reply box slid the header up behind cmux's top bar. Not checked: the on-screen keyboard (Mirroring only shows a hardware keyboard bar). Waits on Robert: tap Reply with the phone in hand, then merge PR #45.
 - 2026-12-25: PR #45 merged on Robert's word, given after being asked to check on the phone that the header and reply box stay visible above the on-screen keyboard. Nothing is waiting on Robert. Still not built: answering a menu or permission from the phone page.
 - How to check phone changes, in order: `evals/phone_walk.mjs`; `evals/cmux_webview/run.sh` (Mac copy of cmux's web view with its bars); then the real phone through iPhone Mirroring.
+
+## 2026-12-25 (design review of every screen; prototype, nothing live changed)
+- Robert asked why the Branches tab had so much empty space and whether the whole Overworld had been reviewed. Cause: the cmux tab made for his iPhone (`/m`) sits in the Overworld workspace beside the Mac's Branches tab, and `/m` has no wide layout.
+- Scored table and ranked fixes: `plans/design-review-2026-12-25.html` (37 of 62 tested interactions fail). Top two: `/m` Sessions says 1 needs him while Answer says 26; the `d` key on the List messages a session at once with no undo.
+- Prototype: `proto/one.html` on branch `proto/design-review`, one page for phone, half window and full window. Name opens the session beside the map (his 12-22 choice, kept); the question under it opens an answer box in place; sends wait 5 seconds with Undo and are refused if the session replied again. No ages on rows: he had them taken off the left rail as not useful.
+- Play it on the stubbed copy: `python3 evals/test_server.py 7722`, then `/proto/one.html`. Sends and docking do nothing there.
+- `view-log.jsonl` has no `verb` row: no answer from the shared answer panel is on record. Watch this after any launch.
+- Not checked: cmux's own browser engine, the real iPhone, real docking. `/m`'s fixes for cmux's bars must be carried over if this page replaces it.
+- Waits on Robert: whether this page replaces `/m` and Branches.
