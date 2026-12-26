@@ -636,3 +636,4 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Measured 2026-12-25: 19 to 35 open questions over 7 days, a median of 6 under a day old (max 19); about 130 messages between sessions in 14 days.
 - The first prototype, on the old page, is on branch `proto/branch-motion`.
 - Not seen live: a message between two open sessions (staged and unit-tested only).
+- 2026-12-26: PR #48 is open, not merged. Second-model review: 5 bugs fixed, 2 findings dropped. Playable copy on 7719 (`~/.overworld/branch-motion-demo.py`, clicks do nothing). Waits on Robert: yes to the still ring for questions over a day old, or a slow pulse instead. Then merge, restart the server on 7717, stop the copy and delete its script.
