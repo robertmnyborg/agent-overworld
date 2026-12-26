@@ -98,7 +98,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:
 #side form{display:flex;gap:8px;padding:8px 14px calc(8px + var(--foot));border-top:1px solid var(--line);align-items:flex-end}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:5;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);padding:9px 10px 9px 16px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px}
 body:not(.small) #toast{left:auto;right:12px;top:6px;bottom:auto;transform:none;max-width:min(620px,calc(100vw - 420px));height:36px;padding:0 6px 0 14px}body:not(.small) #toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#toast button{flex:none}
-.small #toast{bottom:calc(16px + var(--bar) + var(--foot))}.small.reading #toast{bottom:calc(76px + var(--bar) + var(--foot))}
+/* on a phone it hangs from the page, which ends above cmux's address row: fixed to the screen, it slid under that row once a keyboard had been up */
+.small{position:relative}.small #toast{--up:0px;position:absolute;bottom:calc(16px + var(--up) + var(--foot))}.small.reading #toast{--up:60px}
+.typing .small #toast{bottom:calc(16px + var(--up) + var(--bar))}
+.cmux .small #toast{left:16px;transform:none;width:calc(100vw - 84px)} /* cmux's laptop button floats in that corner: a tap on Undo hit it and moved the tab to the Mac */
 #toast button{padding:5px 10px;border-radius:7px;font-weight:650;border:1px solid currentColor}
 .small{--row:44px;--q:19px}.small .row .nm{font-size:15px}.small .q{line-height:19px;margin-top:-8px;margin-bottom:6px;padding-bottom:0;min-height:44px}
 .small .btn,.small textarea{min-height:44px}.small textarea{font-size:16px}.small .seg button{height:40px}.small #keys{display:none}
@@ -506,7 +509,7 @@ function settle() {
   if (!typing) { root.style.removeProperty("--bar"); return scrollTo(0, -500); }
   const soft = visualViewport.height < root.clientHeight - 100; // else a hardware keyboard: only its bar shows, uncounted
   root.style.setProperty("--tall", visualViewport.height + "px"); root.style.setProperty("--bar", soft ? "60px" : "124px");
-  scrollTo(0, 1); if ($("map").contains(at)) at.scrollIntoView({ block: "nearest" });
+  scrollTo(0, 1); if ($("map").contains(at)) for (const x of [at.closest(".ans"), at]) x?.scrollIntoView({ block: "nearest" }); // the card with its Send row, and never without the reply box
 }
 if (document.documentElement.matches(".cmux")) {
   let t; const soon = () => { clearTimeout(t); t = setTimeout(settle, 250); };
