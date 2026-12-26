@@ -1,4 +1,48 @@
-[{"name":"new1","wait":3,"js":"document.getElementById('v-branches').click(); return 1"},
-{"offset":90,"js":"return 'pushed up 90, then left alone'","settle":1.2},
-{"js":"[...document.querySelectorAll('#trees a')][0].click(); return 2","settle":2},
-{"offset":0,"js":"document.querySelector('a.back').click(); return 'pushed to 0, then back'","settle":1.2}]
+[
+{
+"name": "new1",
+"wait": 4,
+"js": "return document.querySelectorAll('.row').length"
+},
+{
+"offset": 90,
+"js": "return 'pushed up 90, then left alone'",
+"settle": 1.2,
+"name": "pushed"
+},
+{
+"js": "[...document.querySelectorAll('.row')][2].click(); return 'opened'",
+"settle": 3,
+"name": "session"
+},
+{
+"js": "$('talk').scrollTop = 1e6; return 'end'",
+"settle": 1,
+"name": "session-end"
+},
+{
+"js": "pane.focus(); return document.documentElement.className",
+"settle": 1.5,
+"name": "typing"
+},
+{
+"js": "pane.blur(); return 'blur'",
+"settle": 1.2
+},
+{
+"offset": 0,
+"js": "$('back').click(); return 'pushed to 0, then back'",
+"settle": 1.2,
+"name": "back"
+},
+{
+"js": "$('map').scrollTop = 1e6; return 'bottom'",
+"settle": 1,
+"name": "bottom"
+},
+{
+"js": "const q=needing().filter(n=>!n.stopped&&!n.s.exited)[0]; if(q) answer(q.id); return q?.name",
+"settle": 1.5,
+"name": "answer"
+}
+]

@@ -1,0 +1,31 @@
+"""python3 evals/test_send_guard.py: a reply is refused when the session has replied again since the question was read, and only then."""
+import json, os, sys, threading, urllib.error, urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import server  # noqa: E402
+
+pasted = []
+server.agent_sessions = lambda: {"term_a": {"full": "Older text. Ship it? \U0001F680 yes or no", "pid": os.getpid()}, "term_b": {"full": "", "pid": os.getpid()}}
+server.alive = lambda pid: True
+server.subprocess = SimpleNamespace(**{**vars(server.subprocess), "run": lambda *a, **k: pasted.append(k["input"]) or SimpleNamespace(returncode=0, stderr="")})
+httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+
+def send(surface, **extra):
+    body = json.dumps({"workspace": "ws", "surface": surface, "text": "yes", **extra}).encode()
+    try:
+        return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}/api/send", body)).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+assert send("term_a", ask="Ship it? \U0001F680 yes or no") == 200
+assert send("term_a", ask="Which colour?") == 409, "it replied again"
+assert send("term_a") == 200, "pages that send no question still work"
+assert send("term_b", ask="read off the screen") == 200, "no transcript to compare with"
+assert pasted == ["yes"] * 3, pasted
+print("ok")

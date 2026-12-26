@@ -607,7 +607,7 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - 2026-12-25: Robert's phone loads `/m` itself now (not streamed). cmux insets the page under its own bars (top 117, bottom 90 points on this phone), which doubled the header's top space and hid the reply box and, at the end of a conversation, the header. Now the page is still and only `#page` scrolls, sized between those bars. Reproduced and checked in a Mac Catalyst copy of cmux's web view with the same insets; the keyboard and the real phone are not checked. Waits on Robert: a look on the phone, then merge PR #45.
 - 2026-12-25: Phone page checked on Robert's real iPhone through iPhone Mirroring: layout, Sessions, Branches, scrolling, opening a session, and a typed reply answered by a throwaway session. That found one more bug, fixed: opening the reply box slid the header up behind cmux's top bar. Not checked: the on-screen keyboard (Mirroring only shows a hardware keyboard bar). Waits on Robert: tap Reply with the phone in hand, then merge PR #45.
 - 2026-12-25: PR #45 merged on Robert's word, given after being asked to check on the phone that the header and reply box stay visible above the on-screen keyboard. Nothing is waiting on Robert. Still not built: answering a menu or permission from the phone page.
-- How to check phone changes, in order: `evals/phone_walk.mjs`; `evals/cmux_webview/run.sh` (Mac copy of cmux's web view with its bars); then the real phone through iPhone Mirroring.
+- How to check phone changes, in order: `evals/page_walk.mjs` (was `phone_walk.mjs`); `evals/cmux_webview/run.sh` (Mac copy of cmux's web view with its bars); then the real phone through iPhone Mirroring.
 
 ## 2026-12-25 (design review of every screen; prototype, nothing live changed)
 - Robert asked why the Branches tab had so much empty space and whether the whole Overworld had been reviewed. Cause: the cmux tab made for his iPhone (`/m`) sits in the Overworld workspace beside the Mac's Branches tab, and `/m` has no wide layout.
@@ -618,3 +618,11 @@ State: spinoff.sh now aborts when `cmux identify` returns caller null (happens a
 - Not checked: cmux's own browser engine, the real iPhone, real docking. `/m`'s fixes for cmux's bars must be carried over if this page replaces it.
 - Waits on Robert: whether this page replaces `/m` and Branches.
 - Independent user tests of `proto/one.html` (6 runs; the third and the last passed) found bugs the scripted checks missed: `z` leaking into the draft, undo cancelling an earlier Tomorrow, a second send losing its Undo. All fixed. Left as is: folders regroup when the column count changes, tables show as raw text, a put-away question is hidden in the Needs you view.
+
+## 2026-12-26 (one page replaces the phone page and Branches)
+- Robert's pick: "replace both". `proto/branches.html` is now that page; `/m` serves the same file. `mobile.html`, the old Branches map and `proto/one.html` are gone.
+- On the Mac a click docks the real tab beside the map, with Send back and Go to session in a strip. On a phone, or in a window never wider than 560 px, the session opens inside the page. The phone fixes for cmux's bars were carried over.
+- New on the server: `/api/send` takes `ask`, the question being answered, and refuses if the session has replied again. A docked session keeps its place in `/api/rail` and `/api/state`, also when cmux closed its workspace because it was the only tab.
+- Leaving the app or closing the page within the 5 seconds sends the reply at once: a phone stops the page's clock.
+- Checked: `evals/page_walk.mjs`, `evals/cmux_webview/run.sh`, and a real dock, reply and send back on a throwaway session. Not checked: Robert's real iPhone.
+- Branch `proto/branch-motion` was drawn on the old Branches page and has to be redone on this one.

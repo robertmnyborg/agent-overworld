@@ -40,4 +40,16 @@ assert [(s["tab"], s["name"], s["role"], s["state"]) for s in rows] == [
 assert [s["tab"] for s in got["waiting"]] == ["tab_9", "tab_5", "tab_7"], got["waiting"]  # input first, then oldest
 own = {t["content_id"]: t["id"] for t in snap["tabs"]}
 assert all(own[s["terminal"]] == s["tab"] for s in rows + got["waiting"])
+
+# a session shown beside the map keeps its place: in a workspace that is still there, and in one cmux closed because it was the only tab
+def beside(home, spaces, **extra):
+    moved = {**snap, "tabs": [{**t, "pane_id": "pane_1"} if t["content_id"] == "term_5x" else t for t in snap["tabs"]]}
+    dock = {"surface": "term_5x", "home_ws": home, "home_ws_title": "W2", "home_index": 1, **extra}
+    return build(moved, spaces, [{"id": "grp_a", "name": "Area", "collapsed": True}], NOW, dock)["tree"]
+
+
+kept = beside("ws_2", spaces)[0]["workspaces"]
+assert [[s["terminal"] for s in w["sessions"]] for w in kept if w["id"] == "ws_2"] == [["term_4x", "term_5x", "term_6x"]], kept
+closed = beside("ws_9", spaces, home_folder="grp_a", home_pos=2)[0]["workspaces"]
+assert [(w["id"], [s["terminal"] for s in w["sessions"]]) for w in closed] == [("ws_9", ["term_5x"]), ("ws_2", ["term_4x", "term_6x"])], closed
 print("ok")
