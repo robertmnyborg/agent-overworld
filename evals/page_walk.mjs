@@ -57,6 +57,7 @@ const phone = () => tab("phone", 390, 844, true, "/m", async t => {
   t.ok(await t.run(`!__posts.some(p => p[0] === "/api/dock")`), "a tap never moves a tab on the Mac");
   t.ok(await t.run(`$("incmux").href.startsWith("cmux://tab/")`), "it offers the real tab in the app");
   await t.shot("phone-session");
+  await t.size(390, 500); await sleep(400); t.ok(await t.run(`$("talk").scrollHeight - $("talk").scrollTop - $("talk").clientHeight < 4`), "the newest message stays in view when the keyboard opens"); await t.size(390, 844); await sleep(300);
   await t.click(`pane`); await t.type("walk test reply"); await t.click(`paneGo`); await sleep(200);
   t.ok(await t.run(`!!document.querySelector(".msg.you.sending") && !__posts.some(p => p[0] === "/api/send")`), "a reply shows at once and waits for Undo");
   await sleep(3500); t.ok(await t.run(`!!document.querySelector(".msg.you.sending")`), "it stays through a refresh");
@@ -105,7 +106,7 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   const next = await t.run(`document.querySelector("li.needs")?.dataset.id`); if (!next) return;
   await t.run(`answer("${next}"); [...document.querySelectorAll(".ans .btn")].find(b => b.textContent === "Tomorrow")?.click()`); await sleep(300);
   t.ok(await t.run(`document.querySelector('li[data-id="${next}"] .q')?.textContent.startsWith("Until")`), "Tomorrow says so on the row");
-  await t.run(`put["${next}"].until = Date.now() - 1`); await t.run(`tick()`); t.ok(await t.run(`data.nodes.get("${next}").state`) === "needs", "and it comes back when the time is up");
+  await t.run(`put["${next}"].until = Date.now() - 1`); await t.until(`data.nodes.get("${next}").state === "needs"`, "a question put off until tomorrow comes back when the time is up"); // the next refresh, 5 s at most
 });
 await Promise.all([threads(), phone(), streamed("/m"), streamed("/proto/branches.html"), mac(1190, 770), mac(1720, 1000)]);
 process.exit(bad ? 1 : 0);

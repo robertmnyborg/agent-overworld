@@ -16,7 +16,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 html{--top:0px;--bar:0px;--foot:env(safe-area-inset-bottom)}
 html.cmux{height:100%;overflow:hidden;--top:env(safe-area-inset-top);--bar:calc(56px + env(safe-area-inset-bottom));--foot:0px}
 body{height:calc(100dvh - var(--top) - var(--bar));display:flex;flex-direction:column}
-.typing body{height:var(--tall);padding:var(--top) 0 var(--bar)}
+.typing body{height:var(--tall);padding:calc(var(--top) + 6px) 0 var(--bar)}
 header{flex:none;height:48px;display:flex;align-items:center;gap:6px 14px;padding:0 16px;border-bottom:1px solid var(--line);white-space:nowrap}
 header h1{font-size:15px;margin:0;font-weight:650}
 .seg{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--chip)}
@@ -497,6 +497,9 @@ addEventListener("pointerdown", () => { pressing = true; }); for (const e of ["p
 // that bar and above the keyboard; afterwards it goes back to rest, which is above 0, as 0 is under the bar.
 document.documentElement.classList.toggle("cmux", OWN && !/Safari\//.test(navigator.userAgent)); // Safari has its own bars
 history.scrollRestoration = "manual";
+let atEnd = true, tall = 0; // the newest message stays in view when the keyboard takes part of the screen; WebKit also scrolls by itself while it resizes, which is not you scrolling
+$("talk").addEventListener("scroll", () => { const t = $("talk"); if (t.clientHeight === tall) atEnd = t.scrollHeight - t.scrollTop - tall < 40; });
+new ResizeObserver(() => { const t = $("talk"); tall = t.clientHeight; if (atEnd) t.scrollTop = t.scrollHeight; }).observe($("talk"));
 function settle() {
   const root = document.documentElement, at = document.activeElement, typing = at.matches("textarea,input");
   root.classList.toggle("typing", typing);
