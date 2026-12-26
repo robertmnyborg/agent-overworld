@@ -193,11 +193,13 @@ def dock(surface):
         ws, pane, n = at
         if ws["title"] == "Overworld":
             raise RuntimeError("that tab is already in the Overworld workspace")
+        listed = next((w for w in rail.listing("workspace", "list") if w["id"] == ws["id"]), {})  # cmux closes the workspace if this is its only tab
         checked_cmux("move-surface", "--surface", surface, "--workspace", ow["ref"], "--focus", "false")
         _settle(surface, True)
         checked_cmux("split-off", "--surface", surface, "right", "--workspace", ow["ref"], "--focus", "false")
         tmp = DOCK.with_suffix(".tmp")  # atomic: the 3s map refresh reads this file concurrently
-        tmp.write_text(json.dumps({"surface": surface, "home_ws": ws["id"], "home_ws_title": ws["title"], "home_pane": pane["id"], "home_index": n, "home_group": ws.get("group"), "at": time.time()}))
+        tmp.write_text(json.dumps({"surface": surface, "home_ws": ws["id"], "home_ws_title": ws["title"], "home_pane": pane["id"], "home_index": n, "home_group": ws.get("group"),
+                                   "home_folder": listed.get("group_id"), "home_pos": listed.get("sidebar_position"), "at": time.time()}))
         tmp.replace(DOCK)
         print(f"{time.strftime('%H:%M:%S')} docked {at[1]['surfaces'][n]['title']!r} from {ws['title']}", flush=True)
         cmux("focus-panel", "--panel", surface, "--workspace", ow["ref"])
@@ -1406,6 +1408,10 @@ def state():
             finally:
                 _dock_lock.release()
         dk = None
+    if home and not any(ws["id"] == dk["home_ws"] for window in tree["windows"] for ws in window["workspaces"]):
+        # it was that workspace's only tab, so cmux closed the workspace; undock makes it again
+        tree["windows"][0]["workspaces"].append({"id": dk["home_ws"], "ref": dk["home_ws"], "title": dk["home_ws_title"], "panes": []})
+        group_of[dk["home_ws"]] = dk.get("home_group")
     for window in tree["windows"]:
         for ws in window["workspaces"]:
             if ws["title"] == "Overworld" or ws["ref"] in anchors:
@@ -3044,7 +3050,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, st)
         elif self.path == "/api/rail":
             try:
-                self._send(200, rail.read())
+                self._send(200, rail.read(docked()))
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
                 print(f"{time.strftime('%H:%M:%S')} rail failed: {e!r}"[:400], flush=True)
                 self._send(502, {"error": f"cmux did not answer: {e}"[:300]})
@@ -3109,8 +3115,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/rings":
             self._send(200, (HERE / "proto" / "rings.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/m", "/m/"):
-            # phone view: the left rail with links into the cmux app, and the your-turn queue with answer chips
-            self._send(200, (HERE / "mobile.html").read_bytes(), "text/html; charset=utf-8")
+            # the same page as Branches; on a phone it opens sessions inside the page
+            self._send(200, (HERE / "proto" / "branches.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path in ("/classic", "/index.html"):
             self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         else:
@@ -3173,6 +3179,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/send":
             # Bracketed paste + Enter, so multi-line text arrives as one message. Errors go back to the page.
             sess = agent_sessions().get(body["surface"])
+            ask, full = body.get("ask"), (sess or {}).get("full")
+            whole = ask and len(ask.encode("utf-16-le")) // 2 < 399  # the page sends the last 400 UTF-16 units; anything shorter is the whole reply
+            if ask and full and (full != ask if whole else not full.endswith(ask)):
+                return self._send(409, {"error": "it has replied again since"})
             if sess and not alive(sess["pid"]):  # its agent exited: the paste would run as a shell command
                 return self._send(409, {"error": "This session's agent has exited, so the reply would run as a shell command. Open the tab and resume it first."})
             out = subprocess.run([CMUX, "paste", "--workspace", body["workspace"], "--surface", body["surface"], "--submit", "-"],

@@ -28,7 +28,12 @@ def session_state(agent, unread, now_ms):
     return "turn" if agent["state"] == "done" or unread else "idle"
 
 
-def build(snap, spaces, groups, now_ms):
+def build(snap, spaces, groups, now_ms, dock=None):
+    """dock: the session shown beside the map (server.py), which still belongs to the workspace it came from."""
+    if dock and not any(w["id"] == dock["home_ws"] for w in spaces):  # its only tab left, so cmux closed it; it comes back with the tab
+        at = dock.get("home_pos")
+        spaces = [*spaces, {"id": dock["home_ws"], "name": dock["home_ws_title"], "group_id": dock.get("home_folder"), "extra": {},
+                            "index": 1e6, "sidebar_position": None if at is None else at - 0.5}]
     agent_at = {a["terminal_id"]: a for a in snap["agents"] if a.get("terminal_id")}
     unread = {n["terminal_id"] for n in snap["notifications"] if n["unread"] and n.get("terminal_id")}
     ws_of_screen = {s["id"]: s["workspace_id"] for s in snap["screens"]}
@@ -37,13 +42,17 @@ def build(snap, spaces, groups, now_ms):
                     key=lambda w: w["index"] if w["sidebar_position"] is None else w["sidebar_position"])
     sessions = {w["id"]: [] for w in spaces}
     names = {w["id"]: w["name"] for w in spaces}
-    for t in sorted(snap["tabs"], key=lambda t: t["index"]):
+    # the docked tab goes in last, once the tabs before it are there
+    for t in sorted(snap["tabs"], key=lambda t: (bool(dock) and t["content_id"] == dock["surface"], t["index"])):
         ws, agent = ws_of_pane[t["pane_id"]], agent_at.get(t["content_id"])
+        beside = dock and t["content_id"] == dock["surface"]
+        if beside:
+            ws = dock["home_ws"]
         if ws not in sessions or not agent:
             continue
         raw = STATUS_MARK.sub("", t["name"] if t["name"] and t["name"] != "~" else names[ws]).strip()
         role = ROLE.match(raw)
-        sessions[ws].append({"tab": t["id"], "terminal": t["content_id"], "ws_name": names[ws],
+        sessions[ws].insert(dock["home_index"] if beside else len(sessions[ws]), {"tab": t["id"], "terminal": t["content_id"], "ws_name": names[ws],
                              "agent": (agent.get("extra") or {}).get("agent"),
                              "name": re.sub("^(MAIN:|\U0001F9F5|\u2705)\\s*", "", raw),
                              "role": ROLES[role.group()] if role else None,
@@ -65,5 +74,5 @@ def build(snap, spaces, groups, now_ms):
     return {"waiting": waiting, "tree": tree}
 
 
-def read():
-    return build(cmux2.snapshot(), listing("workspace", "list"), listing("workspace", "group", "list"), time.time() * 1000)
+def read(dock=None):
+    return build(cmux2.snapshot(), listing("workspace", "list"), listing("workspace", "group", "list"), time.time() * 1000, dock)
