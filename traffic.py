@@ -14,7 +14,7 @@ RECENT = 600  # seconds a message between sessions stays on the map, so the firs
 TAIL = 1_000_000  # bytes read at most per session and look
 EVERY = 0.5  # seconds between looks, however many pages ask
 
-PEER = re.compile(r'Another Claude session sent a message:\s*<cross-session-message from="uds:[^"]*?(\d+)\.sock"')
+PEER = re.compile(r'(?:Another Claude session sent a message:\s*)?<cross-session-message from="uds:[^"]*?(\d+)\.sock"')
 AGENT = re.compile(r"(?:<task-notification>.{0,300}?)?\[cmux agent message\] from (Spin-off: )?([^\n]+)", re.S)
 
 _lock = threading.Lock()
@@ -46,6 +46,9 @@ def sender(text, sessions, roles):
 
 def events_of(e, tab, sessions, roles):
     """The events in one transcript record."""
+    queued = e.get("attachment") or {}
+    if e.get("type") == "attachment" and queued.get("type") == "queued_command":  # arrived while the session was working
+        e = {**e, "type": "user", "message": {"content": queued["prompt"]}, "origin": queued.get("origin"), "isMeta": queued.get("isMeta")}
     if e.get("type") not in ("user", "assistant") or not e.get("timestamp") or e.get("isSidechain"):
         return []
     at = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
