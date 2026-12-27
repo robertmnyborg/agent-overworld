@@ -51,19 +51,21 @@ function render(s){let h='',list='';const end=()=>{if(list){h+=`</${list}>`;list
   if(m){const k=m[1]?'ul':'ol';if(list!==k){end();h+=`<${k}>`;list=k}h+=`<li>${inline(m[2])}</li>`}else if(l.trim()){end();h+=`<p>${inline(l.replace(/^#+\s*/,''))}</p>`}}
  end();return h}
 function addText(s){raw+=s;cur.classList.remove('wait');cur.innerHTML=render(raw)}
-function done(err){busy=false;$('s').disabled=false;if(err){if(!cur)newAnswer();cur.className='a err';cur.textContent=err}else{$('copy').hidden=$('tab').hidden=false}}
+function done(err,full){busy=false;$('s').disabled=false;if(full){raw=full;cur.classList.remove('wait');cur.innerHTML=render(raw)}if(err){if(!cur||raw)newAnswer();cur.className='a err';cur.textContent=err}else{$('copy').hidden=$('tab').hidden=false}}
+// Lua reports what really went along: a picture that failed is not in the list.
+function sentWith(kinds){const c=document.createElement('div');c.className='chip none';c.textContent=kinds?'Sent with: '+kinds:'Nothing attached'+(init.blocked?': '+init.blocked:'')+'.';att.replaceChildren(c)}
 function newAnswer(){cur=document.createElement('div');cur.className='a wait';cur.textContent='Thinking…';$('log').append(cur)}
-function send(){const text=t.value.trim()||(document.body.classList.contains('sent')?'':t.placeholder);if(busy||!text)return;busy=true;$('s').disabled=true;raw='';
+function send(){const text=t.value.trim()||(document.body.classList.contains('sent')?'':t.placeholder);if(busy||!text)return;busy=true;$('s').disabled=true;raw='';$('copy').hidden=true;
  const q=document.createElement('p');q.className='q';q.textContent=text;$('log').append(q);newAnswer();q.scrollIntoView();
  if(!document.body.classList.contains('sent')){document.body.classList.add('sent');
-  const kept=[on.window&&'window title',on.page&&'page address',on.sel&&'selected text',on.shot&&'picture'].filter(Boolean);
-  att.replaceChildren();if(kept.length||init.blocked){const c=document.createElement('div');c.className='chip none';c.textContent=kept.length?'Sent with: '+kept.join(', '):'Nothing attached: '+init.blocked+'.';att.append(c)}}
+  att.replaceChildren()}
  t.value='';t.placeholder='Ask a follow-up';msg({a:'send',text,window:on.window,page:on.page,sel:on.sel,shot:on.shot})}
 $('s').onclick=send;$('close').onclick=()=>msg({a:'close'});$('tab').onclick=()=>msg({a:'tab'});
 $('copy').onclick=()=>{msg({a:'copy',text:raw});$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy',1200)};
 addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();msg({a:'close'})}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target===t){e.preventDefault();send()}});
 let drag=null,raf=0;const start=k=>e=>{if(e.target.closest('button'))return;drag={k,x:e.screenX,y:e.screenY};msg({a:'grab'});e.preventDefault()};
 $('head').addEventListener('mousedown',start('move'));$('grip').addEventListener('mousedown',start('size'));
-addEventListener('mousemove',e=>{if(!drag||raf)return;const dx=e.screenX-drag.x,dy=e.screenY-drag.y;raf=requestAnimationFrame(()=>{raf=0;if(drag)msg({a:drag.k,dx,dy})})});
-addEventListener('mouseup',()=>{if(drag){drag=null;msg({a:'drop'})}});t.focus();
+const drop=()=>{if(drag){drag=null;msg({a:'drop'})}};
+addEventListener('mousemove',e=>{if(drag&&!e.buttons)return drop();if(!drag||raf)return;const dx=e.screenX-drag.x,dy=e.screenY-drag.y;raf=requestAnimationFrame(()=>{raf=0;if(drag)msg({a:drag.k,dx,dy})})});
+addEventListener('mouseup',drop);t.focus();msg({a:'ready'});
 </script>

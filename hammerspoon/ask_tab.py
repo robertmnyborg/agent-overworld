@@ -3,7 +3,7 @@ Prints the bundle id of cmux, so the caller can bring it forward."""
 import json, os, re, subprocess, sys
 from pathlib import Path
 
-CMUX = os.environ.get("CMUX_BIN", str(Path.home() / "Projects/cmux-addons/bin/cmux-compat"))
+CMUX = os.environ.get("CMUX_BIN") or str(Path(__file__).resolve().parent.parent / "cmux-compat")
 
 
 def cmux(*args):

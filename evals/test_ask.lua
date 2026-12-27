@@ -16,6 +16,7 @@ local private = {
   {id = "org.mozilla.firefox", title = "a"}, {id = "com.apple.Safari", title = "a"}, {id = CH, title = "x - Google Chrome (Incognito)", url = "https://a.com"},
   {id = CH, title = "x - Google Chrome (Guest)", url = "https://a.com"}, {id = CH, title = "x"}, {id = CH, title = "x", url = "https://secure.chase.com/a"},
   {id = CH, title = "x", url = "https://www.firstbankofohio.com/"}, {id = CH, title = "x", url = "https://u@my.1password.com:443/"},
+  {id = CH, title = "x", url = "view-source:https://secure.chase.com/a"}, {id = CH, title = "x", url = "https://chase.com./"},
   {id = CH, title = "x", url = "chrome://password-manager/passwords"}, {id = "com.apple.Notes", nowin = true}}
 local open = {{id = CH, title = "x", url = "https://purchase.com/", sel = "hi"}, {id = CH, title = "x", url = "https://a.com/?next=chase.com"},
   {id = CH, title = "x", url = "https://notciti.com"}, {id = "com.apple.Notes", title = "n"}}
