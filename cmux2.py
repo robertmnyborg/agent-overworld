@@ -15,7 +15,7 @@ from pathlib import Path
 from tab_roles import icon_of, marked
 
 HOME = Path.home()
-COMPAT = os.environ.get("CMUX_BIN", str(HOME / "Projects/cmux-addons/bin/cmux-compat"))  # 0.65 commands on the 2.0 CLI
+COMPAT = os.environ.get("CMUX_BIN", str(Path(__file__).resolve().parent / "cmux-compat"))  # 0.65 commands on the 2.0 CLI
 CLI = "/Applications/cmux NIGHTLY.app/Contents/Resources/bin/cmux"
 DIR = Path(os.environ.get("OVERWORLD_CMUX_DIR", HOME / ".overworld" / "cmux2"))
 OLD = HOME / ".cmuxterm"

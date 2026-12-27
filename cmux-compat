@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""The cmux 0.65 commands the Overworld uses, translated to the cmux 2.0 CLI.
+
+Tab ids are 2.0 content ids (term_... / browser_...), workspace ids ws_..., folder ids grp_...; `ref` and `id` are the same.
+"current" names the tab or workspace this command runs in. An unknown command fails; nothing is guessed.
+CMUX_COMPAT_DRY=<file>: log every command that would change something to <file> instead of running it.
+"""
+import json, os, re, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from tab_roles import NAME, icon_of, marked, split, with_role  # noqa: E402  a spin-off's mark is its tab icon
+
+CLI = os.environ.get("CMUX_NEXT_CLI", "/Applications/cmux NIGHTLY.app/Contents/Resources/bin/cmux")
+DRY = os.environ.get("CMUX_COMPAT_DRY")
+SELF = os.environ.get("CMUX_TUI_TERMINAL_ID", "")
+KEYS = {"return": "enter", "esc": "escape"}
+
+
+class Fail(Exception):
+    pass
+
+
+def run(*args, stdin=None):
+    r = subprocess.run([CLI, *args], input=stdin, capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise Fail((r.stderr or r.stdout).strip() or f"cmux exited {r.returncode}")
+    return r.stdout
+
+
+def change(*args, stdin=None):
+    if DRY:
+        with open(DRY, "a") as f:
+            f.write(json.dumps({"would_run": args, "stdin": (stdin or "")[:200]}) + "\n")
+        return "{}"
+    return run(*args, stdin=stdin)
+
+
+def made(out):
+    return json.loads(out).get("value", {}) if out.strip() else {}
+
+
+def load():
+    """Workspaces in sidebar order (Home left out), each with panes and tabs in the 0.65 tree's shape."""
+    with ThreadPoolExecutor(2) as pool:
+        listing, snap = pool.map(lambda a: json.loads(run(*a)), (("workspace", "list", "--json"), ("session", "snapshot", "--json")))
+    titles = {t["id"]: t.get("title") or "" for t in snap["terminals"] + snap["browsers"]}
+    tabs, panes_of = {}, {}  # from the snapshot: `workspace list --tree` has no panes field for an empty workspace
+    for t in sorted(snap["tabs"], key=lambda t: t["index"]):
+        tabs.setdefault(t["pane_id"], []).append(t)
+    screen_ws = {x["id"]: x["workspace_id"] for x in snap["screens"]}
+    for p in snap["panes"]:
+        panes_of.setdefault(screen_ws[p["screen_id"]], []).append({**p, "tabs": tabs.get(p["id"], [])})
+    out = []
+    for w in listing:
+        if (w.get("extra") or {}).get("kind") == "home" or w["name"] == "Home" and w["index"] == 0:
+            continue
+        panes = [{"id": p["id"], "ref": p["id"], "screen": p["screen_id"], "focused": p["focused"], "surfaces": [
+            {"id": t["content_id"], "ref": t["content_id"], "tab": t["id"], "type": t["content_kind"], "named": bool(t["name"]),
+             "icon": icon_of(t), "title": marked(t["name"], icon_of(t)) or titles.get(t["content_id"], ""), "selected_in_pane": t["focused"], "focused": t["focused"] and p["focused"] and w["focused"]}
+            for t in p["tabs"]]} for p in panes_of.get(w["id"], [])]
+        out.append({"id": w["id"], "ref": w["id"], "title": w["name"], "pinned": bool(w.get("pinned")), "index": len(out),
+                    "selected": w["focused"], "group": w.get("group_id"), "panes": panes})
+    return out
+
+
+def ws_of(sel, all_ws):
+    if sel == "current":
+        return surface(SELF, all_ws)[0]
+    hit = next((w for w in all_ws if w["id"] == sel), None)
+    if not hit:
+        raise Fail(f"Workspace not found: {sel}")
+    return hit
+
+
+def surface(sel, all_ws):
+    sel = SELF if sel == "current" else sel
+    for w in all_ws:
+        for p in w["panes"]:
+            for i, s in enumerate(p["surfaces"]):
+                if sel and sel in (s["id"], s["tab"]):
+                    return w, p, s, i
+    raise Fail(f"Tab not found: {sel}")
+
+
+def move_tab(s, pane, index=None):
+    ws, p = pane
+    change("tab", s["tab"], "move", "--workspace", ws["id"], "--screen", p["screen"], "--pane", p["id"],
+           "--index", str(len(p["surfaces"]) if index is None else index))
+
+
+def to_new_workspace(s, title):
+    """2.0 has no targeted "tab to new workspace": make one, move the tab in, close its starting shell."""
+    v = made(change("workspace", "create", "--name", title, "--json"))
+    if DRY:
+        return "ws_dry", "pane_dry"
+    change("tab", s["tab"], "move", "--workspace", v["workspace_id"], "--screen", v["screen_id"], "--pane", v["pane_id"], "--index", "0")
+    change("tab", v["tab_id"], "close")
+    return v["workspace_id"], v["pane_id"]
+
+
+def type_command(term, text):
+    if DRY:
+        return change("terminal", term, "send", "--text", "-", stdin=text)
+    run("terminal", term, "wait", "--until", "prompt", "--timeout", "8s")
+    change("terminal", term, "send", "--wait", "none", "--text", "-", stdin=text)
+
+
+def opts(args):
+    """0.65 flags -> ({flag: value}, positionals). `--` ends the flags."""
+    flags, pos, bare = {}, [], {"json", "submit", "force", "all", "remove-generated-anchor"}
+    it = iter(args)
+    for a in it:
+        if a == "--":
+            pos += list(it)
+        elif a.startswith("--") and len(a) > 2:
+            flags[a[2:]] = True if a[2:] in bare else next(it, None)
+        else:
+            pos.append(a)
+    return flags, pos
+
+
+def busy(term):
+    """Something other than a plain shell runs in this terminal."""
+    p = json.loads(run("terminal", term, "process", "show", "--json"))
+    return bool(p.get("children")) or os.path.basename(p.get("foreground_executable") or "zsh") not in ("zsh", "bash", "sh")
+
+
+def group_json(all_ws):
+    out = []
+    for g in json.loads(run("workspace", "group", "list", "--json")):
+        members = [w["id"] for w in all_ws if w["group"] == g["id"]]
+        out.append({"ref": g["id"], "id": g["id"], "name": g["name"], "member_workspace_refs": members, "member_count": len(members),
+                    "anchor_workspace_ref": None, "anchor_workspace_is_generated": False})  # 2.0 folders have no header workspace
+    return out
+
+
+def main(argv):
+    f, pos = opts(argv)
+    if not pos:
+        sys.exit(__doc__)
+    cmd, pos = pos[0], pos[1:]
+    if cmd == "ping":
+        return "PONG" if "true" in run("ping") else ""
+    if cmd == "notify":
+        return change("notify", "--surface", f["surface"], "--title", f["title"], "--body", f.get("body") or "")
+    if cmd == "agent" and pos[:1] == ["message"]:
+        return change("agent", "message", pos[1], "--from", f["from"], "--json", "--", " ".join(pos[2:]))
+    if cmd == "read-screen":
+        return run("terminal", f["surface"], "screen", "read", *(["--lines", f["lines"]] if f.get("lines") else []))
+    if cmd == "send":
+        return change("terminal", f["surface"], "write", "--text", pos[0])
+    if cmd == "send-key":
+        return change("terminal", f["surface"], "keys", KEYS.get(pos[0], pos[0]))
+    if cmd == "paste":
+        text = sys.stdin.read() if pos == ["-"] else pos[0]
+        return change("terminal", f["surface"], *(("send", "--wait", "none") if f.get("submit") else ("write",)), "--text", "-" if f.get("submit") else text,
+                      stdin=text if f.get("submit") else None)
+    if cmd == "list-notifications":
+        rows = [n for n in json.loads(run("session", "snapshot", "--json"))["notifications"] if n.get("terminal_id")]
+        rows.sort(key=lambda n: -int(n["created_at_ms"]))
+        clean = lambda s: re.sub(r"[|\n]", " ", s or "")
+        return "\n".join(f"{i}:{n['id']}||{n['terminal_id']}|{'unread' if n['unread'] else 'read'}||{clean(n['title'])}||{clean(n['body'])}" for i, n in enumerate(rows))
+
+    if cmd == "workspace-group" and pos[0] == "create":
+        out = change("workspace", "group", "create", "--name", f["name"], "--json")
+        return change("workspace", "group", made(out).get("id", "grp_dry"), "update", "--pinned", "true")  # an unpinned folder goes when it empties
+    if cmd == "workspace-group" and pos[0] == "rename":
+        return change("workspace", "group", pos[1], "update", "--name", f["name"])
+    if cmd == "workspace-group" and pos[0] == "ungroup":
+        return change("workspace", "group", pos[1], "delete")
+    if cmd == "workspace-group" and pos[0] == "add":
+        return change("workspace", "group", f["group"], "add", "--workspace", f["workspace"])
+    if cmd == "workspace-group" and pos[0] == "remove":
+        return change("workspace", "group", "remove", "--workspace", f["workspace"])
+
+    ws = load()
+    if cmd == "workspace-group" and pos[0] == "list":
+        return json.dumps({"groups": group_json(ws)}, ensure_ascii=False)
+    if cmd == "list-workspaces":
+        return json.dumps({"workspaces": ws}, ensure_ascii=False) if f.get("json") else "\n".join(f"{w['id']}  {w['title']}" for w in ws)
+    if cmd == "tree":
+        picked = [ws_of(f["workspace"], ws)] if f.get("workspace") else ws
+        caller = {"surface_ref": SELF, "surface_id": SELF} if SELF else None
+        if f.get("json"):
+            return json.dumps({"windows": [{"active": True, "workspaces": picked}], "caller": caller}, ensure_ascii=False)
+        return "\n".join(f"{w['id']}  {w['title']}\n" + "\n".join(f"  {s['id']} [{s['type']}] {s['title']}" for p in w["panes"] for s in p["surfaces"]) for w in picked)
+    if cmd == "identify":
+        w, p, s, _ = surface(SELF, ws)
+        return json.dumps({"caller": {"surface_ref": s["id"], "surface_id": s["id"], "pane_ref": p["id"], "workspace_ref": w["id"], "workspace_id": w["id"]}}, ensure_ascii=False)
+    if cmd == "rename-tab":
+        s, title = surface(f["surface"], ws)[2], " ".join(pos)
+        role, bare = split(title)
+        if role and bare and (not s["icon"] or s["icon"] in NAME):  # an icon you picked stays, and the mark stays in the name
+            change("tab", s["tab"], "update", "--icon", with_role(s["icon"], role))
+            title = bare
+        return change("tab", s["tab"], "rename", "--name", title)
+    if cmd == "close-surface":
+        w, p, s, _ = surface(f["surface"], ws)
+        if s["type"] == "terminal" and not f.get("force") and s["id"] != SELF and busy(s["id"]):
+            raise Fail("a process is running in that tab; use --force to close it")
+        return change("tab", s["tab"], "close")
+    if cmd == "close-workspace":
+        return change("workspace", ws_of(f["workspace"], ws)["id"], "close")
+    if cmd == "focus-panel":
+        return change("tab", surface(f["panel"], ws)[2]["tab"], "focus")
+    if cmd == "select-workspace":
+        return change("workspace", ws_of(f["workspace"], ws)["id"], "focus")
+    if cmd == "reorder-workspace":
+        return change("workspace", ws_of(f["workspace"], ws)["id"], "move", "--index", f["index"])
+    if cmd == "workspace-action":
+        w, act = ws_of(f["workspace"], ws)["id"], f["action"]
+        extra = {"pin": ("pin",), "unpin": ("unpin",), "move-top": ("move", "--index", "0"), "rename": ("rename", "--name", f.get("title") or "")}
+        if act not in extra or act == "rename" and not f.get("title"):
+            raise Fail(f"workspace-action {act} is not translated")
+        return change("workspace", w, *extra[act])
+    if cmd == "new-workspace":
+        v = made(change("workspace", "create", "--name", f["name"], *(["--cwd", f["cwd"]] if f.get("cwd") else []), "--json"))
+        if f.get("group"):
+            change("workspace", "group", f["group"], "add", "--workspace", v.get("workspace_id", "ws_dry"))
+        if f.get("command"):
+            type_command(v.get("terminal_id", "term_dry"), f["command"])
+        return f"OK {v.get('workspace_id', 'ws_dry')}"
+    if cmd == "new-surface":
+        if f.get("pane"):
+            w = next((w for w in ws for p in w["panes"] if p["id"] == f["pane"]), None)
+            if not w:
+                raise Fail(f"Pane not found: {f['pane']}")
+            pane = f["pane"]
+        else:
+            w = ws_of(f["workspace"], ws)
+            if not w["panes"]:
+                raise Fail(f"that workspace is empty: {w['title']}")
+            pane = next((p["id"] for p in w["panes"] if p["focused"]), w["panes"][0]["id"])
+        kind = f.get("type") or "terminal"
+        v = made(change("tab", "create", kind, "--pane", pane, *(["--url", f["url"]] if kind == "browser" else ["--cwd", f.get("working-directory") or os.path.expanduser("~")]), "--json"))
+        new = v.get("terminal_id") or v.get("browser_id") or v.get("content_id") or v.get("tab_id") or "term_dry"
+        if f.get("command"):
+            type_command(new, f["command"])
+        return f"OK {new}"
+    if cmd == "move-surface":
+        _, src, s, _ = surface(f["surface"], ws)
+        if f.get("pane"):
+            pane = next(((w, p) for w in ws for p in w["panes"] if p["id"] == f["pane"]), None)
+            if not pane:
+                raise Fail(f"Pane not found: {f['pane']}")
+        else:
+            w = ws_of(f["workspace"], ws)
+            if not w["panes"]:
+                raise Fail(f"that workspace is empty: {w['title']}")
+            pane = (w, next((p for p in w["panes"] if p["focused"]), w["panes"][0]))
+        if pane[1]["id"] == src["id"] and f.get("index") is None:
+            return "OK"
+        move_tab(s, pane, f.get("index"))
+        return "OK"
+    if cmd == "move-tab-to-new-workspace":
+        w, _, s, _ = surface(f.get("surface") or f["tab"], ws)
+        if sum(len(p["surfaces"]) for p in w["panes"]) == 1:
+            raise Fail("that tab is the only one in its workspace; rename the workspace instead")
+        new, _ = to_new_workspace(s, f["title"])
+        return f"OK created_workspace={new} ({new})"
+    if cmd == "new-split":
+        pane = surface(f.get("surface") or SELF, ws)[1]["id"]
+        side = pos[0]
+        v = made(change("pane", pane, "split", "--down" if side in ("up", "down") else "--right", "--json"))
+        if side in ("left", "up"):
+            change("pane", v.get("pane_id", "pane_dry"), "move", "--to-pane", pane, "--split", side)
+        if f.get("command"):
+            type_command(v.get("terminal_id", "term_dry"), f["command"])
+        return f"OK {v.get('terminal_id', 'term_dry')}"
+    if cmd in ("split-off", "drag-surface-to-split"):
+        w, p, s, _ = surface(f["surface"], ws)
+        side = pos[0]
+        target = p["id"] if len(p["surfaces"]) > 1 else next((q["id"] for q in w["panes"] if q is not p), None)
+        if not target:
+            raise Fail("nothing to split from: that tab is alone in its workspace")
+        pane = p["id"]
+        if len(p["surfaces"]) > 1:  # 2.0 splits whole panes, so give the tab a pane of its own first
+            _, pane = to_new_workspace(s, "moving")
+        change("pane", pane, "move", "--to-pane", target, "--split", side)
+        return "OK"
+    raise Fail(f"not translated to cmux 2.0: {cmd} {' '.join(pos)}")
+
+
+if __name__ == "__main__":
+    try:
+        print(main(sys.argv[1:]))
+    except (Fail, subprocess.TimeoutExpired) as e:
+        sys.exit(f"Error: {e}")

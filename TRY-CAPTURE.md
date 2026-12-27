@@ -4,11 +4,11 @@ This guide sets up the quick-capture hotkey for cmux and tests it in four steps.
 
 ## What you need
 
-- A Mac with cmux installed by Homebrew, at `/opt/homebrew/bin/cmux`.
+- A Mac with cmux 2.0 (cmux NIGHTLY) in `/Applications`.
 - Claude Code installed at `~/.local/bin/claude`.
 - The Slack connector in Claude Code, if you want a capture to read a Slack thread.
 
-If cmux or Claude Code is at a different path, change `CMUX` or `CLAUDE` near the top of `~/Projects/agent-overworld/server.py`.
+If cmux is at a different path, set `CMUX_NEXT_CLI` to its `cmux` binary, and change `CLI` near the top of `~/Projects/agent-overworld/cmux2.py`. If Claude Code is at a different path, change `CLAUDE` near the top of `server.py`.
 
 ## Set up
 
