@@ -1,6 +1,6 @@
 """The left rail as data, for the phone page (/api/rail): what waits on Robert, then folders > workspaces > sessions.
 
-Same order, folders and state rules as the desktop rail (~/Projects/cmux-addons/extensions/action-rail/src/main.ts); change both together.
+Same order, folders and state rules as the desktop rail (cmux-agent-kit/extensions/action-rail/src/main.ts); change both together.
 """
 import json, re, subprocess, time
 

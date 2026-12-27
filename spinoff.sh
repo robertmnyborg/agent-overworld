@@ -2,7 +2,7 @@
 # Open a child Claude session in a new tab next to the current one and record the parent->child edge.
 # Usage: spinoff.sh "<tab title>" <handoff-brief.md> [--focus]
 set -euo pipefail
-cmux=${CMUX_BIN:-$HOME/Projects/cmux-addons/bin/cmux-compat}
+cmux=${CMUX_BIN:-${0:A:h}/cmux-compat}
 title=$1 brief=${2:A} focus=${3:-}
 [[ -f "$brief" ]] || { echo "brief not found: $brief" >&2; exit 1; }
 : "${CMUX_TUI_TERMINAL_ID:?run inside a cmux terminal}"

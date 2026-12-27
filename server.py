@@ -1471,19 +1471,20 @@ SLACK_LINK = re.compile(r"https://[\w-]+\.slack\.com/archives/(\w+)/p(\d{10})(\d
 SENDER_STEP = ("Once you have read the source, record who is asking (their name as written in Slack, email or Jira), unless the note is "
                "Robert's own idea with no one asking: curl -s -X POST http://127.0.0.1:7717/api/work/sender -d "
                "\"{\\\"surface\\\": \\\"$CMUX_TUI_TERMINAL_ID\\\", \\\"person\\\": \\\"<Name>\\\", \\\"ask\\\": \\\"<what they want, max 12 words>\\\"}\"")
+CMUX_SH = shlex.quote(CMUX)  # for commands written into a session's brief
 FILING_STEP = f"""File this tab, always, even when the note says to do nothing else. Groups are folders, one per area of work
    ({", ".join(FOLDERS[:-1])}), not workspaces:
    never move a tab into a group itself, only into a workspace listed under it.
    a. A workspace below fits, including one in Parked: move there. A parked workspace returns to its folder on its own.
-      ~/Projects/cmux-addons/bin/cmux-compat move-surface --surface "$CMUX_TUI_TERMINAL_ID" --workspace "<workspace ref>" --focus false
+      {CMUX_SH} move-surface --surface "$CMUX_TUI_TERMINAL_ID" --workspace "<workspace ref>" --focus false
    b. None fits: pick the area folder the work belongs to, turn this tab into a new workspace named for the work (2-4 words),
       then add that workspace to that folder. Never add to Parked, and never create, rename or delete a folder.
-      Never use `~/Projects/cmux-addons/bin/cmux-compat new-workspace` here: it opens an extra blank shell tab.
-      ~/Projects/cmux-addons/bin/cmux-compat move-tab-to-new-workspace --surface "$CMUX_TUI_TERMINAL_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
-      ~/Projects/cmux-addons/bin/cmux-compat workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
+      Never use `{CMUX_SH} new-workspace` here: it opens an extra blank shell tab.
+      {CMUX_SH} move-tab-to-new-workspace --surface "$CMUX_TUI_TERMINAL_ID" --title "<name>" --focus false   (prints created_workspace=<ref>)
+      {CMUX_SH} workspace-group add --group "<group ref>" --workspace "<created_workspace ref>"
    c. Neither: stay in Scratch.
    Then run (the workspace is the one the tab is in now; after a move, cmux cannot find the tab without it. In Scratch use current):
-   ~/Projects/cmux-addons/bin/cmux-compat rename-tab --workspace "<workspace ref>" --surface "$CMUX_TUI_TERMINAL_ID" "<2-4 word title>"
+   {CMUX_SH} rename-tab --workspace "<workspace ref>" --surface "$CMUX_TUI_TERMINAL_ID" "<2-4 word title>"
    Never rename a workspace or group.
    If the tab moved or was renamed, the first line of your reply says so:
    "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation.\""""
@@ -1662,10 +1663,10 @@ separate sessions could produce clashing changes: the same feature or fix, a sta
 The same product, repo or area is not enough: two unrelated fixes in one repo are two jobs.
 reason: max 10 words, naming the shared work. Input:
 """
-PR_NAMING = ("Name this tab for the question waiting on Robert, not the PR number: ~/Projects/cmux-addons/bin/cmux-compat rename-tab --surface \"$CMUX_TUI_TERMINAL_ID\" "
+PR_NAMING = (f"Name this tab for the question waiting on Robert, not the PR number: {CMUX_SH} rename-tab --surface \"$CMUX_TUI_TERMINAL_ID\" "
              "\"<job>: <question>\" (at most 7 words, e.g. \"One-model reports: what counts?\"). Rename it again when the question changes, and "
              "to \"<job>: waiting on review\" when nothing waits on him. If you rename it, the first line of your reply says so. "
-             "If cmux says \"Tab not found\", the tab was moved: add --workspace with the PR Replies ref from `~/Projects/cmux-addons/bin/cmux-compat list-workspaces`. "
+             f"If cmux says \"Tab not found\", the tab was moved: add --workspace with the PR Replies ref from `{CMUX_SH} list-workspaces`. "
              "Leave the tab in the PR Replies workspace; it closes by itself once all its PRs are merged or closed.")
 PR_BRIEF = """# PR reply {at}
 

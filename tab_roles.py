@@ -3,7 +3,7 @@
 cmux 2.0 has one color slot on a tab, left of the name, and draws emojis in names gray, so names carry none. The icon also remembers
 the model and kind behind it: icons that look the same differ by one invisible pixel. cmux-compat and cmux2.snapshot() put 🧵 / ✅ back
 in front of the names they return, so scripts still read and write them there; cmux-compat's rename-tab moves them into the icon.
-The left rail keeps its own copy of these ids: ~/Projects/cmux-addons/extensions/action-rail/src/marks.ts.
+The left rail keeps its own copy of these ids: cmux-agent-kit/extensions/action-rail/src/marks.ts.
 """
 import hashlib
 from pathlib import Path
