@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from tab_roles import NAME, icon_of, marked, split, with_role  # noqa: E402  a spin-off's mark is its tab icon
 
-CLI = os.environ.get("CMUX_NEXT_CLI", "/Applications/cmux NIGHTLY.app/Contents/Resources/bin/cmux")
+CLI = os.environ.get("CMUX_NEXT_CLI") or "/Applications/cmux NIGHTLY.app/Contents/Resources/bin/cmux"
 DRY = os.environ.get("CMUX_COMPAT_DRY")
 SELF = os.environ.get("CMUX_TUI_TERMINAL_ID", "")
 KEYS = {"return": "enter", "esc": "escape"}
@@ -81,6 +81,12 @@ def surface(sel, all_ws):
                 if sel and sel in (s["id"], s["tab"]):
                     return w, p, s, i
     raise Fail(f"Tab not found: {sel}")
+
+
+def side_of(pos):
+    if pos[:1] and pos[0] in ("left", "right", "up", "down"):
+        return pos[0]
+    raise Fail("give a side: left, right, up or down")
 
 
 def move_tab(s, pane, index=None):
@@ -159,7 +165,7 @@ def main(argv):
     if cmd == "list-notifications":
         rows = [n for n in json.loads(run("session", "snapshot", "--json"))["notifications"] if n.get("terminal_id")]
         rows.sort(key=lambda n: -int(n["created_at_ms"]))
-        clean = lambda s: re.sub(r"[|\n]", " ", s or "")
+        clean = lambda s: re.sub(r"[|\r\n]", " ", s or "")
         return "\n".join(f"{i}:{n['id']}||{n['terminal_id']}|{'unread' if n['unread'] else 'read'}||{clean(n['title'])}||{clean(n['body'])}" for i, n in enumerate(rows))
 
     if cmd == "workspace-group" and pos[0] == "create":
@@ -261,7 +267,7 @@ def main(argv):
         return f"OK created_workspace={new} ({new})"
     if cmd == "new-split":
         pane = surface(f.get("surface") or SELF, ws)[1]["id"]
-        side = pos[0]
+        side = side_of(pos)
         v = made(change("pane", pane, "split", "--down" if side in ("up", "down") else "--right", "--json"))
         if side in ("left", "up"):
             change("pane", v.get("pane_id", "pane_dry"), "move", "--to-pane", pane, "--split", side)
@@ -270,7 +276,7 @@ def main(argv):
         return f"OK {v.get('terminal_id', 'term_dry')}"
     if cmd in ("split-off", "drag-surface-to-split"):
         w, p, s, _ = surface(f["surface"], ws)
-        side = pos[0]
+        side = side_of(pos)
         target = p["id"] if len(p["surfaces"]) > 1 else next((q["id"] for q in w["panes"] if q is not p), None)
         if not target:
             raise Fail("nothing to split from: that tab is alone in its workspace")
