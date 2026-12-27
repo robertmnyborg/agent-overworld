@@ -59,19 +59,33 @@ local SLACK = "com.tinyspeck.slackmacgap"
 -- Slack in front: right-click the message under the mouse, press L (Copy link), wait for the clipboard.
 -- Calls done(link) with the copied permalink, or done(nil) if nothing was copied (mouse not over a message).
 -- Needs Accessibility for Hammerspoon (it posts the click and the key).
+-- The clipboard is checked every 20 ms, so the box opens as soon as the link lands instead of after a fixed 0.6 s.
+-- The 0.35 s before L stays fixed: pressed before the menu is open, L would be typed into the Slack message box.
+-- Each run adds a line to ~/.overworld/capture-timing.log.
+local TIMING = os.getenv("HOME") .. "/.overworld/capture-timing.log"
+copyPoll = nil  -- global, or Lua may garbage-collect the running timer
 function hoverCopyLink(done)
   local before = hs.pasteboard.changeCount()
+  local t0 = hs.timer.secondsSinceEpoch()
   hs.eventtap.rightClick(hs.mouse.absolutePosition())
   hs.timer.doAfter(0.35, function()
     hs.eventtap.keyStroke({}, "l", 0)
-    hs.timer.doAfter(0.6, function()
-      local clip = hs.pasteboard.getContents() or ""
-      if hs.pasteboard.changeCount() ~= before and clip:match("^https://[%w%-]+%.slack%.com/archives/%S+$") then
-        done(clip)
-      else
-        hs.eventtap.keyStroke({}, "escape", 0)  -- close the menu if it opened but L did nothing
-        done(nil)
+    local pressed = hs.timer.secondsSinceEpoch()
+    if copyPoll then copyPoll:stop() end
+    copyPoll = hs.timer.doEvery(0.02, function()
+      local now = hs.timer.secondsSinceEpoch()
+      local clip = hs.pasteboard.changeCount() ~= before and hs.pasteboard.getContents() or ""
+      local link = clip:match("^https://[%w%-]+%.slack%.com/archives/%S+$")
+      if not link and now - pressed < 0.6 then return end
+      copyPoll:stop()
+      local f = io.open(TIMING, "a")
+      if f then
+        f:write(string.format("%s slack link %s: menu wait %.2f s, copy wait %.2f s\n", os.date("%Y-%m-%d %H:%M:%S"),
+          link and "copied" or "not found", pressed - t0, now - pressed))
+        f:close()
       end
+      if not link then hs.eventtap.keyStroke({}, "escape", 0) end  -- close the menu if it opened but L did nothing
+      done(link)
     end)
   end)
 end
@@ -215,9 +229,16 @@ local function prompt(prefill, shot, hint)
   if frame.saved then captureView:frame(frame) end  -- saved = window frame (title bar included); new() took it as content size
   hs.focus()
   captureView:show():bringToFront(true)
-  hs.timer.doAfter(0.05, function()
-    local win = captureView and captureView:hswindow()
-    if win then win:focus() end
+  -- show() and hs.focus() normally give the box the keyboard. hswindow() lists the windows of every running app, and its first
+  -- call froze Hammerspoon for 1.5 to 3 s before the box could draw, so use it only when the page says it has no keyboard.
+  local view = captureView
+  hs.timer.doAfter(0.3, function()
+    if captureView ~= view then return end
+    view:evaluateJavaScript("document.hasFocus()", function(focused)
+      if focused or captureView ~= view then return end
+      local win = view:hswindow()
+      if win then win:focus() end
+    end)
   end)
 end
 
@@ -256,3 +277,6 @@ end)
 
 -- Agent island under the notch: waiting decisions, finished and long-running agents (ctrl+alt+cmd+I).
 dofile(os.getenv("HOME") .. "/Projects/agent-overworld/hammerspoon/island.lua")
+
+-- Ask about my screen: the answer shows in a box over the current app (ctrl+alt+cmd+A).
+dofile(os.getenv("HOME") .. "/Projects/agent-overworld/hammerspoon/ask.lua")
