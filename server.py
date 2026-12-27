@@ -1502,6 +1502,8 @@ Robert sent this with the capture hotkey:
 4. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
    Never post to Slack, email, or Jira without Robert's yes for that post. A note that says to send something to a named person is that yes:
    send it and show him what went out, unless the text needs facts or commitments he didn't give.
+   Coaching: when the note corrects how Claude replied or worked ("coaching:", "failure case", "you should have"), load the `coach` skill and follow it.
+   He may send only the bad reply: work out why it failed and what good looks like yourself, fix it on that guess, and save the guess for him to confirm later.
 
 Workspaces by group (ref | title | tabs):
 {workspaces}
