@@ -1,4 +1,4 @@
--- Ask about my screen: ctrl+alt+cmd+A opens a box over the current app, shows what it will attach (page address, selected text,
+-- Ask about my screen: ctrl+alt+cmd+X opens a box over the current app, shows what it will attach (page address, selected text,
 -- a picture of the front window), and shows Claude's answer in the same box. Nothing leaves the Mac before Send.
 -- The answer comes from one headless Claude call with no tools, so text on a page can't make it do anything.
 -- Off switch: remove the dofile line for this file in ~/.hammerspoon/init.lua and reload Hammerspoon.
@@ -301,7 +301,7 @@ if hs.fs.attributes(TMP) then
   for name in hs.fs.dir(TMP) do if name:match("%.png$") or name:match("%.jpg$") then os.remove(TMP .. name) end end
 end
 
-ask.hotkey = hs.hotkey.bind({"ctrl", "alt", "cmd"}, "A", function()
+ask.hotkey = hs.hotkey.bind({"ctrl", "alt", "cmd"}, "X", function()
   local app = hs.application.frontmostApplication()
   if ask.view then return ask.close() end
   if not hs.accessibilityState() then
