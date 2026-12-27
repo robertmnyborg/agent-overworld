@@ -278,5 +278,5 @@ end)
 -- Agent island under the notch: waiting decisions, finished and long-running agents (ctrl+alt+cmd+I).
 dofile(os.getenv("HOME") .. "/Projects/agent-overworld/hammerspoon/island.lua")
 
--- Ask about my screen: the answer shows in a box over the current app (ctrl+alt+cmd+A).
+-- Ask about my screen: the answer shows in a box over the current app (ctrl+alt+cmd+X).
 dofile(os.getenv("HOME") .. "/Projects/agent-overworld/hammerspoon/ask.lua")
