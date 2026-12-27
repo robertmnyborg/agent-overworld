@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8"><style>
+:root{--bg:#f7f7f8;--panel:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#d9d9de;--chip:#eceef2;--accent:#0a66d8;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#232326;--panel:#1b1b1d;--text:#f2f2f4;--muted:#a0a0a6;--line:#3a3a3e;--chip:#2e2f34;--accent:#2f7fe6;--bad:#ff8a80}}
+*{box-sizing:border-box}html,body{height:100%;background:transparent}
+body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--text)}
+#box{height:100%;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#head{flex:none;height:34px;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:12px;cursor:grab;-webkit-user-select:none;user-select:none}
+#head span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button{font:13px -apple-system,sans-serif;color:var(--text);cursor:pointer}
+.x{flex:none;width:24px;height:24px;border:0;border-radius:5px;background:none;font-size:16px;line-height:1;padding:0}.x:hover{background:var(--line)}
+#att{flex:none;display:flex;flex-direction:column;gap:6px;padding:10px 14px 0}
+.chip{display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:7px;padding:3px 4px 3px 9px;font-size:12px}
+.chip b{flex:none;font-weight:600}.chip span{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip img{height:84px;max-width:260px;object-fit:cover;object-position:top left;border-radius:4px;border:1px solid var(--line);margin:4px 0}
+.chip.none{padding:6px 9px;color:var(--muted)}
+#log{flex:1;min-height:0;overflow-y:auto;padding:12px 14px 4px}#log:empty{flex:0;padding:0}
+.q{color:var(--muted);font-size:13px;margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}.a{margin:0 0 16px;overflow-wrap:anywhere;-webkit-user-select:text}
+.a p{margin:0 0 8px}.a ul,.a ol{margin:0 0 8px;padding-left:20px}.a code{font:12px ui-monospace,monospace;background:var(--chip);border-radius:4px;padding:1px 4px}
+.a.wait{color:var(--muted)}.err{color:var(--bad)}
+#ask{flex:1;display:flex;padding:10px 14px 0;min-height:56px}body.sent #ask{flex:none;height:56px}
+textarea{flex:1;font:15px/1.45 -apple-system,sans-serif;color:var(--text);background:var(--panel);padding:8px 11px;border:1px solid var(--line);border-radius:8px;resize:none;outline:none}
+textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}textarea::placeholder{color:var(--muted)}
+#bar{flex:none;display:flex;gap:8px;align-items:center;padding:10px 14px 12px}#bar .keys{flex:1;color:var(--muted);font-size:11px;white-space:nowrap}
+.b{padding:5px 13px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}.b:disabled{opacity:.45;cursor:default}
+.b.primary{background:var(--accent);border-color:var(--accent);color:#fff}[hidden]{display:none!important}
+#grip{position:fixed;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize}
+</style>
+<div id="box">
+<div id="head"><span id="where"></span><button class="x" id="close" title="Close (esc)" aria-label="Close">×</button></div>
+<div id="att"></div><div id="log" aria-live="polite"></div>
+<div id="ask"><textarea id="t" aria-label="Your question" placeholder="What should I do about this?"></textarea></div>
+<div id="bar"><span class="keys">↵ send · ⇧↵ new line · esc close</span>
+<button class="b" id="copy" hidden>Copy</button><button class="b" id="tab" hidden title="Go on with this conversation in a cmux tab, with all tools">Open in cmux</button>
+<button class="b primary" id="s">Send</button></div></div><div id="grip"></div>
+<script>
+const $=id=>document.getElementById(id),msg=o=>webkit.messageHandlers.ask.postMessage(o),init=__INIT__;
+const att=$('att'),t=$('t'),on={window:false,page:false,sel:false,shot:false};let raw='',cur=null,busy=false,shotChip=null;
+$('where').textContent='Ask about '+init.app+(init.title?': '+init.title:'');
+function chip(kind,label,detail){on[kind]=true;const c=document.createElement('div');c.className='chip';const b=document.createElement('b');b.textContent=label;
+ const d=document.createElement('span');d.textContent=detail;d.title=detail;const x=document.createElement('button');x.className='x';x.textContent='×';
+ x.title='Remove '+label.toLowerCase();x.setAttribute('aria-label',x.title);x.onclick=()=>{on[kind]=false;c.remove();t.focus()};c.append(b,d,x);att.append(c);return c}
+if(init.blocked){const c=document.createElement('div');c.className='chip none';c.textContent='Nothing attached: '+init.blocked+'.';att.append(c)}
+else{if(init.title)chip('window','Window',init.title);if(init.url)chip('page','Page',init.url.replace(/^https?:\/\//,''));
+ if(init.sel)chip('sel','Selected text',init.sel.trim().replace(/\s+/g,' '));if(init.shot)shotChip=chip('shot','Picture','taking…')}
+function addShot(src){if(!shotChip||!shotChip.isConnected)return;const s=shotChip.querySelector('span'),i=new Image();i.src=src;i.alt='Picture of the window';s.replaceChildren(i)}
+function noShot(){on.shot=false;if(shotChip)shotChip.remove()}
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inline=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+function render(s){let h='',list='';const end=()=>{if(list){h+=`</${list}>`;list=''}};
+ for(const l of s.split('\n')){const m=l.match(/^\s*(?:([-*•])|\d+[.)])\s+(.*)/);
+  if(m){const k=m[1]?'ul':'ol';if(list!==k){end();h+=`<${k}>`;list=k}h+=`<li>${inline(m[2])}</li>`}else if(l.trim()){end();h+=`<p>${inline(l.replace(/^#+\s*/,''))}</p>`}}
+ end();return h}
+function addText(s){raw+=s;cur.classList.remove('wait');cur.innerHTML=render(raw)}
+function done(err){busy=false;$('s').disabled=false;if(err){if(!cur)newAnswer();cur.className='a err';cur.textContent=err}else{$('copy').hidden=$('tab').hidden=false}}
+function newAnswer(){cur=document.createElement('div');cur.className='a wait';cur.textContent='Thinking…';$('log').append(cur)}
+function send(){const text=t.value.trim()||(document.body.classList.contains('sent')?'':t.placeholder);if(busy||!text)return;busy=true;$('s').disabled=true;raw='';
+ const q=document.createElement('p');q.className='q';q.textContent=text;$('log').append(q);newAnswer();q.scrollIntoView();
+ if(!document.body.classList.contains('sent')){document.body.classList.add('sent');
+  const kept=[on.window&&'window title',on.page&&'page address',on.sel&&'selected text',on.shot&&'picture'].filter(Boolean);
+  att.replaceChildren();if(kept.length||init.blocked){const c=document.createElement('div');c.className='chip none';c.textContent=kept.length?'Sent with: '+kept.join(', '):'Nothing attached: '+init.blocked+'.';att.append(c)}}
+ t.value='';t.placeholder='Ask a follow-up';msg({a:'send',text,window:on.window,page:on.page,sel:on.sel,shot:on.shot})}
+$('s').onclick=send;$('close').onclick=()=>msg({a:'close'});$('tab').onclick=()=>msg({a:'tab'});
+$('copy').onclick=()=>{msg({a:'copy',text:raw});$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy',1200)};
+addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();msg({a:'close'})}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target===t){e.preventDefault();send()}});
+let drag=null,raf=0;const start=k=>e=>{if(e.target.closest('button'))return;drag={k,x:e.screenX,y:e.screenY};msg({a:'grab'});e.preventDefault()};
+$('head').addEventListener('mousedown',start('move'));$('grip').addEventListener('mousedown',start('size'));
+addEventListener('mousemove',e=>{if(!drag||raf)return;const dx=e.screenX-drag.x,dy=e.screenY-drag.y;raf=requestAnimationFrame(()=>{raf=0;if(drag)msg({a:drag.k,dx,dy})})});
+addEventListener('mouseup',()=>{if(drag){drag=null;msg({a:'drop'})}});t.focus();
+</script>
