@@ -63,6 +63,10 @@ function ask.look(app)
   if not ax then c.blocked = "the window can't be read"; return c end
   ax:setTimeout(0.5)
   local w = ax:attributeValue("AXFocusedWindow") or ax:attributeValue("AXMainWindow")
+  if not w then  -- some apps report neither; with a single window there is no doubt which one it is
+    local all = ax:attributeValue("AXWindows") or {}
+    if #all == 1 then w = all[1] end
+  end
   if not w then c.blocked = "no window in front"; return c end
   local title = w:attributeValue("AXTitle") or ""
   if bundle == CHROME then
@@ -189,7 +193,11 @@ local function send(s, m)
   if s.waiting and m.shot then s.queued = go else go() end  -- Send pressed before the picture was ready
 end
 
+-- After typing, macOS text handling takes the first Esc before the page sees it, so Esc is caught here while the box has the keyboard.
+ask.esc = hs.hotkey.new({}, "escape", function() ask.close() end)
+
 function ask.close()
+  ask.esc:disable()
   local s, view = ask.s, ask.view
   ask.s, ask.view = nil, nil
   if s then
@@ -253,6 +261,10 @@ function ask.open(app, quiet)
   ask.view = hs.webview.new(frame(), {developerExtrasEnabled = false}, uc)
     :windowStyle({"borderless"}):transparent(true):shadow(true):allowTextEntry(true):closeOnEscape(false)
     :level(quiet and hs.drawing.windowLevels.normal or hs.drawing.windowLevels.modalPanel)
+    :windowCallback(function(action, _, focused)
+      if action ~= "focusChange" or ask.s ~= s then return end
+      if focused then ask.esc:enable() else ask.esc:disable() end
+    end)
     :html((readFile(HERE .. "ask.html"):gsub("__INIT__", function() return (init:gsub("</", "<\\/")) end)))
   if quiet then ask.view:show():sendToBack() else hs.focus(); ask.view:show():bringToFront(true) end
   startClaude(s)
