@@ -47,12 +47,14 @@ const OW = (() => {
     const unfiled = { id: "_unfiled", title: "Not on a work item", tasks: [] };
     const placed = new Set();
     let dormant = 0, parked = 0;
+    const autoDone = [];
     const mkAsk = (s, task) => ({
       id: s.id, session: s, task, title: s.title, at: ts(s.turn_at) || ts(s.since) || ts(s.updated),
       text: (s.action && s.action.action) || s.ask || s.recap || "", kind: (s.action && s.action.kind) || "action",
       options: (s.action && s.action.options) || [], effort: effortOf(s), exited: !!s.exited, hide: hidden(s),
     });
     for (const p of gx.planets) {
+      if (p.state === "done" && p.auto_done && Date.now() / 1000 - p.done_at < 7 * 86400) autoDone.push(p);
       if (p.state !== "active") { parked++; continue; }
       const live = (p.tabs || []).map(id => bySurface[id]).filter(Boolean);
       live.forEach(s => placed.add(s.id));
@@ -75,7 +77,7 @@ const OW = (() => {
     const all = [...goals.values()].filter(g => g.tasks.length);
     for (const g of all) for (const t of g.tasks) t.goalTitle = g.title;
     const set = all.flatMap(g => g.tasks.flatMap(t => t.asks));
-    data = { page: st.page, groups: st.groups, regions: st.regions, edges: st.edges, docked: st.docked, family: familyOf(st.edges, bySurface, all), steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
+    data = { page: st.page, groups: st.groups, regions: st.regions, edges: st.edges, docked: st.docked, family: familyOf(st.edges, bySurface, all), steps: st.steps, stepsClosed: st.steps_closed, history: hist.rows, goals: all, autoDone: autoDone.sort((a, b) => b.done_at - a.done_at), dormant, parked, deadShells: sessions.filter(s => s.status === "shell").length,
       hiddenCount: { dismissed: set.filter(a => a.hide === "dismissed").length, blocked: set.filter(a => a.hide === "blocked").length, sent: set.filter(a => a.hide === "sent").length } };
     recount();
     return data;
@@ -455,5 +457,5 @@ const OW = (() => {
   function showTip(e, title, line) { if (!tip.isConnected) document.body.append(tip); tip.hidden = false; tip.replaceChildren(el("b", null, title), el("span", null, line || "")); tip.style.left = Math.min(innerWidth - 340, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
   function hideTip() { tip.hidden = true; }
 
-  return { family, refresh, get drafting() { return Object.values(drafts).some(Boolean); }, log, showTip, hideTip, start, open, close, ago, DAY, get data() { return data; }, get selected() { return openId; } };
+  return { family, refresh, post, get drafting() { return Object.values(drafts).some(Boolean); }, log, showTip, hideTip, start, open, close, ago, DAY, get data() { return data; }, get selected() { return openId; } };
 })();
