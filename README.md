@@ -22,6 +22,8 @@ A live map of every cmux workspace (region) and tab (session), with each Claude/
 
 Work view (default, `w` toggles to the tab map): tabs map to work items (`~/.overworld/work.json`), and items map to goals. Park an item to close its tabs with a note and next step; resume reopens the same session.
 
+Auto-done: every 5 minutes, an active item whose newest session has been quiet for 30 minutes is checked with that session's goal note (3 votes). It is marked done only when all 3 votes say done, quote the reply that shows the result, and the reply asks you nothing; otherwise its note says what is left. Items with a tab asking or working are skipped, and nothing runs while cmux is down. The list page shows this week's auto-done items under "Marked done by Overworld this week", each with Reopen; a reopened item is not checked again until its session changes.
+
 Groups: sections follow cmux's native workspace groups (the sidebar folders). Drag a workspace header onto a section to regroup it.
 
 Folders and parking: the server keeps the folders listed in `~/.overworld/settings.json` (default: Work, Tooling, Personal), plus Parked, and recreates any that cmux deletes when its last workspace leaves. Every 10 minutes a workspace with no Claude turn in 5 days moves to Parked, and back to its folder (remembered in `~/.overworld/parked.json`) after a new turn. A Scratch tab idle 2 days becomes its own workspace in Parked. Selected workspaces, ones with an unread notification, Overworld and Scratch are never parked. Captures file into an area folder and never create folders. To set your own, write `{"folders": ["Work", "Home"], "slack_domain": "yourteam"}` to that file and restart the server. `slack_domain` makes Slack threads on a work item clickable.

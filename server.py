@@ -2303,6 +2303,8 @@ def work_edit(body):
             for k in ("title", "goal", "people", "state"):
                 if k in body:
                     it[k] = body[k]
+            if body.get("state") == "active":
+                it.pop("auto_done", None)  # reopened by hand: stays on the board until its newest session changes
             it.pop("new", None)
             it["updated"] = time.time()
         elif op == "merge":  # from -> into
@@ -2720,6 +2722,7 @@ def galaxy(st):
                         "dormant": dormant, "last_active": last_active, "status": v.get("status", "none"), "needs": v.get("needs", False),
                         "next": v.get("next", i.get("next", "")), "waits_on": i.get("waits_on", ""), "people": i.get("people", []),
                         "tabs": v.get("tabs", []), "sessions": len(i["sessions"]), "repos": sorted(repos[iid]),
+                        "auto_done": i.get("auto_done", False), "done_at": i.get("done_at"), "note": i.get("note", ""),
                         "prs": len({p for x in fs for p in x["prs"]}), "files": len(files[iid]), "threads": len(threads[iid])})
     links = (_shared(files, "file", GENERIC_FILE_ITEMS) + _shared(threads, "thread") +
              _shared(repos, "project", GENERIC_FILE_ITEMS * 2) + _shared(people, "person", GENERIC_FILE_ITEMS))
@@ -2960,6 +2963,99 @@ def keep_goals():
                     work_out_goal(sess, key)
         except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
             print(f"{time.strftime('%H:%M:%S')} keep_goals failed: {e!r}"[:400], flush=True)
+
+
+JUDGE_EVERY = 300  # seconds between auto-done passes
+JUDGE_IDLE = 30 * 60  # an item's newest session must be quiet this long before it is judged
+
+
+def item_newest(item):
+    """{transcript, turn_at, full} for an item's newest Claude session with a finished reply, or None."""
+    trs = [tr for tr in item["sessions"] if Path(tr).is_file()]
+    if not trs:
+        return None
+    tr = max(trs, key=lambda p: Path(p).stat().st_mtime)
+    _, turn_at, role, full = last_reply(tr)
+    if not full or role in ("user", "tool_use"):
+        return None
+    return {"transcript": tr, "turn_at": turn_at, "full": full[-FULL_CHARS:]}  # same tail the goal and action caches key on
+
+
+def judge_pass(only=None):
+    """Judge each active item whose newest session went quiet and changed since it was last judged, using the session goal note
+    (3 votes, done only when all agree and quote the reply). Marks the item done when the note says done and the reply asks Robert
+    nothing; otherwise fills its note with what is left. Items with a tab asking or working are skipped. `only` limits it to those ids.
+    Returns {item id: note state} for the items judged."""
+    st = state()
+    if st.get("error"):
+        return {}  # without cmux there is no telling which tabs are asking or working
+    live = live_tabs(st)
+    busy = {tr for tr, t in live.items() if t["needs"] or t["status"] == "working"}
+    with _work_lock:
+        todo = [dict(i) for i in load_work()["items"].values()
+                if i["state"] == "active" and not busy.intersection(i["sessions"]) and (only is None or i["id"] in only)]
+    judged = {}
+    for item in todo:
+        try:
+            got = judge_one(item)
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} auto-done failed on {item['title']}: {e!r}"[:400], flush=True)
+            continue  # one bad item never blocks the ones after it
+        if got:
+            judged[item["id"]] = got
+            print(f"{time.strftime('%H:%M:%S')} auto-done: {item['title']} -> {got}", flush=True)
+    return judged
+
+
+def judge_one(item):
+    """Judge one item and write the result. Returns the verdict, or None when it was not judged."""
+    sess = item_newest(item)
+    if not sess or time.time() - Path(sess["transcript"]).stat().st_mtime < JUDGE_IDLE:
+        return None
+    key = goal_key(sess)
+    if item.get("judged") == key:
+        return None
+    hit = load_json(GOALS).get(Path(sess["transcript"]).stem)
+    if hit and hit["key"] == key:
+        note = hit["note"]
+    else:
+        note = judge_goal(sess["transcript"])
+        with _goals["lock"]:
+            kept = load_json(GOALS) | {Path(sess["transcript"]).stem: {"key": key, "note": note}}
+            tmp = GOALS.with_suffix(".tmp")
+            tmp.write_text(json.dumps(kept))
+            tmp.replace(GOALS)
+    done = False
+    if note["state"] == "done":  # a reply that still asks him keeps the item; a closed tab may never have been classified
+        act = cached_action(sess["full"]) or work_out_action(sess["full"], (recent_prompts(sess["transcript"], 1) or [""])[-1])
+        if not act:
+            return None  # another thread is classifying this reply: try again next pass
+        done = act["kind"] == "none"
+    with _work_lock:
+        w = load_work()
+        it = w["items"].get(item["id"])
+        if not it or it["state"] != "active" or it["updated"] != item["updated"] or it["sessions"] != item["sessions"]:
+            return None  # edited, resumed or given a new tab while the judge ran
+        now = item_newest(it)
+        if not now or goal_key(now) != key:
+            return None  # the session moved on while the judge ran
+        it.update(judged=key, stands=note["state"], note=note["proof"] if done else note["left"] or it["note"])
+        if done:
+            it.update(state="done", done_at=time.time(), auto_done=True)
+            it.pop("new", None)
+        save_work(w)
+    return "done" if done else "asks" if note["state"] == "done" else note["state"]
+
+
+def keep_done():
+    """Background: one auto-done pass every JUDGE_EVERY seconds once work items are seeded."""
+    while True:
+        time.sleep(JUDGE_EVERY)
+        try:
+            if load_work()["seeded"]:
+                judge_pass()
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} auto-done failed: {e!r}"[:400], flush=True)
 
 
 def in_the_way(t):
@@ -3496,6 +3592,7 @@ if __name__ == "__main__":
     threading.Thread(target=keep_came_from, daemon=True).start()
     threading.Thread(target=keep_asks, daemon=True).start()
     threading.Thread(target=keep_goals, daemon=True).start()
+    threading.Thread(target=keep_done, daemon=True).start()
     threading.Thread(target=keep_steps, daemon=True).start()
     threading.Thread(target=keep_pr_jobs, daemon=True).start()
     threading.Thread(target=keep_pr_trees, daemon=True).start()
