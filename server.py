@@ -2978,7 +2978,7 @@ def item_newest(item):
     _, turn_at, role, full = last_reply(tr)
     if not full or role in ("user", "tool_use"):
         return None
-    return {"transcript": tr, "turn_at": turn_at, "full": full}
+    return {"transcript": tr, "turn_at": turn_at, "full": full[-FULL_CHARS:]}  # same tail the goal and action caches key on
 
 
 def judge_pass(only=None):
@@ -2986,44 +2986,65 @@ def judge_pass(only=None):
     (3 votes, done only when all agree and quote the reply). Marks the item done when the note says done and the reply asks Robert
     nothing; otherwise fills its note with what is left. Items with a tab asking or working are skipped. `only` limits it to those ids.
     Returns {item id: note state} for the items judged."""
-    live = live_tabs(state())
+    st = state()
+    if st.get("error"):
+        return {}  # without cmux there is no telling which tabs are asking or working
+    live = live_tabs(st)
     busy = {tr for tr, t in live.items() if t["needs"] or t["status"] == "working"}
     with _work_lock:
         todo = [dict(i) for i in load_work()["items"].values()
                 if i["state"] == "active" and not busy.intersection(i["sessions"]) and (only is None or i["id"] in only)]
     judged = {}
     for item in todo:
-        sess = item_newest(item)
-        if not sess or time.time() - Path(sess["transcript"]).stat().st_mtime < JUDGE_IDLE:
-            continue
-        key = goal_key(sess)
-        if item.get("judged") == key:
-            continue
-        hit = load_json(GOALS).get(Path(sess["transcript"]).stem)
-        if hit and hit["key"] == key:
-            note = hit["note"]
-        else:
-            note = judge_goal(sess["transcript"])
-            with _goals["lock"]:
-                kept = load_json(GOALS) | {Path(sess["transcript"]).stem: {"key": key, "note": note}}
-                tmp = GOALS.with_suffix(".tmp")
-                tmp.write_text(json.dumps(kept))
-                tmp.replace(GOALS)
-        act = cached_action(sess["full"])
-        done = note["state"] == "done" and not (act and act["kind"] != "none")  # a reply that still asks him keeps the item
-        with _work_lock:
-            w = load_work()
-            it = w["items"].get(item["id"])
-            if not it or it["state"] != "active":
-                continue  # edited by hand while the judge ran
-            it.update(judged=key, stands=note["state"], note=note["proof"] if done else note["left"] or it["note"])
-            if done:
-                it.update(state="done", done_at=time.time(), auto_done=True)
-                it.pop("new", None)
-            save_work(w)
-        judged[item["id"]] = "done" if done else "asks" if note["state"] == "done" else note["state"]
-        print(f"{time.strftime('%H:%M:%S')} auto-done: {item['title']} -> {judged[item['id']]}", flush=True)
+        try:
+            got = judge_one(item)
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} auto-done failed on {item['title']}: {e!r}"[:400], flush=True)
+            continue  # one bad item never blocks the ones after it
+        if got:
+            judged[item["id"]] = got
+            print(f"{time.strftime('%H:%M:%S')} auto-done: {item['title']} -> {got}", flush=True)
     return judged
+
+
+def judge_one(item):
+    """Judge one item and write the result. Returns the verdict, or None when it was not judged."""
+    sess = item_newest(item)
+    if not sess or time.time() - Path(sess["transcript"]).stat().st_mtime < JUDGE_IDLE:
+        return None
+    key = goal_key(sess)
+    if item.get("judged") == key:
+        return None
+    hit = load_json(GOALS).get(Path(sess["transcript"]).stem)
+    if hit and hit["key"] == key:
+        note = hit["note"]
+    else:
+        note = judge_goal(sess["transcript"])
+        with _goals["lock"]:
+            kept = load_json(GOALS) | {Path(sess["transcript"]).stem: {"key": key, "note": note}}
+            tmp = GOALS.with_suffix(".tmp")
+            tmp.write_text(json.dumps(kept))
+            tmp.replace(GOALS)
+    done = False
+    if note["state"] == "done":  # a reply that still asks him keeps the item; a closed tab may never have been classified
+        act = cached_action(sess["full"]) or work_out_action(sess["full"], (recent_prompts(sess["transcript"], 1) or [""])[-1])
+        if not act:
+            return None  # another thread is classifying this reply: try again next pass
+        done = act["kind"] == "none"
+    with _work_lock:
+        w = load_work()
+        it = w["items"].get(item["id"])
+        if not it or it["state"] != "active" or it["updated"] != item["updated"] or it["sessions"] != item["sessions"]:
+            return None  # edited, resumed or given a new tab while the judge ran
+        now = item_newest(it)
+        if not now or goal_key(now) != key:
+            return None  # the session moved on while the judge ran
+        it.update(judged=key, stands=note["state"], note=note["proof"] if done else note["left"] or it["note"])
+        if done:
+            it.update(state="done", done_at=time.time(), auto_done=True)
+            it.pop("new", None)
+        save_work(w)
+    return "done" if done else "asks" if note["state"] == "done" else note["state"]
 
 
 def keep_done():

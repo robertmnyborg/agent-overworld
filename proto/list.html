@@ -25,7 +25,7 @@ h2{font-size:13px;font-weight:600;margin:20px 20px 4px} h2 span{color:var(--mut)
 .meta{color:var(--mut);font-size:12.5px;grid-column:2} .prs{color:var(--acc)}
 .quiet .ask{font-size:14px} #list details{margin:20px 0 0} #list summary{padding:4px 20px;cursor:pointer;font-size:13px;font-weight:600}
 .empty{padding:40px 20px;color:var(--mut)}
-.row.done{cursor:default} .row.done:hover{background:none}
+.drow{display:grid;grid-template-columns:52px 1fr;gap:0 10px;padding:9px 20px} .drow .ask{font-size:14px}
 .reopen{grid-column:2;justify-self:start;margin-top:4px;border:1px solid var(--line);background:none;color:var(--fg);border-radius:7px;padding:3px 9px;font:12.5px var(--ui);cursor:pointer}
 .reopen:hover{background:var(--chip)} .reopen:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 </style></head><body>
@@ -112,13 +112,14 @@ function render(data, { selected }) {
     sum.onclick = () => { moreOpen = !d.open; };
     d.append(sum, ...rest.map(t => row(t, selected, true))); list.append(d);
   }
-  const done = (data.autoDone || []).filter(p => !goal || p.group === goal)
+  const known = new Set(data.goals.map(g => g.id)), inGoal = p => goal === "_unfiled" ? !known.has(p.group) || p.group === "" : p.group === goal;
+  const done = (data.autoDone || []).filter(p => !goal || inGoal(p))
     .filter(p => !find || [p.title, p.note].join(" ").toLowerCase().includes(find));
   if (done.length) {
     const d = E("details"); d.open = doneOpen || !!find; const sum = E("summary", null, `Marked done by Overworld this week ${done.length}`);
     sum.onclick = () => { doneOpen = !d.open; };
     d.append(sum, ...done.map(p => {
-      const r = E("div", "row quiet done");
+      const r = E("div", "drow"); // not a .row: arrow keys and j/k skip it
       r.append(E("span", "age", OW.ago(p.done_at * 1000)), E("span", "ask", p.title));
       if (p.note) r.append(E("span", "meta", p.note));
       const back = E("button", "reopen", "Reopen");
@@ -132,7 +133,7 @@ function render(data, { selected }) {
     }));
     list.append(d);
   }
-  if (!all.length) list.append(E("p", "empty", find ? `Nothing matches "${find}".` : "Nothing is waiting on you."));
+  if (!all.length && !done.length) list.append(E("p", "empty", find ? `Nothing matches "${find}".` : "Nothing is waiting on you."));
   if (focused) { const f = list.querySelector(`[data-id="${CSS.escape(focused)}"]`); if (f) f.focus({ preventScroll: true }); }
   if (first) { first = false; const r = list.querySelector(".row"); if (r && need.length) { OW.open(r.dataset.id); document.activeElement.blur(); } }
   else if (selected) { const r = list.querySelector("[aria-current=true]"); if (r) r.scrollIntoView({ block: "nearest" }); }

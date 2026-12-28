@@ -57,6 +57,11 @@ def main():
     server.save_work({"seeded": True, "items": {"w1": item}, "skip": [], "proposal": None})
     server.state = lambda: {"regions": []}
     server.live_tabs = lambda st: {}
+    classified = []
+    def fake_action(full, prompt):  # a closed tab's reply gets classified on the spot
+        classified.append(full)
+        return {"kind": "none", "action": "Nothing needed.", "options": []}
+    server.work_out_action = fake_action
 
     server.model_call = votes(["done", "done", "open"])
     check("split vote keeps item", server.judge_pass(), {"w1": "unsure"})
@@ -89,6 +94,48 @@ def main():
     reset_judged()
     server.live_tabs = lambda st: {tr: {"needs": True, "status": "waiting"}}
     check("item with a tab asking is skipped", server.judge_pass(), {})
+
+    check("unclassified reply was classified, not assumed", len(classified) > 0, True)
+
+    server.live_tabs = lambda st: {}
+    reset_judged()
+    server.state = lambda: {"regions": [], "error": "cmux is not running"}
+    server.model_call = votes(["done", "done", "done"])
+    check("cmux down: no pass", server.judge_pass(), {})
+    server.state = lambda: {"regions": []}
+
+    reset_judged()
+    server.work_out_action = lambda full, prompt: None
+    server.model_call = votes(["done", "done", "done"])
+    check("reply still being classified: retried later", server.judge_pass(), {})
+    check("not marked judged", "judged" in server.load_work()["items"]["w1"], False)
+    server.work_out_action = fake_action
+
+    reset_judged()
+    real_judge = server.judge_goal
+    def resumed(tr_):  # Robert resumes the item while its judge runs
+        w = server.load_work(); w["items"]["w1"]["updated"] = 99; server.save_work(w)
+        return real_judge(tr_)
+    server.judge_goal = resumed
+    server.model_call = votes(["done", "done", "done"])
+    check("item resumed during judge is left alone", server.judge_pass(), {})
+    check("resumed item still active", server.load_work()["items"]["w1"]["state"], "active")
+    server.judge_goal = real_judge
+
+    reset_judged()
+    w = server.load_work()
+    bad = dict(w["items"]["w1"], id="w0", title="Bad", sessions=[tr])
+    w["items"] = {"w0": bad, "w1": w["items"]["w1"]}
+    server.save_work(w)
+    calls = iter([RuntimeError("vote timed out")])
+    def flaky(rules, payload, schema, model="haiku", timeout=None):
+        e = next(calls, None)
+        if e:
+            raise e
+        return votes(["done"])(rules, payload, schema)
+    server.model_call = flaky
+    got = server.judge_pass()
+    check("one failing item does not block the next", got.get("w1"), "done")
 
     print("\n".join(failures) or "all judge checks pass")
     sys.exit(1 if failures else 0)
