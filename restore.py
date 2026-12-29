@@ -4,7 +4,7 @@ cmux resumes sessions itself, but not one that got to say goodbye: a killed Clau
 the tab comes back as a bare shell (2026-12-28: 56 sessions killed at once, 13 came back; 35 killed later, 1 came back).
 cmux's ledger tells the two apart: a session Robert quits ends with "prompt_input_exit", a killed one with "other" or with no end at all.
 
-A restored tab gets no new notice unless the kill cut its turn short. One it already had stays.
+A session cut off mid-task is told to carry on. A restored tab gets no new notice; one it already had stays.
 agy sessions are left to cmux: the ledger does not say when they end.
 """
 import json, re, shlex, subprocess, time
@@ -15,6 +15,8 @@ import cmux2
 
 LEDGER = Path.home() / ".cmux" / "sessions"
 LAUNCH = str(Path.home() / "bin" / "claude-home")
+CONTINUE = ("A crash or restart cut you off mid-task and this session was reopened automatically. Continue where you left off. "
+            "First check which of the interrupted steps finished, so nothing runs twice.")
 EVERY = 15  # seconds between looks
 GRACE = 30  # seconds a tab sits at its prompt first, so cmux's own resume goes ahead
 BATCH = 5  # sessions started per look
@@ -112,10 +114,8 @@ class Restore:
                 continue
             cut = self.last_reply(s["transcript"])[2] in ("tool_use", "user")
             self.typed[s["session"]] = [*recent, now]
-            cli("terminal", tab, "write", "--text", f"cd {shlex.quote(s['cwd'])}; {shlex.quote(LAUNCH)} --resume {s['session']}\r")
-            if cut:
-                cli("notify", "--surface", tab, "--title", "Stopped mid-task by a restart", "--desktop", "false")
-            print(f"{time.strftime('%H:%M:%S')} restored {s['session']} in {tab}{' (was mid-task)' if cut else ''}", flush=True)
+            cli("terminal", tab, "write", "--text", f"cd {shlex.quote(s['cwd'])}; {shlex.quote(LAUNCH)} --resume {s['session']}{' ' + shlex.quote(CONTINUE) if cut else ''}\r")
+            print(f"{time.strftime('%H:%M:%S')} restored {s['session']} in {tab}{' (was mid-task, told to continue)' if cut else ''}", flush=True)
 
     def run(self):
         while True:
