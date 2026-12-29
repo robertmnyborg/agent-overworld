@@ -7,7 +7,7 @@ cmux's ledger tells the two apart: a session Robert quits ends with "prompt_inpu
 A restored tab gets no new notice unless the kill cut its turn short. One it already had stays.
 agy sessions are left to cmux: the ledger does not say when they end.
 """
-import json, os, re, shlex, subprocess, time
+import json, re, shlex, subprocess, time
 from datetime import datetime
 from pathlib import Path
 
@@ -25,27 +25,27 @@ REPEATED = "claude-code is done"  # cmux sends it again for finished sessions ea
 
 
 def ledger():
-    return [json.loads(l) for f in sorted(LEDGER.glob("*.jsonl")) for l in f.read_text().splitlines() if l.endswith("}")]
+    out = []
+    for f in LEDGER.glob("*.jsonl"):
+        for l in f.read_text().splitlines():
+            try:
+                out.append(json.loads(l))
+            except json.JSONDecodeError:
+                pass  # still being written, or two writes that ran together; one lost line must not stop every restore
+    return sorted(out, key=lambda e: e["at_ms"])
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
-def lost(events, snap, running, now, alive=alive):
+def lost(events, snap, running, now):
     """[(tab, start event)] for each tab at a bare prompt whose last session did not end by Robert's hand."""
-    last, start, starts = {}, {}, {}
+    last, final, start, starts = {}, {}, {}, {}  # by tab, then by session
     for e in events:
         tab = (e.get("cmux") or {}).get("terminal")
         if not tab or e.get("harness") != "claude" or not e.get("interactive") or e["event"] not in ("start", "end"):
             continue  # a tab also logs the background Claude calls its scripts make
-        last[tab] = e
+        last[tab] = final[e["session"]] = e
         if e["event"] == "start":
-            start[e["session"]] = e
+            if e.get("reason") != "compact":  # that one names the folder it had moved to, where Claude can't find it
+                start[e["session"]] = e
             if e.get("reason") == "resume" and now - e["at_ms"] / 1000 < WITHIN:
                 starts[e["session"]] = starts.get(e["session"], 0) + 1
     shown = {t["content_id"] for t in snap["tabs"]}
@@ -53,10 +53,10 @@ def lost(events, snap, running, now, alive=alive):
     for t in snap["terminals"]:
         e, extra = last.get(t["id"]), t.get("extra") or {}
         prompt = extra.get("prompt")
-        if not e or t["id"] not in shown or not prompt or extra.get("typed") or now - int(prompt["since_ms"]) / 1000 < GRACE:
+        if not e or t["id"] not in shown or not prompt or now - int(prompt["since_ms"]) / 1000 < GRACE:
             continue
-        if e.get("reason") != "other" if e["event"] == "end" else alive(e["pid"]):
-            continue
+        if final[e["session"]] is not e or e["event"] == "end" and e.get("reason") != "other":
+            continue  # it went on in another tab, or Robert quit it
         s = start.get(e["session"])
         if s and e["session"] not in running and starts.get(e["session"], 0) < TRIES:
             out.append((t["id"], s))
@@ -68,10 +68,10 @@ def stale_notices(notices, sessions):
     out = []
     for n in notices:
         s = sessions.get(n.get("terminal_id"))
-        if not n["unread"] or not s or s["status"] == "shell" or s["needs"] or not s["turn_at"]:
+        if not n["unread"] or not s or s["status"] == "shell" or s["needs"]:
             continue
-        turn = datetime.fromisoformat(s["turn_at"].replace("Z", "+00:00")).timestamp()
-        if RESUMED.match(n["title"]) or n["title"] == REPEATED and int(n["created_at_ms"]) / 1000 - turn > AFTER_TURN:
+        turn = s["turn_at"] and datetime.fromisoformat(s["turn_at"].replace("Z", "+00:00")).timestamp()
+        if RESUMED.match(n["title"]) or n["title"] == REPEATED and turn and int(n["created_at_ms"]) / 1000 - turn > AFTER_TURN:
             out.append(n["id"])
     return out
 
@@ -80,6 +80,12 @@ def cli(*args):
     out = subprocess.run([cmux2.CLI, *args], capture_output=True, text=True, timeout=30)
     if out.returncode:
         raise RuntimeError(f"cmux {' '.join(args[:3])}: {out.stderr.strip()[:200]}")
+    return out.stdout
+
+
+def typing(tab):
+    """Is there half-typed text at its prompt? Only this call knows, not the snapshot."""
+    return bool((json.loads(cli("--json", "terminal", tab, "show")).get("extra") or {}).get("typed"))
 
 
 def has_turn(transcript):
@@ -102,6 +108,8 @@ class Restore:
             if len(recent) < TRIES and not (recent and now - recent[-1] < 60) and has_turn(s.get("transcript")):  # under 60 s: still starting
                 ready.append((tab, s, recent))
         for tab, s, recent in ready[:BATCH]:
+            if typing(tab):
+                continue
             cut = self.last_reply(s["transcript"])[2] in ("tool_use", "user")
             self.typed[s["session"]] = [*recent, now]
             cli("terminal", tab, "write", "--text", f"cd {shlex.quote(s['cwd'])}; {shlex.quote(LAUNCH)} --resume {s['session']}\r")
