@@ -34,7 +34,6 @@ moved = {**ev("t", "s", "start", "compact", 200), "cwd": "/elsewhere"}
 assert [s["cwd"] for _, s in restore.lost([start, moved, killed], {"terminals": [term("t")], "tabs": [{"content_id": "t"}]}, (), NOW)] == ["/w"]
 assert found([start, killed], term("t"), running={"s"}) == [], "open in another tab"
 assert found([start, killed], term("t"), tabs=[]) == [], "its tab is closed"
-assert found([start, killed, *[e for i in range(3) for e in (ev("t", "s", "start", "resume", 90 - i), ev("t", "s", "end", "other", 89 - i))]], term("t")) == [], "it keeps dying"
 helper = [ev("t", "h", e, r, 90, interactive=False) for e, r in (("start", "startup"), ("end", "other"))]
 assert found([start, *helper], term("t")) == [("t", "s")], "a background call is not the tab's session"
 assert found([{**start, "cmux": None}, start, killed], term("t"), {"id": "bare"}) == [("t", "s")], "records with no tab or no details"
@@ -81,6 +80,10 @@ assert sum(c[0] == "notify" for c in calls) == 4
 drafts.clear()
 r.reopen(snap, NOW + 15)
 assert [c[1] for c in calls if c[0] == "terminal"][4:] == ["t2", "t6", "t7"], calls
+calls.clear()
+for i in range(20):
+    r.reopen(snap, NOW + 100 + 40 * i)
+assert sum(c[0] == "terminal" and c[1] == "t1" for c in calls) == restore.TRIES - 1, "a session that keeps dying is left alone"
 bad = Path(tempfile.mkdtemp())
 (bad / "b.jsonl").write_text('{"at_ms": 1}\n{"at_ms": 5}{"at_ms": 6}\n{"at_ms')
 (bad / "a.jsonl").write_text('{"at_ms": 2}\n')

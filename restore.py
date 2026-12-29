@@ -18,7 +18,7 @@ LAUNCH = str(Path.home() / "bin" / "claude-home")
 EVERY = 15  # seconds between looks
 GRACE = 30  # seconds a tab sits at its prompt first, so cmux's own resume goes ahead
 BATCH = 5  # sessions started per look
-TRIES, WITHIN = 3, 1800  # a session that dies again after this many starts in this many seconds stays closed
+TRIES, WITHIN = 6, 1800  # a session that dies again after this many starts in this many seconds waits; three crashes in 35 minutes is real (2026-12-28)
 AFTER_TURN = 60  # a "done" notice this long after the last turn comes from a restart, not from a reply
 RESUMED = re.compile(r"^\S+ resumed$")
 REPEATED = "claude-code is done"  # cmux sends it again for finished sessions each time it relaunches
@@ -37,7 +37,7 @@ def ledger():
 
 def lost(events, snap, running, now):
     """[(tab, start event)] for each tab at a bare prompt whose last session did not end by Robert's hand."""
-    last, final, start, starts = {}, {}, {}, {}  # by tab, then by session
+    last, final, start = {}, {}, {}  # by tab, then by session
     for e in events:
         tab = (e.get("cmux") or {}).get("terminal")
         if not tab or e.get("harness") != "claude" or not e.get("interactive") or e["event"] not in ("start", "end"):
@@ -46,8 +46,6 @@ def lost(events, snap, running, now):
         if e["event"] == "start":
             if e.get("reason") != "compact":  # that one names the folder it had moved to, where Claude can't find it
                 start[e["session"]] = e
-            if e.get("reason") == "resume" and now - e["at_ms"] / 1000 < WITHIN:
-                starts[e["session"]] = starts.get(e["session"], 0) + 1
     shown = {t["content_id"] for t in snap["tabs"]}
     out = []
     for t in snap["terminals"]:
@@ -58,7 +56,7 @@ def lost(events, snap, running, now):
         if final[e["session"]] is not e or e["event"] == "end" and e.get("reason") != "other":
             continue  # it went on in another tab, or Robert quit it
         s = start.get(e["session"])
-        if s and e["session"] not in running and starts.get(e["session"], 0) < TRIES:
+        if s and e["session"] not in running:
             out.append((t["id"], s))
     return out
 
@@ -107,7 +105,7 @@ class Restore:
         ready = []
         for tab, s in lost(ledger(), snap, cmux2.claude_sessions(), now):
             recent = [t for t in self.typed.get(s["session"], []) if now - t < WITHIN]
-            if len(recent) < TRIES and not (recent and now - recent[-1] < 60) and has_turn(s.get("transcript")):  # under 60 s: still starting
+            if len(recent) < TRIES and not (recent and now - recent[-1] < GRACE) and has_turn(s.get("transcript")):  # just typed: still starting
                 ready.append((tab, s, recent))
         for tab, s, recent in ready[:BATCH]:
             if typing(tab):
