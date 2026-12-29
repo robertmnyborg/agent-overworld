@@ -56,7 +56,7 @@ assert not cleared(note("claude-code is done", 3)), "a reply just finished"
 assert not cleared(note("Claude finished", 500)) and not cleared(note("YouTube needs sign-in", 500)), "real notices stay"
 assert not cleared(note("claude resumed", 500, tab="other")) and not cleared(note("claude resumed", 500), status="shell")
 
-# one pass: five at a time, no second start while the first is still coming up, a mid-task one is flagged, an empty one is left alone
+# one pass: five at a time, no second start while the first is still coming up, a mid-task one carries on, an empty one is left alone
 calls = []
 drafts = {"t2"}
 
@@ -76,10 +76,14 @@ snap = {"terminals": [term(f"t{i}") for i in range(8)], "tabs": [{"content_id": 
 r = restore.Restore(None, lambda path: ("", None, "tool_use", ""))
 r.reopen(snap, NOW)
 assert [c[1] for c in calls if c[0] == "terminal"] == ["t1", "t3", "t4", "t5"], calls  # t2 has half-typed text
-assert sum(c[0] == "notify" for c in calls) == 4
+assert all(restore.CONTINUE in c[-1] for c in calls), calls
+calls.clear()
+restore.Restore(None, lambda path: ("", None, "assistant", "")).reopen(snap, NOW)
+assert calls and not any(restore.CONTINUE in c[-1] for c in calls), "a finished one just opens"
+calls.clear()
 drafts.clear()
 r.reopen(snap, NOW + 15)
-assert [c[1] for c in calls if c[0] == "terminal"][4:] == ["t2", "t6", "t7"], calls
+assert [c[1] for c in calls if c[0] == "terminal"] == ["t2", "t6", "t7"], calls
 calls.clear()
 for i in range(20):
     r.reopen(snap, NOW + 100 + 40 * i)
