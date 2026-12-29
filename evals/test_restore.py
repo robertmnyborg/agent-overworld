@@ -64,7 +64,7 @@ drafts = {"t2"}
 
 def cli(*a):
     if a[-1] == "show":
-        return '{"extra": {"typed": %s}}' % ("true" if a[2] in drafts else "false")
+        return '{"extra": {"typed": true, "prompt": {"since_ms": "50"}, "last_input": {"at_ms": "%d"}}}' % (60 if a[2] in drafts else 40)
     calls.append(a)
 
 
