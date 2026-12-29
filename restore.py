@@ -85,7 +85,9 @@ def cli(*args):
 
 def typing(tab):
     """Is there half-typed text at its prompt? Only this call knows, not the snapshot."""
-    return bool((json.loads(cli("--json", "terminal", tab, "show")).get("extra") or {}).get("typed"))
+    x = json.loads(cli("--json", "terminal", tab, "show")).get("extra") or {}
+    # after a hard kill `typed` still tells of the input the dead session got, so the input must be newer than the prompt
+    return bool(x.get("typed") and x.get("prompt") and int((x.get("last_input") or {}).get("at_ms", 0)) > int(x["prompt"]["since_ms"]))
 
 
 def has_turn(transcript):
