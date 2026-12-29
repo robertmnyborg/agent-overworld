@@ -27,8 +27,8 @@ snap = {
     "tabs": [tab(5, "pane_2", "🧵 Kid", 1), tab(4, "pane_2", "🔄 MAIN: Job", 0), tab(6, "pane_2", "~", 2), tab(7, "pane_3", "✅ Kid", 0),
              tab(8, "pane_3", "shell", 1), tab(9, "pane_3", "🚨 Ask", 2), tab(1, "pane_3", "Old", 3), tab(2, "pane_0", "Home tab")],
     "agents": [agent("term_4x", "working"), agent("term_5x", "done", 5), agent("term_6x"), agent("term_7x"), agent("term_9x", "blocked", 9),
-               agent("term_1x", "working", NOW - STALE_MS - 1), agent("term_2x", "blocked")],
-    "notifications": [{"unread": True, "terminal_id": "term_7x"}, {"unread": False, "terminal_id": "term_6x"}],
+               agent("term_8x", "done"), agent("term_1x", "working", NOW - STALE_MS - 1), agent("term_2x", "blocked")],
+    "notifications": [{"unread": True, "terminal_id": "term_7x"}, {"unread": True, "terminal_id": "term_5x"}, {"unread": False, "terminal_id": "term_6x"}],
 }
 got = build(snap, spaces, [{"id": "grp_a", "name": "Area", "collapsed": True}], NOW)
 area, w3 = got["tree"]
@@ -36,7 +36,7 @@ assert (area["name"], area["collapsed"], [w["id"] for w in area["workspaces"]]) 
 rows = area["workspaces"][0]["sessions"] + w3["sessions"]
 assert [(s["tab"], s["name"], s["role"], s["state"]) for s in rows] == [
     ("tab_4", "Job", "main", "working"), ("tab_5", "Kid", "spinoff", "turn"), ("tab_6", "W2", None, "idle"),
-    ("tab_7", "Kid", "done", "turn"), ("tab_9", "Ask", None, "needs"), ("tab_1", "Old", None, "stale")], rows
+    ("tab_7", "Kid", "done", "turn"), ("tab_8", "shell", None, "idle"), ("tab_9", "Ask", None, "needs"), ("tab_1", "Old", None, "stale")], rows
 assert [s["tab"] for s in got["waiting"]] == ["tab_9", "tab_5", "tab_7"], got["waiting"]  # input first, then oldest
 own = {t["content_id"]: t["id"] for t in snap["tabs"]}
 assert all(own[s["terminal"]] == s["tab"] for s in rows + got["waiting"])

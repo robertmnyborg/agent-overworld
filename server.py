@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import cmux2, rail, steps, tab_marks, tab_roles, traffic
+import cmux2, rail, restore, steps, tab_marks, tab_roles, traffic
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
@@ -3598,4 +3598,5 @@ if __name__ == "__main__":
     threading.Thread(target=keep_pr_trees, daemon=True).start()
     threading.Thread(target=keep_parking, daemon=True).start()
     threading.Thread(target=tab_marks.Marks(cmux_raw).run, daemon=True).start()
+    threading.Thread(target=restore.Restore(state, last_reply).run, daemon=True).start()
     httpd.serve_forever()

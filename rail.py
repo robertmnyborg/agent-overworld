@@ -25,7 +25,7 @@ def session_state(agent, unread, now_ms):
         return "needs"
     if agent["state"] == "working":
         return "stale" if now_ms - int(agent["updated_at_ms"]) > STALE_MS else "working"
-    return "turn" if agent["state"] == "done" or unread else "idle"
+    return "turn" if unread else "idle"  # "done" means the session ended, which asks nothing
 
 
 def build(snap, spaces, groups, now_ms, dock=None):
