@@ -1286,6 +1286,44 @@ def keep_usage():
         time.sleep(USAGE_EVERY)
 
 
+LOGIN_EVERY = 600  # seconds between checks, so the warning goes away soon after a new login
+LOGIN_WARN = 7 * 86400
+_login = {}  # what `claude auth status` last said
+
+
+def keep_login():
+    """Background: ask Claude Code when its login ends."""
+    while True:
+        try:
+            # signed out also exits non-zero, with the same JSON, so the exit code is not checked
+            out = subprocess.run([CLAUDE, "auth", "status"], capture_output=True, text=True, timeout=60)
+            status = json.loads(out.stdout)
+            if status["loggedIn"]:
+                datetime.fromisoformat(status["loginExpiresAt"].replace("Z", "+00:00"))
+            _login.update(status)
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError, AttributeError) as e:
+            print(f"{time.strftime('%H:%M:%S')} login check failed: {e!r}"[:400], flush=True)
+        time.sleep(LOGIN_EVERY)
+
+
+def login_warning(status, now):
+    """The words for the strip on every page, or None while the login is good for more than 7 days."""
+    renew = "To renew it, run claude auth login in a terminal on the Mac."
+    if not status:
+        return None  # not checked yet
+    if not status["loggedIn"]:
+        return f"Claude is signed out on this Mac. {renew}"
+    end = datetime.fromisoformat(status["loginExpiresAt"].replace("Z", "+00:00"))
+    left = end.timestamp() - now
+    if left > LOGIN_WARN:
+        return None
+    when = f"{end.astimezone():%a %b %-d at %-I:%M %p}"
+    if left <= 0:
+        return f"The Claude login on this Mac ended {when}. {renew}"
+    n, unit = (int(left // 86400), "day") if left >= 86400 else (max(1, int(left // 3600)), "hour")
+    return f"The Claude login on this Mac ends {when}, in {n} {unit}{'' if n == 1 else 's'}. {renew}"
+
+
 def usage():
     """Latest weekly reading plus this week's history of the all-models limit (readings sharing its reset time)."""
     reading = _usage["reading"]
@@ -3406,6 +3444,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, galaxy(state()))
         elif self.path.startswith("/api/planet?id="):
             self._send(200, planet(self.path.split("=", 1)[1], state()))
+        elif self.path == "/api/login":
+            self._send(200, {"warning": login_warning(_login, time.time())})
         elif self.path == "/api/usage":
             self._send(200, usage())
         elif self.path.startswith("/api/timeline?surface="):
@@ -3588,6 +3628,7 @@ if __name__ == "__main__":
     threading.Thread(target=keep_workspace, daemon=True).start()
     threading.Thread(target=keep_actions, daemon=True).start()
     threading.Thread(target=keep_usage, daemon=True).start()
+    threading.Thread(target=keep_login, daemon=True).start()
     threading.Thread(target=keep_work, daemon=True).start()
     threading.Thread(target=keep_came_from, daemon=True).start()
     threading.Thread(target=keep_asks, daemon=True).start()

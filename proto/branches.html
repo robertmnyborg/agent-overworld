@@ -595,4 +595,5 @@ async function tick() {
 }
 post("/api/log", { event: "open", detail: OWN ? "phone" : ON_PHONE ? "phone, streamed" : "branches" }).catch(e => console.warn("open not logged", e));
 tick().then(() => { if (location.hash) route(); listen(); }); setInterval(tick, 5000); setInterval(rewire, 3e4);
-</script></body></html>
+</script><script src="/proto/login.js"></script>
+</body></html>
