@@ -115,7 +115,7 @@ const mac = (w, h) => tab(`mac ${w}`, w, h, false, "/proto/branches.html", async
   t.ok(await t.run(`$("side").hidden && document.querySelector('li.sel').dataset.id === "${id}"`), "the row is marked and no copy of the conversation opens");
   t.ok(await t.run(fits + ` && $("beside").scrollWidth <= innerWidth`), "the half window fits"); await t.shot(`mac-${w}-beside`);
   await closing(t, "#beside", id); await sleep(300);
-  const other = rowAt(170, h * .6); await t.click(other); await sleep(1500);
+  const other = rowAt(240, h * .7); await t.click(other); await sleep(1500);
   t.ok(await t.run(`__posts.filter(p => p[0] === "/api/dock").length`) === 2 && await t.run(`$("side").hidden`), "a second click swaps it, also in a narrow pane");
   await t.click(`[...document.querySelectorAll("#beside .btn")].find(b => b.textContent === "Send back")`); await t.until(`$("beside").hidden`, "Send back clears the strip"); await t.size(w, h); await sleep(300);
   if (!(await t.run(`needing().some(n => !n.stopped && !n.s.exited)`))) return;
