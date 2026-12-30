@@ -3,9 +3,9 @@
 <title>Overworld: Branches</title>
 <style>
 :root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;--mono:ui-monospace,Menlo,monospace;color-scheme:light dark;
-  --bg:#FAF9F5;--panel:#FFFFFF;--line:#E3E0D5;--fg:#1B1B19;--mut:#66655F;--chip:#F0EEE6;--hot:#A34A12;--dot:#C96F00;--acc:#1F5F99;--onacc:#FFFFFF;--limb:#BDB9AB;
+  --bg:#FAF9F5;--panel:#FFFFFF;--line:#E3E0D5;--fg:#1B1B19;--mut:#66655F;--chip:#F0EEE6;--hot:#A34A12;--dot:#C96F00;--acc:#1F5F99;--onacc:#FFFFFF;--ok:#3F7043;--limb:#BDB9AB;
   --row:28px;--q:20px;--gap:28px}
-@media (prefers-color-scheme:dark){:root{--bg:#121214;--panel:#19191C;--line:#2D2D32;--fg:#ECECEE;--mut:#A0A0A8;--chip:#26262B;--hot:#F0A64B;--dot:#F0A64B;--acc:#6FAEE8;--onacc:#0B1520;--limb:#55555E}}
+@media (prefers-color-scheme:dark){:root{--bg:#121214;--panel:#19191C;--line:#2D2D32;--fg:#ECECEE;--mut:#A0A0A8;--chip:#26262B;--hot:#F0A64B;--dot:#F0A64B;--acc:#6FAEE8;--onacc:#0B1520;--ok:#7CC48A;--limb:#55555E}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--ui);overflow:hidden;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;touch-action:manipulation}
@@ -87,6 +87,7 @@ a.btn{display:flex;align-items:center;text-decoration:none}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.acts .btn:not(.go){background:none}
 textarea{display:block;width:100%;min-height:36px;max-height:180px;resize:none;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);padding:7px 9px;font:14px/1.45 var(--ui)}
 .note{color:var(--hot);font-size:13px}
+.clr{color:var(--ok)}.clr::before{content:"✓ "}.ev{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--chip);font-size:13px}.ev a{color:var(--acc)}.ev .said{display:block;color:var(--mut)}.ev .acts .btn:not(.go){background:var(--panel)}
 .full{overflow-wrap:anywhere;font-size:13px;max-height:260px;overflow:auto;margin:6px 0 0}
 details summary{color:var(--mut);font-size:12px;cursor:pointer;margin-top:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:var(--mut);max-height:260px;overflow:auto;margin:6px 0 0}
@@ -179,11 +180,14 @@ async function load() {
   }).filter(f => f.all.length);
   return { folders, nodes: new Map(folders.flatMap(f => f.all).map(n => [n.id, n])) };
 }
+const day = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); // news can be two weeks old, so a weekday is not enough
+const newsLine = n => n.s.cleared.news.map(x => `${x.text}, ${day(x.at)}`).join(" · ");
 const fresh = n => n.state === "needs" && Date.now() - n.asked < 864e5;
 const needing = () => [...data.nodes.values()].filter(n => n.state === "needs");
 
 // ---------- the map ----------
-const shows = n => !only || n.state === "needs" || n.id === answering || n.kids.some(shows);
+const cleared = n => gone[n.id] !== askKey(n.s) && n.s.cleared || null; // what it waited on has happened, with the evidence
+const shows = n => !only || n.state === "needs" || cleared(n) || n.id === answering || n.kids.some(shows);
 function item(n, alone) {
   const li = el("li", n.state + (n.state !== "needs" ? "" : fresh(n) ? " fresh" : " old") + (n.id === reading || n.id === beside() ? " sel" : "") + (leaving.has(n.id) ? " going" : "")), row = el("button", "row");
   li.dataset.id = n.id;
@@ -198,6 +202,7 @@ function item(n, alone) {
   else if (leaving.has(n.id)) { const q = el("button", "q", "Closing. "); q.append(el("u", "", "Undo")); q.onclick = () => keep(n.id, true); li.append(q); }
   else if (n.state === "needs") { const q = el("button", "q", n.text); q.title = n.text; q.setAttribute("aria-label", "Answer: " + n.text); q.onclick = () => answer(n.id); li.append(q); }
   else if (n.parked) { const q = el("button", "q", n.parked + ". "); q.append(el("u", "", "Bring back")); q.onclick = () => bring(n); li.append(q); }
+  if (cleared(n) && n.id !== answering && !leaving.has(n.id)) { const c = el("button", "q clr", newsLine(n)); c.title = newsLine(n); c.setAttribute("aria-label", `${n.name}, may be unblocked: ${newsLine(n)}`); c.onclick = () => answer(n.id); li.append(c); }
   const kids = n.kids.filter(shows);
   if (kids.length) { const ul = el("ul", "spin"); ul.append(...kids.map(k => item(k))); li.append(ul); }
   return li;
@@ -237,12 +242,12 @@ function draw(force) {
   if (innerWidth >= 560) wide = true;
   strip(); about(); document.body.classList.toggle("small", innerWidth < 560);
   document.body.classList.toggle("reading", !!reading);
-  const now = JSON.stringify([innerWidth, innerHeight, reading, beside(), note, answering, only, [...leaving.keys()], [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, fresh(n), n.text, n.parked, n.up?.id])]);
+  const now = JSON.stringify([innerWidth, innerHeight, reading, beside(), note, answering, only, [...leaving.keys()], [...data.nodes.values()].map(n => [n.id, n.name, n.ws, n.state, fresh(n), n.text, n.parked, n.up?.id, cleared(n) && newsLine(n)])]);
   if (!force && now === drawn) return;
   drawn = now;
   const act = document.activeElement, ta = act?.tagName === "TEXTAREA" && box?.contains(act) && [act.selectionStart, act.selectionEnd];
   const foc = act?.closest?.("#cols li")?.dataset.id, onQ = act?.classList.contains("q"), top = $("map").scrollTop;
-  const n = needing().length; $("only").textContent = `Needs you ${n}`; $("all").textContent = `All ${data.nodes.size}`;
+  const n = needing().length, un = [...data.nodes.values()].filter(cleared).length; $("only").textContent = `Needs you ${n}` + (un ? ` · ${un} unblocked` : ""); $("all").textContent = `All ${data.nodes.size}`;
   $("only").setAttribute("aria-pressed", only); $("all").setAttribute("aria-pressed", !only);
   const fs = data.folders.filter(f => f.all.some(shows)), p = place(data.folders), cols = Array.from({ length: p.cols }, () => el("div", "col"));
   for (const f of fs) { const s = folder(f); if (s) cols[p.at[f.id]].append(s); }
@@ -352,6 +357,7 @@ function answerBox(n) {
   const b = el("div", "ans"), s = n.s, can = !n.stopped && !s.exited; b.dataset.key = askKey(s); b.onmousedown = e => { if (e.detail > 1 && !e.target.closest("textarea,.full")) e.preventDefault(); }; // a double click keeps the cursor in the reply
   b.append(el("div", "meta", n.sender && !/^robert\b/i.test(n.sender) ? "Asked by " + n.sender : ""), el("p", "", n.text));
   if (s.exited) b.append(el("p", "note", "This session's agent has exited. Open it and resume it first."));
+  if (cleared(n)) b.append(evidence(n, can));
   if (can && s.action?.options?.length) { const o = el("div", "opts"); for (const x of s.action.options) { const c = el("button", "btn", x); c.onclick = () => send(n, x, x, false, true); o.append(c); } b.append(o); }
   const t = el("textarea"); t.rows = 1; t.placeholder = s.action?.options?.length ? "Or write a reply (esc, then n for the next)" : "Reply (esc, then n for the next)"; if (document.body.classList.contains("small")) t.placeholder = "Reply"; t.value = drafts[n.id] || ""; t.disabled = !can; t.setAttribute("aria-label", "Reply to " + n.name);
   const acts = el("div", "acts"), go = el("button", "btn go", "Send"), mk = (l, f) => { const x = el("button", "btn", l); x.onclick = f; acts.append(x); return x; };
@@ -365,6 +371,21 @@ function answerBox(n) {
   if (s.full) { const d = el("details"); d.append(el("summary", "", "Full last reply"), plain("full", s.full.slice(-4000))); b.append(d); }
   sync(); requestAnimationFrame(sync); return b;
 }
+// What the server found in GitHub or Slack since the reply. Nothing is sent or put away until a button here is pressed.
+function evidence(n, can) {
+  const c = n.s.cleared, e = el("div", "ev");
+  for (const x of c.news) {
+    const p = el("p", "", x.text + ", " + day(x.at) + ". "), a = el("a", "", x.url.includes("slack.com") ? "Slack" : "GitHub"); a.href = x.url; a.target = "_blank"; a.rel = "noopener"; p.append(a);
+    if (x.quote) p.append(el("span", "said", `“${x.quote}”`)); e.append(p);
+  }
+  if (c.left.length) e.append(el("p", "meta", "Still open: " + c.left.join("; ")));
+  const acts = el("div", "acts"), tell = el("button", "btn go", "Tell it"), no = el("button", "btn", "Doesn't settle it");
+  tell.disabled = !can; tell.title = "Sends this news to the session and asks it to carry on";
+  tell.onclick = () => send(n, c.news.map(x => `${x.text} (${x.url}).`).join(" ") + " Check that this is what you were waiting on, then carry on with what it unblocks.", "the news", false, true);
+  no.onclick = () => post("/api/recheck", { key: c.key, verb: "hide" }).then(() => { n.s.cleared = null; const m = data.nodes.get(n.id); if (m) m.s.cleared = null; if (answering === n.id) closeAnswer(); else draw(true);
+    toast(`${n.name}: still waiting`, () => post("/api/recheck", { key: c.key, verb: "undo" }).then(tick, err => toast("Not brought back: " + err.message))); }, err => toast("Did not work: " + err.message));
+  acts.append(tell, no); e.append(acts); return e;
+}
 // The question leaves at once. The message waits 5 seconds so Undo is real; the server then refuses an answer if the session has replied again.
 const mark = (id, state) => { const n = data.nodes.get(id); if (n) n.state = state; }; // the box can hold a session from before the last refresh
 const nextAfter = id => { const q = [...$("cols").querySelectorAll("li.needs")].map(l => l.dataset.id), i = q.indexOf(id); return i > 0 ? q[i - 1] : null; };
@@ -375,7 +396,7 @@ function send(n, text, label, fromPane, picked) { // picked: an answer button, s
   const asked = n.state === "needs", typed = picked && drafts[n.id] || "", was = gone[n.id], bubble = `[data-mine="${n.id}"][data-sent="${++sends}"]`; flush(); keep(n.id); leave(n); delete drafts[n.id];
   const back = why => { document.querySelector(bubble)?.remove(); if (picked) drafts[n.id] = typed; else drafts[n.id] = drafts[n.id] ? text + "\n" + drafts[n.id] : text; if (was !== undefined) gone[n.id] = was; else delete gone[n.id]; if (asked) mark(n.id, "needs"); draw(true); if (reading === n.id) fillPane(n.id); if (why) toast(why); };
   held = { undo: () => { back(); if (fromPane && reading === n.id) pane.focus(); else if (asked) answer(n.id); else read(n.id); }, run: async () => {
-    try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); const m = document.querySelector(bubble); if (m) { m.dataset.arrived = 1; told = ""; } }
+    try { await post("/api/send", { workspace: n.s.workspace, surface: n.id, text, ask: asked || n.s.cleared ? askKey(n.s).replace(/^[\udc00-\udfff]/, "") : "" }); toast(`Sent to ${n.name}`); const m = document.querySelector(bubble); if (m) { m.dataset.arrived = 1; told = ""; } }
     catch (e) { back(`Not sent to ${n.name}: ${e.message}`); } } };
   held.timer = setTimeout(flush, HOLD); let left = HOLD / 1000; const line = () => `Sending to ${n.name} in ${left}s: ${label}`, me = held;
   const beat = setInterval(() => { left--; if (held !== me || left < 1) return clearInterval(beat); $("toast").firstChild.textContent = line(); }, 1000);
