@@ -14,7 +14,7 @@ const run = expression => new Promise((ok, bad) => { const id = ++seq;
 async function paste(html, link = "") {
   const init = JSON.stringify({ link, note: "", shot: "", hint: "" });
   const doc = page.replace("<script>", "<script>window.sent=[];window.webkit={messageHandlers:{capture:{postMessage:m=>sent.push(m)}}};").replace("__INIT__", () => init);
-  return run(`(()=>{document.open();document.write(${JSON.stringify(`<body>`)}+"<iframe id=f style='width:600px;height:300px'></iframe>");document.close();
+  return run(`(()=>{document.open();document.write(${JSON.stringify(`<!doctype html><body>`)}+"<iframe id=f style='width:600px;height:300px'></iframe>");document.close();
     const w=f.contentWindow;w.document.open();w.document.write(${JSON.stringify(doc)});w.document.close();
     const d=new w.DataTransfer();d.setData('text/html',${JSON.stringify(html)});d.setData('text/plain','plain');
     const t=w.document.getElementById('t');t.focus();const e=new w.ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true});t.dispatchEvent(e);
@@ -38,6 +38,9 @@ const cases = {
   "indent kept by white-space: pre": [`<div style="white-space: pre;"><div><b>if</b> x:</div><div>    y()</div><div>\tz()</div></div>`, "**if** x:\n    y()\n\tz()"],
   "indent by non-breaking spaces": [`<div><b>a</b></div><div>&nbsp;&nbsp;b</div>`, "**a**\n  b"],
   "quote with an indent": [`<blockquote><div>a</div><div>&nbsp;&nbsp;b</div></blockquote>`, "> a\n>   b"],
+  "indent before a bold word": [`<div style="white-space: pre;"><div><b>if</b> x:</div><div>    <b>return</b> y</div></div>`, "**if** x:\n    **return** y"],
+  "other block tags": [`<details><summary><b>More</b></summary>text</details><b>a</b><hr>b`, "**More**\ntext\n**a**\nb"],
+  "span shown as a block": [`<span style="display: block;"><b>a</b></span><span>b</span>`, "**a**\nb"],
   "line break in an item": [`<ul><li>a<br>b</li></ul>`, "- a\n   b"],
 };
 let bad = 0;
@@ -47,5 +50,14 @@ const plain = await paste(`<div style="color:#fff"><span>const a = 1;</span></di
 check("no formatting: the normal paste runs", () => assert.equal(plain.taken, false));
 const linked = await paste(ul(0, "a", "b"), "https://x.slack.com/archives/C1/p1");
 check("list after a link starts on its own line", () => assert.equal(linked.sent, "https://x.slack.com/archives/C1/p1\n- a\n- b"));
+// Random pages: apart from the ** marks, the note must have the same lines, words and indents as the browser's own plain text.
+const differ = await run(`(()=>{let seed=7;const rnd=n=>{seed=seed+0x6D2B79F5|0;let r=Math.imul(seed^seed>>>15,1|seed);r=r+Math.imul(r^r>>>7,61|r)^r;return ((r^r>>>14)>>>0)%n},pick=a=>a[rnd(a.length)];
+  const toMarkdown=f.contentWindow.toMarkdown,box=document.body.appendChild(document.createElement('div'));box.style.width='5000px';
+  const words=['a','b c',' d','e ','\\u00a0\\u00a0f','g\\n  h','<br>','<div><br></div>','<b>k</b>','<b> l </b>'],tags=['div','div','span','section','footer','figure','b','table','span style="display: block;"','div style="white-space: pre-wrap;"','div style="white-space: pre;"'];
+  const make=d=>Array.from({length:1+rnd(3)},()=>{if(!d||rnd(3)===0)return pick(words);const t=pick(tags),x=make(d-1);return t==='table'?'<table><tr><td>'+x+'</td></tr></table>':'<'+t+'>'+x+'</'+t.split(' ')[0]+'>'}).join('');
+  const lines=s=>s.replace(/\\*\\*/g,'').replace(/\\u00a0/g,' ').split('\\n').map(l=>l.trimEnd()).join('\\n').replace(/\\n{2,}/g,'\\n').trim();
+  const out=[];for(let i=0;i<3000;i++){const h='<b>x</b><br>'+make(3);box.innerHTML=h;const want=lines(box.innerText),got=lines(toMarkdown(h));if(want!==got)out.push({h,want,got})}
+  box.remove();out.sort((a,b)=>a.h.length-b.h.length);return {n:out.length,first:out.slice(0,6)}})()`);
+check("3000 random pages match the browser's plain text", () => assert.equal(differ.n, 0, JSON.stringify(differ, null, 1)));
 await fetch(`http://127.0.0.1:9223/json/close/${target.id}`);
 process.exit(bad ? 1 : 0);

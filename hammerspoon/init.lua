@@ -142,20 +142,22 @@ function toMarkdown(html){
  const body=new DOMParser().parseFromString(html,'text/html').body;
  if(!body.querySelector('li,b,strong,i,em,s,del,code,pre,blockquote,h1,h2,h3,h4,h5,h6'))return '';
  const wrap=(x,m)=>/[\x01\x02]/.test(x)||!/[^\s\x04\x05]/.test(x)?x:x.replace(/^([\s\x04\x05]*)([^]*?)([\s\x04\x05]*)$/,(_,a,b,c)=>a+m+b+m+c);
- const block=/^(div|p|ul|ol|li|dl|dt|dd|table|tr|section|article|header)$/;
+ const blockTag=/^(address|article|aside|blockquote|caption|center|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hgroup|hr|legend|li|main|menu|nav|ol|option|p|pre|search|section|summary|table|tbody|tfoot|thead|tr|ul)$/;
+ const isBlock=(n,g)=>n.style.display?!/^(inline|contents|table-cell)/.test(n.style.display):blockTag.test(g);
  const keepsBreaks=n=>{for(let p=n.parentElement;p;p=p.parentElement){const w=p.style.whiteSpaceCollapse||p.style.whiteSpace;if(w)return /^(pre|break)/.test(w)}return false};
  const walk=(n,pre)=>{
   if(n.nodeType===3){
-   if(pre)return n.data;
-   const kept=keepsBreaks(n)&&n.data.trim()?n.data.replace(/ /g,'\x04').replace(/\t/g,'\x05'):keepsBreaks(n)?n.data:n.data.replace(/[ \t\r\n\f]+/g,' ');
-   return kept.replace(/\u00a0/g,'\x04')}
+   let d=n.data;
+   if(!pre&&!keepsBreaks(n))d=d.replace(/[ \t\r\n\f]+/g,' ');
+   else if(pre||d.trim()||!d.includes('\n'))d=d.replace(/ /g,'\x04').replace(/\t/g,'\x05');  // only breaks and spaces: layout between tags
+   return d.replace(/\u00a0/g,'\x04')}
   if(n.nodeType!==1)return '';
   const g=n.tagName.toLowerCase(),x=[...n.childNodes].map(c=>walk(c,pre||g==='pre')).join('');
   if(g==='style'||g==='script')return '';
   if(g==='br')return '\n';
   if(g==='img')return n.alt;
   if(n.dataset.stringifyType==='paragraph-break')return '\x02';
-  if(pre)return block.test(g)&&!x.endsWith('\n')?x+'\n':x;  // code blocks with one <div> per line
+  if(pre)return isBlock(n,g)&&!x.endsWith('\n')?x+'\n':x;  // code blocks with one <div> per line
   if(g==='pre')return '\x02```\n'+x.replace(/\n$/,'')+'\n```\x02';
   if(g==='code')return wrap(x,'`');
   if(g==='b'||g==='strong')return n.style.fontWeight==='normal'||n.style.fontWeight==='400'?x:wrap(x,'**');  // Google Docs wraps every copy in a non-bold <b>
@@ -170,12 +172,12 @@ function toMarkdown(html){
   if(/^h[1-6]$/.test(g))return '\x02'+'#'.repeat(g[1])+' '+x.trim()+'\x02';
   if(g==='p')return '\x02'+x+'\x02';
   if(g==='td'||g==='th')return x+'\t';
-  return block.test(g)?'\x01'+x+'\x01':x};
+  return isBlock(n,g)?'\x01'+x+'\x01':x};
  const tidy=x=>{
-  x=x.replace(/[\x01\x02\s]*[\x01\x02][\x01\x02\s]*/g,r=>/\x02|\n[^]*\n|\x01\s*\n\s*\x01/.test(r)?'\n\n':'\n').trim();
+  x=x.replace(/[\x01\x02\s]*[\x01\x02][\x01\x02\s]*/g,r=>/\x02|\n[^]*\n|\x01\s*\n\s*\x01/.test(r)?'\n\n':'\n').replace(/ *(\n\x03*) */g,'$1').replace(/ +/g,' ').trim();
   while(x.startsWith('\x03')&&!/^[^\x03\n]/m.test(x))x=x.replace(/^\x03/gm,'');  // only nested items copied: start at the left edge
-  return x.replace(/\x03/g,'   ').replace(/\x04/g,' ').replace(/\x05/g,'\t')};
- return tidy(walk(body))}
+  return x};
+ return tidy(walk(body)).replace(/\x03/g,'   ').replace(/\x04/g,' ').replace(/\x05/g,'\t')}
 t.addEventListener('paste',e=>{const m=toMarkdown(e.clipboardData.getData('text/html'));if(m){e.preventDefault();document.execCommand('insertText',false,m)}});
 t.focus();t.setSelectionRange(t.value.length,t.value.length);
 document.getElementById('s').onclick=()=>post('Send',text());document.getElementById('c').onclick=()=>post('Cancel','');
