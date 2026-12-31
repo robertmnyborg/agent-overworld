@@ -133,7 +133,44 @@ if(link){const m=link.match(/slack\.com\/archives\/([^/]+)/);chip(m?'Slack messa
 // Lua owns the screenshot files; the page only shows a chip per path and reports which one was removed.
 function addShot(path){chip('Screenshot',path.split('/').pop().replace(/\.png$/,''),()=>msg({button:'unshot',path}))}
 if(init.shot)addShot(init.shot);
-const text=()=>[link,t.value.trim()].filter(Boolean).join(' ');
+// A pasted list starts on its own line, or its first bullet would run on from the link.
+const text=()=>{const n=t.value.trim();return [link,n].filter(Boolean).join(n.includes('\n')?'\n':' ')};
+// A copied list has its bullets only in the clipboard's HTML; its plain text has bare lines. So a formatted paste goes in as Markdown.
+// Slack does not nest its lists: each level is a separate list with data-indent. While building: \x01 = new line, \x02 = blank line, \x03 = one indent.
+function toMarkdown(html){
+ const body=new DOMParser().parseFromString(html,'text/html').body;
+ if(!body.querySelector('li,b,strong,i,em,s,del,code,pre,blockquote,h1,h2,h3,h4,h5,h6'))return '';
+ const wrap=(x,m)=>/[\x01\x02]/.test(x)||!x.trim()?x:x.replace(/^(\s*)([^]*?)(\s*)$/,(_,a,b,c)=>a+m+b+m+c);
+ const walk=(n,pre)=>{
+  if(n.nodeType===3)return pre?n.data:n.data.replace(/\s+/g,' ');
+  if(n.nodeType!==1)return '';
+  const g=n.tagName.toLowerCase(),x=[...n.childNodes].map(c=>walk(c,pre||g==='pre')).join('');
+  if(g==='style'||g==='script')return '';
+  if(g==='br')return '\n';
+  if(g==='img')return n.alt;
+  if(n.dataset.stringifyType==='paragraph-break')return '\x02';
+  if(pre)return x;
+  if(g==='pre')return '\x02```\n'+x.replace(/\n$/,'')+'\n```\x02';
+  if(g==='code')return wrap(x,'`');
+  if(g==='b'||g==='strong')return n.style.fontWeight==='normal'||n.style.fontWeight==='400'?x:wrap(x,'**');  // Google Docs wraps every copy in a non-bold <b>
+  if(g==='i'||g==='em')return wrap(x,'_');
+  if(g==='s'||g==='del')return wrap(x,'~~');
+  if(g==='li'){
+   const list=n.parentElement;let depth=-1;for(let p=list;p;p=p.parentElement)if(/^[UO]L$/.test(p.tagName))depth++;
+   depth=Math.max(depth,Number(list.dataset.indent)||0);
+   const mark=list.tagName==='OL'?(list.start+[...list.children].filter(c=>c.tagName==='LI').indexOf(n))+'. ':n.dataset.checked?(n.dataset.checked==='true'?'- [x] ':'- [ ] '):'- ';
+   return '\x01'+'\x03'.repeat(depth)+mark+x.replace(/^[\x01\x02\s]+|[\x01\x02\s]+$/g,'').replace(/\n/g,'\n'+'\x03'.repeat(depth+1))+'\x01'}
+  if(g==='blockquote')return '\x02'+tidy(x).replace(/^/gm,'> ')+'\x02';
+  if(/^h[1-6]$/.test(g))return '\x02'+'#'.repeat(g[1])+' '+x.trim()+'\x02';
+  if(g==='p')return '\x02'+x+'\x02';
+  if(g==='td'||g==='th')return x+'\t';
+  return /^(div|ul|ol|table|tr|section|article|header)$/.test(g)?'\x01'+x+'\x01':x};
+ const tidy=x=>{
+  x=x.replace(/[\x01\x02\s]*[\x01\x02][\x01\x02\s]*/g,r=>/\x02|\n[^]*\n/.test(r)?'\n\n':'\n').trim();
+  while(x.startsWith('\x03')&&!/^[^\x03\n]/m.test(x))x=x.replace(/^\x03/gm,'');  // only nested items copied: start at the left edge
+  return x.replace(/\x03/g,'   ')};
+ return tidy(walk(body))}
+t.addEventListener('paste',e=>{const m=toMarkdown(e.clipboardData.getData('text/html'));if(m){e.preventDefault();document.execCommand('insertText',false,m)}});
 t.focus();t.setSelectionRange(t.value.length,t.value.length);
 document.getElementById('s').onclick=()=>post('Send',text());document.getElementById('c').onclick=()=>post('Cancel','');
 // Header drags the window, the corner grip resizes it. Lua moves/sizes the window; screen coordinates stay absolute meanwhile.
