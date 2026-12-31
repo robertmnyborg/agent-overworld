@@ -29,6 +29,10 @@ const cases = {
   "Slack paragraph break, code, quote": [`<div>a <i>b</i><span data-stringify-type="paragraph-break"></span>c <code>d</code></div><pre>x\n  y</pre><blockquote>q<br>r</blockquote>`, "a _b_\n\nc `d`\n\n```\nx\n  y\n```\n\n> q\n> r"],
   "web page nested list": [`<ul>\n <li>a\n  <ul>\n   <li>b</li>\n  </ul>\n </li>\n <li><p>c</p></li>\n</ul>`, "- a\n   - b\n- c"],
   "Google Docs": [`<b style="font-weight:normal;"><p><span>t</span></p><ul><li><p>a</p></li><ul><li><p>b</p></li></ul></ul></b>`, "t\n\n- a\n   - b"],
+  "code block with a div per line": [`<pre><div>if (a) {</div><div>  b();</div><div><br></div><div>}</div></pre>`, "```\nif (a) {\n  b();\n\n}\n```"],
+  "line breaks kept by pre-wrap": [`<span style="white-space: pre-wrap;">line1 <b>x</b>\nline2\n- line3</span>`, "line1 **x**\nline2\n- line3"],
+  "source line breaks without pre-wrap": [`<div style="white-space: normal;">a\n <b>b</b></div>`, "a **b**"],
+  "definition list": [`<dl><dt><b>Name</b></dt><dd>Ann</dd><dt><b>Age</b></dt><dd>5</dd></dl>`, "**Name**\nAnn\n**Age**\n5"],
   "line break in an item": [`<ul><li>a<br>b</li></ul>`, "- a\n   b"],
 };
 let bad = 0;

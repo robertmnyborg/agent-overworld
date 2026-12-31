@@ -141,15 +141,17 @@ function toMarkdown(html){
  const body=new DOMParser().parseFromString(html,'text/html').body;
  if(!body.querySelector('li,b,strong,i,em,s,del,code,pre,blockquote,h1,h2,h3,h4,h5,h6'))return '';
  const wrap=(x,m)=>/[\x01\x02]/.test(x)||!x.trim()?x:x.replace(/^(\s*)([^]*?)(\s*)$/,(_,a,b,c)=>a+m+b+m+c);
+ const block=/^(div|p|ul|ol|li|dl|dt|dd|table|tr|section|article|header)$/;
+ const keepsBreaks=n=>{for(let p=n.parentElement;p;p=p.parentElement){const w=p.style.whiteSpaceCollapse||p.style.whiteSpace;if(w)return /^(pre|break)/.test(w)}return false};
  const walk=(n,pre)=>{
-  if(n.nodeType===3)return pre?n.data:n.data.replace(/\s+/g,' ');
+  if(n.nodeType===3)return pre||keepsBreaks(n)?n.data:n.data.replace(/\s+/g,' ');
   if(n.nodeType!==1)return '';
   const g=n.tagName.toLowerCase(),x=[...n.childNodes].map(c=>walk(c,pre||g==='pre')).join('');
   if(g==='style'||g==='script')return '';
   if(g==='br')return '\n';
   if(g==='img')return n.alt;
   if(n.dataset.stringifyType==='paragraph-break')return '\x02';
-  if(pre)return x;
+  if(pre)return block.test(g)&&!x.endsWith('\n')?x+'\n':x;  // code blocks with one <div> per line
   if(g==='pre')return '\x02```\n'+x.replace(/\n$/,'')+'\n```\x02';
   if(g==='code')return wrap(x,'`');
   if(g==='b'||g==='strong')return n.style.fontWeight==='normal'||n.style.fontWeight==='400'?x:wrap(x,'**');  // Google Docs wraps every copy in a non-bold <b>
@@ -164,7 +166,7 @@ function toMarkdown(html){
   if(/^h[1-6]$/.test(g))return '\x02'+'#'.repeat(g[1])+' '+x.trim()+'\x02';
   if(g==='p')return '\x02'+x+'\x02';
   if(g==='td'||g==='th')return x+'\t';
-  return /^(div|ul|ol|table|tr|section|article|header)$/.test(g)?'\x01'+x+'\x01':x};
+  return block.test(g)?'\x01'+x+'\x01':x};
  const tidy=x=>{
   x=x.replace(/[\x01\x02\s]*[\x01\x02][\x01\x02\s]*/g,r=>/\x02|\n[^]*\n/.test(r)?'\n\n':'\n').trim();
   while(x.startsWith('\x03')&&!/^[^\x03\n]/m.test(x))x=x.replace(/^\x03/gm,'');  // only nested items copied: start at the left edge
