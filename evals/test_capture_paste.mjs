@@ -33,6 +33,11 @@ const cases = {
   "line breaks kept by pre-wrap": [`<span style="white-space: pre-wrap;">line1 <b>x</b>\nline2\n- line3</span>`, "line1 **x**\nline2\n- line3"],
   "source line breaks without pre-wrap": [`<div style="white-space: normal;">a\n <b>b</b></div>`, "a **b**"],
   "definition list": [`<dl><dt><b>Name</b></dt><dd>Ann</dd><dt><b>Age</b></dt><dd>5</dd></dl>`, "**Name**\nAnn\n**Age**\n5"],
+  "blank line as an empty div": [`<div><b>Hi</b></div><div><br></div><div>second para</div>`, "**Hi**\n\nsecond para"],
+  "line break that ends a div": [`<div><b>a</b><br></div><div>b</div>`, "**a**\nb"],
+  "indent kept by white-space: pre": [`<div style="white-space: pre;"><div><b>if</b> x:</div><div>    y()</div><div>\tz()</div></div>`, "**if** x:\n    y()\n\tz()"],
+  "indent by non-breaking spaces": [`<div><b>a</b></div><div>&nbsp;&nbsp;b</div>`, "**a**\n  b"],
+  "quote with an indent": [`<blockquote><div>a</div><div>&nbsp;&nbsp;b</div></blockquote>`, "> a\n>   b"],
   "line break in an item": [`<ul><li>a<br>b</li></ul>`, "- a\n   b"],
 };
 let bad = 0;

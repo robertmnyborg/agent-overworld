@@ -136,15 +136,19 @@ if(init.shot)addShot(init.shot);
 // A pasted list starts on its own line, or its first bullet would run on from the link.
 const text=()=>{const n=t.value.trim();return [link,n].filter(Boolean).join(n.includes('\n')?'\n':' ')};
 // A copied list has its bullets only in the clipboard's HTML; its plain text has bare lines. So a formatted paste goes in as Markdown.
-// Slack does not nest its lists: each level is a separate list with data-indent. While building: \x01 = new line, \x02 = blank line, \x03 = one indent.
+// Slack does not nest its lists: each level is a separate list with data-indent. While building: \x01 = new line, \x02 = blank line, \x03 = one indent,
+// \x04 and \x05 = a space and a tab that must stay.
 function toMarkdown(html){
  const body=new DOMParser().parseFromString(html,'text/html').body;
  if(!body.querySelector('li,b,strong,i,em,s,del,code,pre,blockquote,h1,h2,h3,h4,h5,h6'))return '';
- const wrap=(x,m)=>/[\x01\x02]/.test(x)||!x.trim()?x:x.replace(/^(\s*)([^]*?)(\s*)$/,(_,a,b,c)=>a+m+b+m+c);
+ const wrap=(x,m)=>/[\x01\x02]/.test(x)||!/[^\s\x04\x05]/.test(x)?x:x.replace(/^([\s\x04\x05]*)([^]*?)([\s\x04\x05]*)$/,(_,a,b,c)=>a+m+b+m+c);
  const block=/^(div|p|ul|ol|li|dl|dt|dd|table|tr|section|article|header)$/;
  const keepsBreaks=n=>{for(let p=n.parentElement;p;p=p.parentElement){const w=p.style.whiteSpaceCollapse||p.style.whiteSpace;if(w)return /^(pre|break)/.test(w)}return false};
  const walk=(n,pre)=>{
-  if(n.nodeType===3)return pre||keepsBreaks(n)?n.data:n.data.replace(/\s+/g,' ');
+  if(n.nodeType===3){
+   if(pre)return n.data;
+   const kept=keepsBreaks(n)&&n.data.trim()?n.data.replace(/ /g,'\x04').replace(/\t/g,'\x05'):keepsBreaks(n)?n.data:n.data.replace(/[ \t\r\n\f]+/g,' ');
+   return kept.replace(/\u00a0/g,'\x04')}
   if(n.nodeType!==1)return '';
   const g=n.tagName.toLowerCase(),x=[...n.childNodes].map(c=>walk(c,pre||g==='pre')).join('');
   if(g==='style'||g==='script')return '';
@@ -161,16 +165,16 @@ function toMarkdown(html){
    const list=n.parentElement;let depth=-1;for(let p=list;p;p=p.parentElement)if(/^[UO]L$/.test(p.tagName))depth++;
    depth=Math.max(depth,Number(list.dataset.indent)||0);
    const mark=list.tagName==='OL'?(list.start+[...list.children].filter(c=>c.tagName==='LI').indexOf(n))+'. ':n.dataset.checked?(n.dataset.checked==='true'?'- [x] ':'- [ ] '):'- ';
-   return '\x01'+'\x03'.repeat(depth)+mark+x.replace(/^[\x01\x02\s]+|[\x01\x02\s]+$/g,'').replace(/\n/g,'\n'+'\x03'.repeat(depth+1))+'\x01'}
+   return '\x01'+'\x03'.repeat(depth)+mark+x.replace(/^[\x01\x02\x04\x05\s]+|[\x01\x02\x04\x05\s]+$/g,'').replace(/\n/g,'\n'+'\x03'.repeat(depth+1))+'\x01'}
   if(g==='blockquote')return '\x02'+tidy(x).replace(/^/gm,'> ')+'\x02';
   if(/^h[1-6]$/.test(g))return '\x02'+'#'.repeat(g[1])+' '+x.trim()+'\x02';
   if(g==='p')return '\x02'+x+'\x02';
   if(g==='td'||g==='th')return x+'\t';
   return block.test(g)?'\x01'+x+'\x01':x};
  const tidy=x=>{
-  x=x.replace(/[\x01\x02\s]*[\x01\x02][\x01\x02\s]*/g,r=>/\x02|\n[^]*\n/.test(r)?'\n\n':'\n').trim();
+  x=x.replace(/[\x01\x02\s]*[\x01\x02][\x01\x02\s]*/g,r=>/\x02|\n[^]*\n|\x01\s*\n\s*\x01/.test(r)?'\n\n':'\n').trim();
   while(x.startsWith('\x03')&&!/^[^\x03\n]/m.test(x))x=x.replace(/^\x03/gm,'');  // only nested items copied: start at the left edge
-  return x.replace(/\x03/g,'   ')};
+  return x.replace(/\x03/g,'   ').replace(/\x04/g,' ').replace(/\x05/g,'\t')};
  return tidy(walk(body))}
 t.addEventListener('paste',e=>{const m=toMarkdown(e.clipboardData.getData('text/html'));if(m){e.preventDefault();document.execCommand('insertText',false,m)}});
 t.focus();t.setSelectionRange(t.value.length,t.value.length);
