@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import cmux2, rail, restore, steps, tab_marks, tab_roles, traffic
+import cmux2, rail, recheck, restore, steps, tab_marks, tab_roles, traffic
 
 PORT = int(os.environ.get("OVERWORLD_PORT", "7717"))
 # Interface the server listens on. Local only by default; set it to a Tailscale address later for phone access.
@@ -1431,6 +1431,7 @@ def state():
         return {"regions": [], "edges": [], "at": time.time(), "error": "cmux is not running"}
     tree = json.loads(raw)
     agents, unread, events = agent_sessions(), notifications(), hook_events()
+    checked = recheck.load()
     edges = [json.loads(l) for l in EDGES.read_text().splitlines()] if EDGES.exists() else []
     groups = json.loads(cmux("workspace-group", "list", "--json") or '{"groups": []}')["groups"]
     group_of = {ref: g["ref"] for g in groups for ref in g["member_workspace_refs"]}
@@ -1488,6 +1489,10 @@ def state():
                                   "docked": bool(pane.get("docked")),
                                   "here": sf.get("selected_in_pane") and pane.get("focused") and ws.get("selected")})
                     t = sessions[-1]
+                    if t["turn_role"] == "assistant":
+                        k = recheck.key(t["transcript"], t["turn_at"], t["full"])
+                        got = recheck.view(checked.get(k))
+                        t["cleared"] = got and {**got, "key": k}
                     t["needs"] = needs_you(t["status"], t["turn_role"], t["action"], t["full"] or (t["recap"] if sess and not t["turn_role"] else ""))
                     if t["needs"] and t["status"] in ("idle", "done", "working", "shell"):
                         # status came from notifications, hook events and the process; the open ask wins, so every view counts it.
@@ -3096,6 +3101,16 @@ def keep_done():
             print(f"{time.strftime('%H:%M:%S')} auto-done failed: {e!r}"[:400], flush=True)
 
 
+def keep_rechecks():
+    """Background: look up whether what quiet sessions wait on has happened (recheck.py)."""
+    while True:
+        time.sleep(recheck.EVERY)
+        try:
+            recheck.one_pass([t for r in state()["regions"] for t in r["sessions"]], model_call, CLAUDE, _epoch)
+        except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+            print(f"{time.strftime('%H:%M:%S')} recheck pass failed: {e!r}"[:400], flush=True)
+
+
 def in_the_way(t):
     """What closing this session would cut off: "working", "question" (it waits on an answer) or "quiet"."""
     # the status lags a new turn by a few seconds; the transcript's last turn does not
@@ -3559,6 +3574,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, triage_write(body))
             except KeyError as e:
                 return self._send(400, {"error": repr(e)})
+        elif self.path == "/api/recheck":
+            try:
+                recheck.hide(body["key"], undo=body["verb"] == "undo")
+            except KeyError:
+                return self._send(404, {"error": "that session has moved on"})
         elif self.path in ("/api/steps/reopen", "/api/steps/stop"):
             try:
                 return self._send(200, reopen_step(body["plan"], body["id"]) if self.path.endswith("reopen") else steps.stop(body["plan"]))
@@ -3634,6 +3654,7 @@ if __name__ == "__main__":
     threading.Thread(target=keep_asks, daemon=True).start()
     threading.Thread(target=keep_goals, daemon=True).start()
     threading.Thread(target=keep_done, daemon=True).start()
+    threading.Thread(target=keep_rechecks, daemon=True).start()
     threading.Thread(target=keep_steps, daemon=True).start()
     threading.Thread(target=keep_pr_jobs, daemon=True).start()
     threading.Thread(target=keep_pr_trees, daemon=True).start()
