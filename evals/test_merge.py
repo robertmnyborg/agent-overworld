@@ -76,6 +76,23 @@ with open(server.CAPTURE_LOG, "a") as f:
 server.forward_late(row)
 server.forward_late(row)
 assert len(calls) == 1 and B in calls[0][0] and "Late note" in calls.pop()[1]
+# a merge deletes the item a second note was just matched to: the note is matched again, not lost
+real = server.route_capture, server.deliver_to_item, server.cmux
+picks, sent_to = [{"id": "gone", "title": "gone"}, {"id": "goal", "title": "goal"}], []
+
+
+def deliver(item, text, key):
+    if item["id"] not in server.load_work()["items"]:
+        raise KeyError(item["id"])
+    sent_to.append(item["id"])
+    return {"routed": "continued", "message": "", "surface": B, "workspace": "ws_1"}
+
+
+server.route_capture, server.deliver_to_item = (lambda text, key: (picks.pop(0), "match")), deliver
+server.cmux = lambda *a: json.dumps({"windows": []})
+assert server.capture("plain second note")["item"] == "goal" and sent_to == ["goal"] and not picks
+server.route_capture, server.deliver_to_item, server.cmux = real
+
 fresh = []
 server.capture = lambda text, route: fresh.append((text, route)) or {"routed": "new", "message": "", "surface": C, "workspace": "ws_0", "key": None}
 for n, stop in (("menu", lambda: blocked.append({"terminal_id": B, "state": "blocked"})), ("exited", lambda: setattr(server, "alive", lambda pid: False))):

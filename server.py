@@ -1698,9 +1698,15 @@ def capture(text, route=True):
         it = next((i for i in w["items"].values() if any(m.get("workspace") == ws["id"] and m.get("title") == sf["title"] for m in i.get("meta", {}).values())), None)
         return {"routed": "continued", "message": f"Sent to {ws['title']} / {sf['title']} (same Slack thread)", "reason": "same Slack thread",
                 "surface": owner, "workspace": ws["id"], "item": it and it["id"], "item_title": it and it["title"], "key": key}
-    item, reason = route_capture(text, key) if route else (None, "")
-    if item:
-        return {**deliver_to_item(item, text, key), "reason": reason, "item": item["id"], "item_title": item["title"], "key": key}
+    for _ in range(2):  # a merge can delete the chosen item while the model call runs: look once more, then open a new tab
+        item, reason = route_capture(text, key) if route else (None, "")
+        if not item:
+            break
+        try:
+            return {**deliver_to_item(item, text, key), "reason": reason, "item": item["id"], "item_title": item["title"], "key": key}
+        except KeyError:  # raised before anything is sent
+            if item["id"] in load_work()["items"]:
+                raise
     scratch = next(ws for w in tree["windows"] for ws in w["workspaces"] if ws["title"] == SCRATCH)
     listing = capture_listing(tree)
     CAPTURES.mkdir(parents=True, exist_ok=True)
