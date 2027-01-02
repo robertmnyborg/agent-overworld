@@ -3367,7 +3367,7 @@ function buildCapturesFold(state, items) {
     pick.setAttribute("aria-label", `Redirect capture`);
     pick.append(el("option", null, capBusy[c.id] ? "Moving..." : "Move to..."));
     const nw = el("option", null, "New tab"); nw.value = "new"; if (c.routed !== "new") pick.append(nw);
-    items.filter(i => i.state !== "done" && i.id !== c.item).sort((a, b) => a.title.localeCompare(b.title))
+    items.filter(i => !c.merged_from && i.state !== "done" && i.id !== c.item).sort((a, b) => a.title.localeCompare(b.title))
       .forEach(i => { const o = el("option", null, i.title); o.value = i.id; pick.append(o); });
     pick.disabled = !!capBusy[c.id];
     pick.onfocus = () => { editing = true; }; pick.onblur = () => { editing = false; };

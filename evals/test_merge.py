@@ -76,6 +76,16 @@ with open(server.CAPTURE_LOG, "a") as f:
 server.forward_late(row)
 server.forward_late(row)
 assert len(calls) == 1 and B in calls[0][0] and "Late note" in calls.pop()[1]
+fresh = []
+server.capture = lambda text, route: fresh.append((text, route)) or {"routed": "new", "message": "", "surface": C, "workspace": "ws_0", "key": None}
+for n, stop in (("menu", lambda: blocked.append({"terminal_id": B, "state": "blocked"})), ("exited", lambda: setattr(server, "alive", lambda pid: False))):
+    with open(server.CAPTURE_LOG, "a") as f:
+        f.write(json.dumps({"id": n, "at": server.time.time(), "text": n, "routed": "continued", "surface": A, "workspace": "ws_0", "key": None}) + "\n")
+    stop()
+    server.forward_late(row)
+    blocked.clear()
+assert not calls and fresh == [("menu", False), ("exited", False)], "never pasted into a menu or a shell"
+server.alive = lambda pid: pid == 1
 
 opened = []
 server.cmux = lambda *a: json.dumps({"windows": [{"workspaces": [{"id": "ws_9", "title": server.SCRATCH}]}]})
@@ -87,7 +97,6 @@ assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C} and box[0]["skip"] == []
 goal, note = box[0]["items"]["goal"], box[0]["items"]["note"]
 assert goal["people"] == [] and goal["asked_by"] == [] and goal["sources"] == []
-assert goal["state"] == "done" and goal["auto_done"], "a done item is done again"
 assert {**note, "updated": 0} == {**first["items"]["note"], "updated": 0}, "undo restores the note's own item"
 
 # a note's item that other sessions share keeps its own senders and loses only this tab's
@@ -118,17 +127,12 @@ for s in server.take_pending(box[0], B):
 server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
 assert box[0]["items"]["goal"]["people"] == [] and box[0]["pending_senders"] == {C: [mine]}
 
-# "Move to..." another item: the conversation and who asked go there
-box[0] = {"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", asked_by=[mine]), "goal": work("goal", "/x/Pillars.jsonl"), "third": work("third")}}
-row3 = {"id": "w3", "at": server.time.time(), "text": "t", "routed": "continued", "surface": B, "workspace": "ws_1",
-        "merged_from": {"surface": A, "transcript": "/x/New note.jsonl", "threads": ["slack:C2:3.4"], **server.merge_work(tabs[0], tabs[1], [])}}
-with open(server.CAPTURE_LOG, "a") as f:
-    f.write(json.dumps(row3) + "\n")
-server.deliver_to_item = lambda item, text, key: {"routed": "resumed", "message": "", "surface": C, "workspace": "ws_1"}
-server.redirect_capture("w3", "third")
-assert sorted(box[0]["items"]) == ["goal", "third"] and box[0]["items"]["third"]["people"] == ["Ann"] and box[0]["items"]["goal"]["asked_by"] == []
-assert box[0]["items"]["third"]["sessions"] == ["/x/New note.jsonl"] and not box[0]["pending_senders"]
-assert box[0]["items"]["third"]["sources"] == ["slack:C2:3.4"]
+# a merged note only goes back to its own tab
+try:
+    server.redirect_capture(row["id"], "goal")
+    raise SystemExit("moving a merged note to another item should be refused")
+except RuntimeError:
+    assert not calls
 
 E = "term_" + "e" * 32
 server.agent_sessions = lambda: {E: {"pid": 1}}

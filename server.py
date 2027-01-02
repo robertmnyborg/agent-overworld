@@ -2576,6 +2576,16 @@ def takes_notes(t, agents):
     return t["agent"] == "claude" and t["id"] in agents and alive(agents[t["id"]]["pid"])
 
 
+def cannot_take(t):
+    """Why a note must not be pasted into this tab now, or None."""
+    if not t:
+        return "that tab is not open"
+    if not takes_notes(t, agent_sessions()):
+        return "the owning tab has no running Claude session"
+    if any(a.get("terminal_id") == t["id"] and a["state"] == "blocked" for a in cmux2.snapshot()["agents"]):
+        return "the owning tab is waiting at a menu, so a message would answer the menu"
+
+
 def point_threads(keys, surface):
     """Later notes on these Slack threads go to `surface`."""
     if keys:
@@ -2628,7 +2638,6 @@ def merge_work(src, own, keys):
         if tr not in w["skip"]:
             w["skip"].append(tr)
         gained = {"senders": senders, "people": [s["person"] for s in senders], "sources": []}
-        was = {"id": item["id"], "state": item["state"], "auto_done": item.get("auto_done", False)} if item else None
         if item:
             gained["people"] = [s["person"] for s in senders if s["person"] not in item["people"]]
             gained["sources"] = sorted(sources - set(item["sources"]))
@@ -2639,11 +2648,12 @@ def merge_work(src, own, keys):
         elif senders:
             w["pending_senders"][own["id"]] = take_pending(w, own["id"]) + senders
         save_work(w)
-    return {"item": before, "gained": gained, "owner_was": was}
+    return {"item": before, "gained": gained}
 
 
 def unmerge_work(m, surface, owner):
-    """Put back what merge_work moved: take it off the owner's item (or its pending senders) and restore the closed tab's own item."""
+    """Put back what merge_work moved: take it off the owner's item (or its pending senders) and restore the closed tab's own item.
+    An owner's item that was done stays active, since other notes may have reached it; the auto-done pass closes it if nothing is open."""
     tr, item, gained = m["transcript"], m["item"], m["gained"]
     with _work_lock:
         w = load_work()
@@ -2654,9 +2664,6 @@ def unmerge_work(m, surface, owner):
                 i["asked_by"] = [s for s in i.get("asked_by", []) if s not in gained["senders"]]
                 i["people"] = [x for x in i["people"] if x not in gained["people"] or any(s["person"] == x for s in i["asked_by"])]
                 i["sources"] = [k for k in i["sources"] if k not in gained["sources"]]
-        was = m["owner_was"]
-        if was and was["id"] in w["items"] and was["state"] != "active":
-            w["items"][was["id"]].update(state=was["state"], auto_done=was["auto_done"])
         left = [s for s in take_pending(w, owner) if s not in gained["senders"]]
         if left:
             w["pending_senders"][owner] = left
@@ -2686,10 +2693,9 @@ def merge_capture(surface, to, goal, found):
         raise ValueError("that tab is not open")
     if not src["transcript"]:
         raise ValueError("this tab has no saved conversation yet, so the merge could not be undone")
-    if not takes_notes(own, agent_sessions()):
-        raise ValueError("the owning tab has no running Claude session")
-    if any(a.get("terminal_id") == to and a["state"] == "blocked" for a in cmux2.snapshot()["agents"]):
-        raise ValueError("the owning tab is waiting at a menu, so a message would answer the menu")
+    no = cannot_take(own)
+    if no:
+        raise ValueError(no)
     rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()] if CAPTURE_LOG.exists() else []
     undone = {r.get("redirected_from") for r in rows}
     merges = [r for r in rows if r.get("merged_from") and r["id"] not in undone]
@@ -2755,6 +2761,11 @@ def forward_late(row):
     for r in rows:
         if r.get("surface") != row["merged_from"]["surface"] or r["id"] in gone:
             continue
+        if cannot_take(next((t for g in state()["regions"] for t in g["sessions"] if t["id"] == row["surface"]), None)):
+            late = {"id": new_id(), "at": time.time(), "text": r["text"], **capture(r["text"], route=False), "redirected_from": r["id"]}
+            with _capture_lock, open(CAPTURE_LOG, "a") as f:
+                f.write(json.dumps(late) + "\n")
+            continue
         out = subprocess.run([CMUX, "paste", "--workspace", row["workspace"], "--surface", row["surface"], "--submit", "-"],
                              input=f"Another note for this goal, sent to the tab that was just merged into this one: {r['text']}\nRead the source first if it has a link, then continue.",
                              capture_output=True, text=True, timeout=10, env={**os.environ, "CMUX_QUIET": "1"})
@@ -2789,6 +2800,8 @@ def redirect_capture(cid, to):
     drop the Slack thread link it made, then send it to `to`: a work item id, or "new" for a fresh tab."""
     rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()]
     rec = next(r for r in rows if r["id"] == cid)
+    if rec.get("merged_from") and to != "new":
+        raise RuntimeError("a merged note can only go back to its own tab; move it from there")
     if rec.get("merged_from") and not _where(rec["surface"]):
         pass  # the owning tab is closed: nobody left to tell
     elif rec["routed"] == "continued":
@@ -2820,27 +2833,6 @@ def redirect_capture(cid, to):
         threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
         if threads.pop(key, None):
             THREADS.write_text(json.dumps(threads, indent=1))
-    if rec.get("merged_from") and to != "new":  # its closed conversation and who asked go to the item he picked, then the note does
-        m = rec["merged_from"]
-        unmerge_work(m, m["surface"], rec["surface"])
-        with _work_lock:
-            w = load_work()
-            prev = owner_of(w, m["transcript"])
-            if prev and prev["id"] != to:
-                prev["sessions"].remove(m["transcript"])
-                meta = prev.get("meta", {}).pop(m["transcript"], None)
-                if meta:
-                    w["items"][to].setdefault("meta", {})[m["transcript"]] = meta
-                prev["asked_by"] = [s for s in prev.get("asked_by", []) if s not in m["gained"]["senders"]]
-                if not prev["sessions"] and not prev.get("prs"):
-                    del w["items"][prev["id"]]
-            take_pending(w, m["surface"])
-            if m["transcript"] not in w["items"][to]["sessions"]:
-                w["items"][to]["sessions"].append(m["transcript"])
-            for s in m["gained"]["senders"]:
-                add_sender(w["items"][to], s)
-            w["items"][to]["sources"] = sorted(set(w["items"][to]["sources"]) | set(m["threads"]))
-            save_work(w)
     if to == "new" and rec.get("merged_from"):
         r = unmerge(rec)
     elif to == "new":
