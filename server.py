@@ -2644,7 +2644,8 @@ def merge_work(src, own, keys):
             w["skip"].append(tr)
         gained = {"senders": senders, "people": [s["person"] for s in senders], "sources": sorted(sources)}
         if item:
-            gained["people"] = [s["person"] for s in senders if s["person"] not in item["people"]]
+            asked = {s["person"] for s in item.get("asked_by", [])}  # a name that is there only for a sender leaves with its last sender
+            gained["people"] = [s["person"] for s in senders if s["person"] not in item["people"] or s["person"] in asked]
             gained["sources"] = sorted(sources - set(item["sources"]))
             for s in senders:
                 add_sender(item, s)
@@ -2679,6 +2680,8 @@ def unmerge_work(m, surface, owner):
         if item:  # only what this tab brought: the item's other sessions may have been merged away since
             if not now:
                 now = w["items"][item["id"]] = {**item, "sessions": [], "meta": {}, "asked_by": [], "sources": [], "updated": time.time()}
+            now["state"] = "active"  # it may have been marked done since, and the reopened tab is open work
+            now.pop("auto_done", None)
             if tr not in now["sessions"]:
                 now["sessions"].append(tr)
             if tr in item.get("meta", {}):

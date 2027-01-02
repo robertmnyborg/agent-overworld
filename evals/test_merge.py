@@ -138,6 +138,18 @@ server.unmerge_work({"transcript": "/x/other.jsonl", "owner": "/x/Pillars.jsonl"
 back = box[0]["items"]["shared"]
 assert sorted(back["sessions"]) == ["/x/New note.jsonl", "/x/other.jsonl"] and back["sources"] == ["k1", "k2"] and box[0]["items"]["goal"]["sources"] == []
 
+# the note's item was marked done after the merge; and two notes from one person leave no name behind
+again = {"person": "Ann", "ask": "z", "surface": late["id"]}
+box[0] = {"seeded": True, "skip": [], "items": {"one": work("one", "/x/New note.jsonl", "/x/more.jsonl", asked_by=[mine]), "two": work("two", "/x/other.jsonl", asked_by=[again]),
+                                                "goal": work("goal", "/x/Pillars.jsonl", people=["Zoe"])}}
+one, two = server.merge_work(tabs[0], tabs[1], []), server.merge_work(late, tabs[1], [])
+box[0]["items"]["one"].update(state="done", auto_done=True)
+server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **one}, C, B)
+assert box[0]["items"]["one"]["state"] == "active" and "auto_done" not in box[0]["items"]["one"]
+assert box[0]["items"]["goal"]["people"] == ["Zoe", "Ann"], "the second note still has her"
+server.unmerge_work({"transcript": "/x/other.jsonl", "owner": "/x/Pillars.jsonl", **two}, C, B)
+assert box[0]["items"]["goal"]["people"] == ["Zoe"]
+
 # an owner with no item yet keeps the threads saved only on the note's item
 box[0] = {"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", sources=["k9"])}}
 assert server.merge_work(tabs[0], tabs[1], [])["threads"] == ["k9"]
