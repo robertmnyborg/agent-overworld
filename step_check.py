@@ -6,7 +6,7 @@
 steps.py runs this before it lets a step count as done. The checker has no edit tools, and Claude Code's sandbox holds its commands:
 no writes outside a throwaway folder, no internet, no local apps or sockets, no reading saved keys. Claude itself keeps the normal login.
 """
-import json, os, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile
 
 HOME = os.path.expanduser("~")
 CLAUDE = f"{HOME}/.local/bin/claude"
@@ -62,10 +62,13 @@ def main():
     for _ in range(TRIES):
         # Files, not pipes: a command the checker left running would hold a pipe open past the timeout.
         with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+            own = env["CLAUDE_CODE_TMPDIR"] = tempfile.mkdtemp(prefix="sc-", dir="/private/tmp")  # the default is shared with other sessions' scripts; with a long path commands still got it
             try:
                 code = subprocess.run(cmd, cwd=sys.argv[1], env=env, input=task, stdout=out, stderr=err, text=True, timeout=TIMEOUT).returncode
             except subprocess.TimeoutExpired:
                 continue
+            finally:
+                shutil.rmtree(own, ignore_errors=True)  # a command left running can still be writing there
             out.seek(0)
             err.seek(0)
             answer, errors = out.read(), err.read()
