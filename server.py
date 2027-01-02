@@ -1237,13 +1237,24 @@ def work_out_action(full, prompt):
         _actions["busy"].discard(key)
 
 
+def clear_finished(t, unread):
+    """A finished reply that asks Robert for nothing leaves the waiting list: its "finished" notices are cleared. Errors stay."""
+    a = cached_action(t["full"])
+    if a and a["kind"] == "none" and t["turn_role"] == "assistant" and unread.get(t["id"]) == "Claude finished" \
+            and not any(s["status"] == "running" for s in t["subagents"]):
+        out = subprocess.run([cmux2.CLI, "notification", "clear", "--terminal", t["id"]], capture_output=True, text=True, timeout=10)
+        if out.returncode:
+            raise RuntimeError(f"could not clear {t['title']}: {out.stderr.strip()[:200]}")
+
+
 def keep_actions():
     """Background: work out the action for every session sitting on an unanswered reply that has none yet, one call at a time."""
     while True:
         try:
-            agents = agent_sessions()
+            agents, unread = agent_sessions(), notifications()
             for r in state()["regions"]:
                 for t in r["sessions"]:
+                    clear_finished(t, unread)
                     if (t["status"] == "waiting" or t["turn_role"] == "assistant") and t["full"] and not cached_action(t["full"]):
                         work_out_action(t["full"], (recent_prompts((agents.get(t["id"]) or {}).get("transcript"), 1) or [""])[-1])
         except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
@@ -1531,6 +1542,15 @@ FILING_STEP = f"""File this tab, always, even when the note says to do nothing e
    Never rename a workspace or group.
    If the tab moved or was renamed, the first line of your reply says so:
    "Moved: <old workspace> / <old tab title> -> <new workspace> / <new tab title>. Same conversation.\""""
+GOAL_STEP = """One tab per goal. Read the note's source far enough to know its subject (any link, not only the kinds in step 1), then list the open tabs:
+   curl -s "http://127.0.0.1:7717/api/goal-tabs?surface=$CMUX_TUI_TERMINAL_ID"
+   A tab owns this note's goal when both work toward the same outcome, so that acting on the note would change that tab's plan or answer its open question.
+   The same workspace, topic or tool is not enough. If you are not sure, stay separate and go to step 5.
+   If one owns it, hand the note over before doing any of the work. Write a JSON file in your scratchpad:
+   {"surface": "<your $CMUX_TUI_TERMINAL_ID>", "to": "<its id>", "goal": "<the shared outcome, max 12 words>", "found": "<what the source says, with its link, and anything you already did>"}
+   then run: curl -s -X POST http://127.0.0.1:7717/api/capture/merge -d @<that file>
+   On "ok" this tab closes by itself within seconds: stop there. On an error, go to step 5 in this tab."""
+GOAL_STEP_OFF = "Robert wants this note in its own tab: do not hand it to another one."
 CAPTURE_RULES = """# Quick capture {at}
 
 Robert sent this with the capture hotkey:
@@ -1542,7 +1562,8 @@ Robert sent this with the capture hotkey:
    If it names a screenshot file, open it with Read first.
 2. {filing}
 3. {sender}
-4. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
+4. {goal}
+5. Do what the note asks. If it asks for nothing specific, summarize the source in 3 lines and say what you would do next.
    Never post to Slack, email, or Jira without Robert's yes for that post. A note that says to send something to a named person is that yes:
    send it and show him what went out, unless the text needs facts or commitments he didn't give.
    Coaching: when the note corrects how Claude replied or worked ("coaching:", "failure case", "you should have"), load the `coach` skill and follow it.
@@ -1671,7 +1692,7 @@ def capture(text, route=True):
     CAPTURES.mkdir(parents=True, exist_ok=True)
     brief = CAPTURES / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
     brief.write_text(CAPTURE_RULES.format(at=time.strftime("%Y-%m-%d %H:%M"), text=text.replace("\n", "\n> "), workspaces=listing, sender=SENDER_STEP,
-                                         filing=FILING_STEP))
+                                         filing=FILING_STEP, goal=GOAL_STEP if route else GOAL_STEP_OFF))
     out = cmux("--id-format", "uuids", "new-surface", "--workspace", scratch["id"], "--working-directory", str(Path.home()),
                # The note itself leads the first prompt, so the tab shows what was asked without opening the brief.
                "--command", f"{NEW_SESSION_COMMAND} {shlex.quote(f'Capture: {text}{chr(10)*2}Routing rules: read {brief} and follow it.')}",
@@ -2515,6 +2536,7 @@ def record_sender(surface, person, ask):
 
 CAPTURE_LOG = Path.home() / ".overworld" / "captures.jsonl"  # one row per capture and per redirect; the page shows the recent ones
 _capture_lock = threading.Lock()
+_merge_lock = threading.Lock()  # one merge at a time, so two tabs cannot hand their notes to each other
 
 
 def capture_logged(text, route=True):
@@ -2535,6 +2557,89 @@ def recent_captures(n=6, within=86400):
     rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()]
     gone = {r["redirected_from"] for r in rows if r.get("redirected_from")}
     return [r for r in rows if r["at"] > time.time() - within and r["id"] not in gone][-n:][::-1]
+
+
+def goal_tabs(surface):
+    """Open Claude tabs a new note could belong to, one line each: id | workspace | title | what it waits on."""
+    lines = []
+    for r in state()["regions"]:
+        for t in r["sessions"]:
+            if t["id"] == surface or t["agent"] != "claude" or t.get("exited") or t["status"] == "shell":
+                continue
+            a = t["action"]
+            waits = a["action"] if a and a["kind"] != "none" else "nothing open" if a else (t["ask"] or t["recap"])[:200]
+            lines.append(f"{t['id']} | {r['title']} | {t['title']} | {' '.join(waits.split())}")
+    return "\n".join(lines)
+
+
+def merge_capture(surface, to, goal, found):
+    """Hand one tab's note to the tab that owns its goal, then close the first tab. Its conversation stays on disk, and
+    redirect_capture(id, "new") undoes it. Raises ValueError when the owner cannot take a message now."""
+    if surface == to:
+        raise ValueError("a tab cannot be merged into itself")
+    tabs = {t["id"]: t for r in state()["regions"] for t in r["sessions"]}
+    src, own = tabs.get(surface), tabs.get(to)
+    if not src or not own:
+        raise ValueError("that tab is not open")
+    if own["agent"] != "claude" or own.get("exited") or own["status"] == "shell":
+        raise ValueError("the owning tab has no running Claude session")
+    if any(a.get("terminal_id") == to and a["state"] == "blocked" for a in cmux2.snapshot()["agents"]):
+        raise ValueError("the owning tab is waiting at a menu, so a message would answer the menu")
+    rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()] if CAPTURE_LOG.exists() else []
+    merges = [r for r in rows if r.get("merged_from")]
+    if any(r["merged_from"]["surface"] == to for r in merges):
+        raise ValueError("that tab was itself merged away and is closing")
+    if any(r["surface"] == surface for r in merges):  # two notes that pick each other would both close
+        raise ValueError("another tab was merged into this one, so it stays open")
+    rec = next((r for r in reversed(rows) if r.get("surface") == surface and r["routed"] == "new"), None)
+    text, cid = rec["text"] if rec else src["title"], new_id()
+    note = f"""Merged into this tab from "{src['title']}", because both work toward: {goal}. This is now the only tab for that goal.
+
+The note: {text}
+
+What that tab found or did: {found}
+
+1. Do what is still undone in the note, within this goal's plan. Skip work that tab already did.
+2. Start your reply with "Merged in: {src['title']}." Then give every open question for this goal as one list, the one that settles the most first.
+   Drop a question that another answer settles. Give only the first one in full, with its options; one line each for the rest.
+If Robert says this does not belong here, run: curl -s -X POST http://127.0.0.1:7717/api/capture/redirect -d '{{"id": "{cid}", "to": "new"}}'"""
+    out = subprocess.run([CMUX, "paste", "--workspace", own["workspace"], "--surface", to, "--submit", "-"], input=note,
+                         capture_output=True, text=True, timeout=10, env={**os.environ, "CMUX_QUIET": "1"})
+    if out.returncode:
+        raise RuntimeError(f"could not send to {own['title']}: {out.stderr.strip()[:200]}")
+    row = {"id": cid, "at": time.time(), "text": text, "routed": "continued", "message": f"Merged into {own['ws_title']} / {own['title']}: {goal}",
+           "surface": to, "workspace": own["workspace"], "item_title": own["title"], "reason": goal, "key": rec and rec.get("key"),
+           "merged_from": {"surface": surface, **{k: src[k] for k in ("transcript", "workspace", "title", "cwd")}}}
+    if rec:
+        row["redirected_from"] = rec["id"]
+    with _capture_lock, open(CAPTURE_LOG, "a") as f:
+        f.write(json.dumps(row) + "\n")
+    print(f"{time.strftime('%H:%M:%S')} merge: {src['title']!r} -> {own['title']!r} ({cid})", flush=True)
+    return row
+
+
+def close_merged(surface):
+    """Close a merged tab a moment later, so the session that asked for the merge gets its answer first."""
+    time.sleep(3)
+    try:
+        at = _where(surface)
+        if at:
+            checked_cmux("close-surface", "--surface", surface, "--workspace", at[0]["id"], "--force")
+    except (RuntimeError, subprocess.SubprocessError) as e:
+        print(f"{time.strftime('%H:%M:%S')} merged tab stayed open: {e!r}"[:400], flush=True)
+
+
+def unmerge(rec):
+    """Reopen a merged tab's own conversation where it was (Scratch if that workspace is gone)."""
+    m = rec["merged_from"]
+    spaces = {ws["id"]: ws for w in json.loads(cmux("--json", "--id-format", "both", "tree", "--all"))["windows"] for ws in w["workspaces"]}
+    ws = spaces.get(m["workspace"]) or next(x for x in spaces.values() if x["title"] == SCRATCH)
+    prompt = "Robert undid the merge: this note keeps its own tab. Do not hand it to another one. Continue with what it asks."
+    out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", m["cwd"] or str(Path.home()),
+                       "--command", f"{NEW_SESSION_COMMAND} --resume {Path(m['transcript']).stem} {shlex.quote(prompt)}", "--focus", "false")
+    surface = re.search(SURFACE_ID, out).group(0)
+    checked_cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", m["title"])
+    return {"routed": "resumed", "message": f"Reopened {m['title']} in {ws['title']}", "surface": surface, "workspace": ws["id"], "key": rec.get("key")}
 
 
 def redirect_capture(cid, to):
@@ -2571,7 +2676,9 @@ def redirect_capture(cid, to):
         threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
         if threads.pop(key, None):
             THREADS.write_text(json.dumps(threads, indent=1))
-    if to == "new":
+    if to == "new" and rec.get("merged_from"):
+        r = unmerge(rec)
+    elif to == "new":
         r = capture(rec["text"], route=False)
         if rec.get("item"):
             with _work_lock:
@@ -3445,6 +3552,8 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
                 print(f"{time.strftime('%H:%M:%S')} thread failed: {e!r}"[:400], flush=True)
                 self._send(502, {"error": f"Could not read this session: {e}"[:300]})
+        elif self.path.startswith("/api/goal-tabs?surface="):
+            self._send(200, goal_tabs(self.path.split("=", 1)[1]).encode(), "text/plain; charset=utf-8")
         elif self.path.startswith("/api/goal?surface="):
             self._send(200, goal_note(self.path.split("=", 1)[1]))
         elif re.fullmatch(r"/api/traffic\?since=-?\d+", self.path):
@@ -3591,6 +3700,17 @@ class Handler(BaseHTTPRequestHandler):
             except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, StopIteration, RuntimeError) as e:
                 print(f"{time.strftime('%H:%M:%S')} capture failed: {e!r}"[:400], flush=True)
                 return self._send(502, {"error": repr(e)[:300]})
+        elif self.path == "/api/capture/merge":
+            try:
+                with _merge_lock:
+                    row = merge_capture(body["surface"], body["to"], body["goal"], body["found"])
+            except ValueError as e:
+                return self._send(409, {"error": str(e)})
+            except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
+                print(f"{time.strftime('%H:%M:%S')} merge failed: {e!r}"[:400], flush=True)
+                return self._send(502, {"error": repr(e)[:300]})
+            threading.Thread(target=close_merged, args=(body["surface"],), daemon=True).start()
+            return self._send(200, {"ok": True, **row})
         elif self.path == "/api/capture/redirect":
             try:
                 return self._send(200, redirect_capture(body["id"], body["to"]))
