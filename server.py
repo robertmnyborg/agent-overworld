@@ -2801,9 +2801,12 @@ def unmerge(rec):
     if not found:
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     surface = found.group(0)
-    checked_cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", m["title"])
     point_threads(m["threads"], surface)
     unmerge_work(m, surface, rec["surface"])
+    try:  # last: a tab without its old title is no reason to leave the undo half done
+        checked_cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", m["title"])
+    except (RuntimeError, subprocess.SubprocessError) as e:
+        print(f"{time.strftime('%H:%M:%S')} reopened tab kept its default title: {e!r}"[:400], flush=True)
     return {"routed": "resumed", "message": f"Reopened {m['title']} in {ws['title']}", "surface": surface, "workspace": ws["id"], "key": rec.get("key")}
 
 

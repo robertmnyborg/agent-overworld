@@ -89,7 +89,14 @@ server.alive = lambda pid: pid == 1
 
 opened = []
 server.cmux = lambda *a: json.dumps({"windows": [{"workspaces": [{"id": "ws_9", "title": server.SCRATCH}]}]})
-server.checked_cmux = lambda *a: opened.append(a) or f"OK {C}"
+def checked(*a):
+    opened.append(a)
+    if a[0] == "rename-tab":
+        raise RuntimeError("cmux timed out")  # a failed rename must not stop the undo
+    return f"OK {C}"
+
+
+server.checked_cmux = checked
 blocked.append({"terminal_id": B, "state": "blocked"})
 try:
     server.redirect_capture(row["id"], "new")
