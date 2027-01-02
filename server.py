@@ -2627,7 +2627,8 @@ def merge_work(src, own, keys):
                 mine["sources"] = [k for k in mine["sources"] if k not in keys]
         if tr not in w["skip"]:
             w["skip"].append(tr)
-        gained = {"senders": senders, "people": [], "sources": []}
+        gained = {"senders": senders, "people": [s["person"] for s in senders], "sources": []}
+        was = {"id": item["id"], "state": item["state"], "auto_done": item.get("auto_done", False)} if item else None
         if item:
             gained["people"] = [s["person"] for s in senders if s["person"] not in item["people"]]
             gained["sources"] = sorted(sources - set(item["sources"]))
@@ -2638,7 +2639,7 @@ def merge_work(src, own, keys):
         elif senders:
             w["pending_senders"][own["id"]] = take_pending(w, own["id"]) + senders
         save_work(w)
-    return {"item": before, "gained": gained}
+    return {"item": before, "gained": gained, "owner_was": was}
 
 
 def unmerge_work(m, surface, owner):
@@ -2653,6 +2654,9 @@ def unmerge_work(m, surface, owner):
                 i["asked_by"] = [s for s in i.get("asked_by", []) if s not in gained["senders"]]
                 i["people"] = [x for x in i["people"] if x not in gained["people"] or any(s["person"] == x for s in i["asked_by"])]
                 i["sources"] = [k for k in i["sources"] if k not in gained["sources"]]
+        was = m["owner_was"]
+        if was and was["id"] in w["items"] and was["state"] != "active":
+            w["items"][was["id"]].update(state=was["state"], auto_done=was["auto_done"])
         left = [s for s in take_pending(w, owner) if s not in gained["senders"]]
         if left:
             w["pending_senders"][owner] = left
@@ -2729,15 +2733,37 @@ If Robert says this does not belong here, run: curl -s -X POST http://127.0.0.1:
     return row
 
 
-def close_merged(surface):
-    """Close a merged tab a moment later, so the session that asked for the merge gets its answer first."""
-    time.sleep(3)
+def close_merged(row):
+    """Close a merged tab a moment later, so the session that asked for the merge gets its answer first. A note can reach the tab in
+    those seconds: once it is closed no more can arrive, so what was logged for it since goes on to the owner."""
+    surface = row["merged_from"]["surface"]
     try:
+        time.sleep(3)
         at = _where(surface)
         if at:
             checked_cmux("close-surface", "--surface", surface, "--workspace", at[0]["id"], "--force")
+        time.sleep(3)  # capture() logs a note just after it pastes it
+        forward_late(row)
     except (RuntimeError, subprocess.SubprocessError) as e:
-        print(f"{time.strftime('%H:%M:%S')} merged tab stayed open: {e!r}"[:400], flush=True)
+        print(f"{time.strftime('%H:%M:%S')} merged tab not finished: {e!r}"[:400], flush=True)
+
+
+def forward_late(row):
+    with _capture_lock:
+        rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()]
+    gone = {r.get("redirected_from") for r in rows} | set(row["replaces"])
+    for r in rows:
+        if r.get("surface") != row["merged_from"]["surface"] or r["id"] in gone:
+            continue
+        out = subprocess.run([CMUX, "paste", "--workspace", row["workspace"], "--surface", row["surface"], "--submit", "-"],
+                             input=f"Another note for this goal, sent to the tab that was just merged into this one: {r['text']}\nRead the source first if it has a link, then continue.",
+                             capture_output=True, text=True, timeout=10, env={**os.environ, "CMUX_QUIET": "1"})
+        if out.returncode:
+            raise RuntimeError(f"note {r['id']} did not reach {row['item_title']}: {out.stderr.strip()[:200]}")
+        late = {"id": new_id(), "at": time.time(), "text": r["text"], "routed": "continued", "surface": row["surface"], "workspace": row["workspace"],
+                "message": f"Sent on to {row['item_title']}", "item_title": row["item_title"], "key": r.get("key"), "redirected_from": r["id"]}
+        with _capture_lock, open(CAPTURE_LOG, "a") as f:
+            f.write(json.dumps(late) + "\n")
 
 
 def unmerge(rec):
@@ -2813,6 +2839,7 @@ def redirect_capture(cid, to):
                 w["items"][to]["sessions"].append(m["transcript"])
             for s in m["gained"]["senders"]:
                 add_sender(w["items"][to], s)
+            w["items"][to]["sources"] = sorted(set(w["items"][to]["sources"]) | set(m["threads"]))
             save_work(w)
     if to == "new" and rec.get("merged_from"):
         r = unmerge(rec)
@@ -3847,7 +3874,7 @@ class Handler(BaseHTTPRequestHandler):
             except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
                 print(f"{time.strftime('%H:%M:%S')} merge failed: {e!r}"[:400], flush=True)
                 return self._send(502, {"error": repr(e)[:300]})
-            threading.Thread(target=close_merged, args=(body["surface"],), daemon=True).start()
+            threading.Thread(target=close_merged, args=(row,), daemon=True).start()
             return self._send(200, {"ok": True, **row})
         elif self.path == "/api/capture/redirect":
             try:

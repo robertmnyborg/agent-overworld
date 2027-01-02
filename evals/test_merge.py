@@ -70,6 +70,13 @@ assert refused(B, A), "two tabs that pick each other must not both close"
 tabs.append(tab("term_" + "e" * 32, "Later note"))
 assert refused("term_" + "e" * 32, A), "A is closing"
 
+# a note that lands in the closing tab goes on to the owner, once
+with open(server.CAPTURE_LOG, "a") as f:
+    f.write(json.dumps({"id": "late", "at": server.time.time(), "text": "Late note", "routed": "continued", "surface": A, "workspace": "ws_0", "key": None}) + "\n")
+server.forward_late(row)
+server.forward_late(row)
+assert len(calls) == 1 and B in calls[0][0] and "Late note" in calls.pop()[1]
+
 opened = []
 server.cmux = lambda *a: json.dumps({"windows": [{"workspaces": [{"id": "ws_9", "title": server.SCRATCH}]}]})
 server.checked_cmux = lambda *a: opened.append(a) or f"OK {C}"
@@ -80,6 +87,7 @@ assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C} and box[0]["skip"] == []
 goal, note = box[0]["items"]["goal"], box[0]["items"]["note"]
 assert goal["people"] == [] and goal["asked_by"] == [] and goal["sources"] == []
+assert goal["state"] == "done" and goal["auto_done"], "a done item is done again"
 assert {**note, "updated": 0} == {**first["items"]["note"], "updated": 0}, "undo restores the note's own item"
 
 # a note's item that other sessions share keeps its own senders and loses only this tab's
@@ -101,16 +109,26 @@ assert box[0]["pending_senders"] == {B: [other, mine]}
 server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
 assert box[0]["pending_senders"] == {B: [other], C: [mine]}
 
+# the owner gets filed between merge and undo
+box[0] = {"seeded": True, "skip": [], "items": {}, "pending_senders": {A: [mine]}}
+got = server.merge_work(tabs[0], tabs[1], [])
+box[0]["items"]["goal"] = work("goal", "/x/Pillars.jsonl")
+for s in server.take_pending(box[0], B):
+    server.add_sender(box[0]["items"]["goal"], s)
+server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
+assert box[0]["items"]["goal"]["people"] == [] and box[0]["pending_senders"] == {C: [mine]}
+
 # "Move to..." another item: the conversation and who asked go there
 box[0] = {"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", asked_by=[mine]), "goal": work("goal", "/x/Pillars.jsonl"), "third": work("third")}}
 row3 = {"id": "w3", "at": server.time.time(), "text": "t", "routed": "continued", "surface": B, "workspace": "ws_1",
-        "merged_from": {"surface": A, "transcript": "/x/New note.jsonl", "threads": [], **server.merge_work(tabs[0], tabs[1], [])}}
+        "merged_from": {"surface": A, "transcript": "/x/New note.jsonl", "threads": ["slack:C2:3.4"], **server.merge_work(tabs[0], tabs[1], [])}}
 with open(server.CAPTURE_LOG, "a") as f:
     f.write(json.dumps(row3) + "\n")
 server.deliver_to_item = lambda item, text, key: {"routed": "resumed", "message": "", "surface": C, "workspace": "ws_1"}
 server.redirect_capture("w3", "third")
 assert sorted(box[0]["items"]) == ["goal", "third"] and box[0]["items"]["third"]["people"] == ["Ann"] and box[0]["items"]["goal"]["asked_by"] == []
 assert box[0]["items"]["third"]["sessions"] == ["/x/New note.jsonl"] and not box[0]["pending_senders"]
+assert box[0]["items"]["third"]["sources"] == ["slack:C2:3.4"]
 
 E = "term_" + "e" * 32
 server.agent_sessions = lambda: {E: {"pid": 1}}
