@@ -1853,8 +1853,7 @@ def attach_pr_tabs(st):
                     prev["sessions"].remove(tr)
                 item["sessions"].append(tr)
                 remember_tab(item, t, ws_title)
-                sender = w.get("pending_senders", {}).pop(t["id"], None)
-                if sender:
+                for sender in take_pending(w, t["id"]):
                     add_sender(item, sender)
         save_work(w)
 
@@ -2255,8 +2254,7 @@ def keep_work():
                     item["sessions"].append(tr)
                     remember_tab(item, live[tr], ws_title)
                     item["sources"] = sorted(set(item["sources"]) | set(thread_keys_for(live[tr]["id"])))
-                    pend = w.get("pending_senders", {}).pop(live[tr]["id"], None)
-                    if pend:
+                    for pend in take_pending(w, live[tr]["id"]):
                         add_sender(item, pend)
                     item["updated"] = time.time()
                 save_work(w)
@@ -2542,7 +2540,7 @@ def record_sender(surface, person, ask):
         if item:
             add_sender(item, s)
         else:
-            w.setdefault("pending_senders", {})[surface] = s
+            w["pending_senders"][surface] = take_pending(w, surface) + [s]
         save_work(w)
     print(f"{time.strftime('%H:%M:%S')} sender: {person} -> {item['title'] if item else 'pending ' + surface[:8]}", flush=True)
     return {"item": item and item["title"], "pending": not item}
@@ -2578,11 +2576,11 @@ def takes_notes(t, agents):
     return t["agent"] == "claude" and t["id"] in agents and alive(agents[t["id"]]["pid"])
 
 
-def point_thread(key, surface):
-    """Later notes on this Slack thread go to `surface`."""
-    if key:
+def point_threads(keys, surface):
+    """Later notes on these Slack threads go to `surface`."""
+    if keys:
         threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
-        THREADS.write_text(json.dumps({**threads, key: surface}, indent=1))
+        THREADS.write_text(json.dumps({**threads, **{k: surface for k in keys}}, indent=1))
 
 
 def goal_tabs(surface):
@@ -2598,41 +2596,79 @@ def goal_tabs(surface):
     return "\n".join(lines)
 
 
-def merge_work(src, own, key):
+def take_pending(w, surface):
+    """The senders recorded for a tab before the sorter filed it, oldest first."""
+    got = w.setdefault("pending_senders", {}).pop(surface, [])
+    return [got] if isinstance(got, dict) else got  # one sender per tab until 2027-01-02
+
+
+def merge_work(src, own, keys):
     """Work items follow the merge: the closed conversation leaves its item, so a later note cannot reopen it, and who asked and the
-    Slack thread move to the owner's item. An item left with no session and no PR is dropped; its senders
-    and sources moved too. Returns what moved, for unmerge."""
+    Slack threads move to the owner's item, which is active again. An item left with no session and no PR goes. Returns the record
+    unmerge_work puts back: the item as it was, and what the owner's item gained."""
+    tr = src["transcript"]
     with _work_lock:
         w = load_work()
-        mine, item = owner_of(w, src["transcript"]), owner_of(w, own["transcript"])
-        senders, sources = [], {key} if key else set()
-        pending = w.setdefault("pending_senders", {}).pop(src["id"], None)
-        if pending:
-            senders.append(pending)
+        mine, item = owner_of(w, tr), owner_of(w, own["transcript"])
+        before = json.loads(json.dumps(mine)) if mine else None
+        senders, sources = take_pending(w, src["id"]), set(keys)
         if mine:
-            mine["sessions"].remove(src["transcript"])
-            mine.get("meta", {}).pop(src["transcript"], None)
+            mine["sessions"].remove(tr)
+            mine.get("meta", {}).pop(tr, None)
         if mine and mine is not item:
             if not mine["sessions"] and not mine.get("prs"):
                 senders += mine.get("asked_by", [])
                 sources |= set(mine["sources"])
                 del w["items"][mine["id"]]
-            else:  # other sessions stay on it: only this tab's sender and thread leave
-                senders += [s for s in mine.get("asked_by", []) if s.get("surface") == src["id"]]
-                mine["asked_by"] = [s for s in mine.get("asked_by", []) if s not in senders]
-                if key in mine["sources"]:
-                    mine["sources"].remove(key)
-        if src["transcript"] not in w["skip"]:
-            w["skip"].append(src["transcript"])
-        people = [s["person"] for s in senders if item and s["person"] not in item["people"]]
+            else:  # other sessions stay on it: only this tab's senders and thread leave
+                moved = [s for s in mine.get("asked_by", []) if s.get("surface") == src["id"]]
+                senders += moved
+                mine["asked_by"] = [s for s in mine.get("asked_by", []) if s not in moved]
+                mine["sources"] = [k for k in mine["sources"] if k not in keys]
+        if tr not in w["skip"]:
+            w["skip"].append(tr)
+        gained = {"senders": senders, "people": [], "sources": []}
         if item:
+            gained["people"] = [s["person"] for s in senders if s["person"] not in item["people"]]
+            gained["sources"] = sorted(sources - set(item["sources"]))
             for s in senders:
                 add_sender(item, s)
-            item["sources"] = sorted(set(item["sources"]) | sources)
+            item.update(sources=sorted(set(item["sources"]) | sources), state="active", updated=time.time())
+            item.pop("auto_done", None)
         elif senders:
-            w["pending_senders"][own["id"]] = senders[-1]
+            w["pending_senders"][own["id"]] = take_pending(w, own["id"]) + senders
         save_work(w)
-    return {"senders": senders, "people": people}
+    return {"item": before, "gained": gained}
+
+
+def unmerge_work(m, surface, owner):
+    """Put back what merge_work moved: take it off the owner's item (or its pending senders) and restore the closed tab's own item."""
+    tr, item, gained = m["transcript"], m["item"], m["gained"]
+    with _work_lock:
+        w = load_work()
+        if tr in w["skip"]:
+            w["skip"].remove(tr)
+        for i in w["items"].values():
+            if any(s in gained["senders"] for s in i.get("asked_by", [])) or set(gained["sources"]) & set(i["sources"]):
+                i["asked_by"] = [s for s in i.get("asked_by", []) if s not in gained["senders"]]
+                i["people"] = [x for x in i["people"] if x not in gained["people"] or any(s["person"] == x for s in i["asked_by"])]
+                i["sources"] = [k for k in i["sources"] if k not in gained["sources"]]
+        left = [s for s in take_pending(w, owner) if s not in gained["senders"]]
+        if left:
+            w["pending_senders"][owner] = left
+        now = w["items"].get(item["id"]) if item else None
+        if item and not now:
+            w["items"][item["id"]] = {**item, "updated": time.time()}
+        elif item:  # its other sessions carried on: add back only what left
+            if tr not in now["sessions"]:
+                now["sessions"].append(tr)
+            if tr in item.get("meta", {}):
+                now.setdefault("meta", {})[tr] = item["meta"][tr]
+            now["asked_by"] = now.get("asked_by", []) + [s for s in item.get("asked_by", []) if s not in now.get("asked_by", [])]
+            now["sources"] = sorted(set(now["sources"]) | set(item["sources"]))
+        elif gained["senders"]:
+            w["pending_senders"][surface] = gained["senders"]  # goes on the item the sorter files the tab under
+        save_work(w)
 
 
 def merge_capture(surface, to, goal, found):
@@ -2684,10 +2720,11 @@ If Robert says this does not belong here, run: curl -s -X POST http://127.0.0.1:
            "surface": to, "workspace": own["workspace"], "item_title": own["title"], "reason": goal, "key": key,
            "merged_from": {"surface": surface, **{k: src[k] for k in ("transcript", "workspace", "title", "cwd")}}}
     row["replaces"] = [r["id"] for r in recs]
-    row["merged_from"].update(merge_work(src, own, key))
+    threads = thread_keys_for(surface)
+    row["merged_from"].update(merge_work(src, own, {*threads, *([key] if key else [])}), threads=threads)
     with _capture_lock, open(CAPTURE_LOG, "a") as f:
         f.write(json.dumps(row) + "\n")
-    point_thread(key, to)
+    point_threads(threads, to)
     print(f"{time.strftime('%H:%M:%S')} merge: {src['title']!r} -> {own['title']!r} ({cid})", flush=True)
     return row
 
@@ -2716,21 +2753,8 @@ def unmerge(rec):
         raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
     surface = found.group(0)
     checked_cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", m["title"])
-    point_thread(rec.get("key"), surface)
-    with _work_lock:
-        w = load_work()
-        if m["transcript"] in w["skip"]:
-            w["skip"].remove(m["transcript"])  # the sorter files it again
-        for i in w["items"].values():
-            if any(s in m["senders"] for s in i.get("asked_by", [])):
-                i["asked_by"] = [s for s in i["asked_by"] if s not in m["senders"]]
-                i["people"] = [x for x in i["people"] if x not in m["people"] or any(s["person"] == x for s in i["asked_by"])]
-        pending = w.setdefault("pending_senders", {})
-        for k in [k for k, s in pending.items() if s in m["senders"]]:
-            del pending[k]
-        if m["senders"]:
-            pending[surface] = m["senders"][-1]  # goes on the item the sorter files it under
-        save_work(w)
+    point_threads(m["threads"], surface)
+    unmerge_work(m, surface, rec["surface"])
     return {"routed": "resumed", "message": f"Reopened {m['title']} in {ws['title']}", "surface": surface, "workspace": ws["id"], "key": rec.get("key")}
 
 
@@ -2770,6 +2794,26 @@ def redirect_capture(cid, to):
         threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
         if threads.pop(key, None):
             THREADS.write_text(json.dumps(threads, indent=1))
+    if rec.get("merged_from") and to != "new":  # its closed conversation and who asked go to the item he picked, then the note does
+        m = rec["merged_from"]
+        unmerge_work(m, m["surface"], rec["surface"])
+        with _work_lock:
+            w = load_work()
+            prev = owner_of(w, m["transcript"])
+            if prev and prev["id"] != to:
+                prev["sessions"].remove(m["transcript"])
+                meta = prev.get("meta", {}).pop(m["transcript"], None)
+                if meta:
+                    w["items"][to].setdefault("meta", {})[m["transcript"]] = meta
+                prev["asked_by"] = [s for s in prev.get("asked_by", []) if s not in m["gained"]["senders"]]
+                if not prev["sessions"] and not prev.get("prs"):
+                    del w["items"][prev["id"]]
+            take_pending(w, m["surface"])
+            if m["transcript"] not in w["items"][to]["sessions"]:
+                w["items"][to]["sessions"].append(m["transcript"])
+            for s in m["gained"]["senders"]:
+                add_sender(w["items"][to], s)
+            save_work(w)
     if to == "new" and rec.get("merged_from"):
         r = unmerge(rec)
     elif to == "new":

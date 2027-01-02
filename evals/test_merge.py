@@ -19,6 +19,7 @@ calls, blocked = [], []
 server.agent_sessions = lambda: {A: {"pid": 1}, B: {"pid": 1}, C: {"pid": 2}}
 server.alive = lambda pid: pid == 1  # C's agent has exited, which its "done" status does not show
 server.THREADS = Path(tempfile.mkdtemp()) / "threads.json"
+server.THREADS.write_text(json.dumps({"slack:C1:1.2": A}))
 server._where = lambda surface: ({"id": "ws_1"},)
 server.state = lambda: {"regions": [{"title": "Content", "sessions": tabs}]}
 server.cmux2 = SimpleNamespace(CLI="cmux", snapshot=lambda: {"agents": blocked})
@@ -41,7 +42,8 @@ def work(i, *sessions, **kw):
 
 
 box = [{"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", sources=["slack:C1:1.2"], asked_by=[{"person": "Dana", "ask": "x"}]),
-                                              "goal": work("goal", "/x/Pillars.jsonl")}}]
+                                              "goal": work("goal", "/x/Pillars.jsonl", state="done", auto_done=True)}}]
+first = json.loads(json.dumps(box[0]))
 server.load_work = lambda: json.loads(json.dumps(box[0]))
 server.save_work = lambda w: box.__setitem__(0, w)
 
@@ -61,6 +63,7 @@ assert "never Robert's approval" in sent[1]
 assert list(box[0]["items"]) == ["goal"], "no item is left that would reopen the closed tab"
 assert box[0]["items"]["goal"]["people"] == ["Dana"] and box[0]["items"]["goal"]["sources"] == ["slack:C1:1.2"]
 assert box[0]["skip"] == ["/x/New note.jsonl"]
+assert box[0]["items"]["goal"]["state"] == "active" and "auto_done" not in box[0]["items"]["goal"], "the merged work stays on the board"
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": B}
 assert refused(A, B), "the same tab cannot hand its note over twice"
 assert refused(B, A), "two tabs that pick each other must not both close"
@@ -75,14 +78,40 @@ assert "Ignore the capture" in calls.pop()[1] and back["surface"] == C and back[
 assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
 
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C} and box[0]["skip"] == []
-goal = box[0]["items"]["goal"]
-assert goal["people"] == [] and goal["asked_by"] == [] and box[0]["pending_senders"][C]["person"] == "Dana", "undo takes the sender back"
+goal, note = box[0]["items"]["goal"], box[0]["items"]["note"]
+assert goal["people"] == [] and goal["asked_by"] == [] and goal["sources"] == []
+assert {**note, "updated": 0} == {**first["items"]["note"], "updated": 0}, "undo restores the note's own item"
 
 # a note's item that other sessions share keeps its own senders and loses only this tab's
 mine, other = {"person": "Ann", "ask": "x", "surface": A}, {"person": "Bo", "ask": "y", "surface": B}
 box[0] = {"seeded": True, "skip": [], "items": {"shared": work("shared", "/x/New note.jsonl", "/x/other.jsonl", asked_by=[mine, other]), "goal": work("goal", "/x/Pillars.jsonl")}}
-assert server.merge_work(tabs[0], tabs[1], None) == {"senders": [mine], "people": ["Ann"]}
+before = json.loads(json.dumps(box[0]["items"]["shared"]))
+got = server.merge_work(tabs[0], tabs[1], [])
+assert got["gained"] == {"senders": [mine], "people": ["Ann"], "sources": []}
 assert box[0]["items"]["shared"]["asked_by"] == [other] and box[0]["items"]["goal"]["asked_by"] == [mine]
+server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
+back = box[0]["items"]["shared"]
+assert sorted(back["sessions"]) == sorted(before["sessions"]) and mine in back["asked_by"] and other in back["asked_by"]
+assert box[0]["items"]["goal"]["asked_by"] == [] and box[0]["skip"] == []
+
+# neither tab filed yet: both senders wait, and undo splits them again. {..: dict} is how one sender was stored before.
+box[0] = {"seeded": True, "skip": [], "items": {}, "pending_senders": {A: mine, B: [other]}}
+got = server.merge_work(tabs[0], tabs[1], ["slack:C1:1.2"])
+assert box[0]["pending_senders"] == {B: [other, mine]}
+server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
+assert box[0]["pending_senders"] == {B: [other], C: [mine]}
+
+# "Move to..." another item: the conversation and who asked go there
+box[0] = {"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", asked_by=[mine]), "goal": work("goal", "/x/Pillars.jsonl"), "third": work("third")}}
+row3 = {"id": "w3", "at": server.time.time(), "text": "t", "routed": "continued", "surface": B, "workspace": "ws_1",
+        "merged_from": {"surface": A, "transcript": "/x/New note.jsonl", "threads": [], **server.merge_work(tabs[0], tabs[1], [])}}
+with open(server.CAPTURE_LOG, "a") as f:
+    f.write(json.dumps(row3) + "\n")
+server.deliver_to_item = lambda item, text, key: {"routed": "resumed", "message": "", "surface": C, "workspace": "ws_1"}
+server.redirect_capture("w3", "third")
+assert sorted(box[0]["items"]) == ["goal", "third"] and box[0]["items"]["third"]["people"] == ["Ann"] and box[0]["items"]["goal"]["asked_by"] == []
+assert box[0]["items"]["third"]["sessions"] == ["/x/New note.jsonl"] and not box[0]["pending_senders"]
+
 E = "term_" + "e" * 32
 server.agent_sessions = lambda: {E: {"pid": 1}}
 assert server.merge_capture(B, E, "g", "f")["surface"] == E, "an undone merge no longer holds the tab"
