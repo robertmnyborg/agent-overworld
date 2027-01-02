@@ -2653,7 +2653,7 @@ def merge_work(src, own, keys):
         elif senders:
             w["pending_senders"][own["id"]] = take_pending(w, own["id"]) + senders
         save_work(w)
-    return {"item": before, "gained": gained}
+    return {"item": before, "gained": gained, "threads": sorted(sources)}
 
 
 def unmerge_work(m, surface, owner):
@@ -2676,15 +2676,15 @@ def unmerge_work(m, surface, owner):
         if left:
             w["pending_senders"][owner] = left
         now = w["items"].get(item["id"]) if item else None
-        if item and not now:
-            w["items"][item["id"]] = {**item, "updated": time.time()}
-        elif item:  # its other sessions carried on: add back only what left
+        if item:  # only what this tab brought: the item's other sessions may have been merged away since
+            if not now:
+                now = w["items"][item["id"]] = {**item, "sessions": [], "meta": {}, "asked_by": [], "sources": [], "updated": time.time()}
             if tr not in now["sessions"]:
                 now["sessions"].append(tr)
             if tr in item.get("meta", {}):
                 now.setdefault("meta", {})[tr] = item["meta"][tr]
-            now["asked_by"] = now.get("asked_by", []) + [s for s in item.get("asked_by", []) if s not in now.get("asked_by", [])]
-            now["sources"] = sorted(set(now["sources"]) | set(item["sources"]))
+            now["asked_by"] = now.get("asked_by", []) + [s for s in gained["senders"] if s not in now.get("asked_by", [])]
+            now["sources"] = sorted(set(now["sources"]) | set(m["threads"]))
         elif gained["senders"]:
             w["pending_senders"][surface] = gained["senders"]  # goes on the item the sorter files the tab under
         save_work(w)
@@ -2739,10 +2739,11 @@ If Robert says this does not belong here, run: curl -s -X POST http://127.0.0.1:
            "merged_from": {"surface": surface, "owner": own["transcript"], **{k: src[k] for k in ("transcript", "workspace", "title", "cwd")}}}
     row["replaces"] = [r["id"] for r in recs]
     threads = thread_keys_for(surface)
-    row["merged_from"].update(merge_work(src, own, {*threads, *([key] if key else [])}), threads=threads)
+    got = merge_work(src, own, {*threads, *([key] if key else [])})
+    row["merged_from"].update(got)
     with _capture_lock, open(CAPTURE_LOG, "a") as f:
         f.write(json.dumps(row) + "\n")
-    point_threads(threads, to)
+    point_threads(got["threads"], to)  # the sorter reads these when it files an owner that has no item yet
     print(f"{time.strftime('%H:%M:%S')} merge: {src['title']!r} -> {own['title']!r} ({cid})", flush=True)
     return row
 

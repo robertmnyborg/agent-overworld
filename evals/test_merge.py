@@ -104,7 +104,7 @@ assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C} and box[0]["skip"] == []
 goal, note = box[0]["items"]["goal"], box[0]["items"]["note"]
 assert goal["people"] == [] and goal["asked_by"] == [] and goal["sources"] == []
-assert {**note, "updated": 0} == {**first["items"]["note"], "updated": 0}, "undo restores the note's own item"
+assert {**note, "updated": 0, "meta": {}} == {**first["items"]["note"], "updated": 0, "meta": {}}, "undo restores the note's own item"
 
 # a note's item that other sessions share keeps its own senders and loses only this tab's
 mine, other = {"person": "Ann", "ask": "x", "surface": A}, {"person": "Bo", "ask": "y", "surface": B}
@@ -124,6 +124,23 @@ got = server.merge_work(tabs[0], tabs[1], ["slack:C1:1.2"])
 assert box[0]["pending_senders"] == {B: [other, mine]}
 server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **got}, C, B)
 assert box[0]["pending_senders"] == {B: [other], C: [mine]}
+
+# two notes on one item both merge; undoing the first must not bring back the second
+late = tab("term_" + "f" * 32, "other", transcript="/x/other.jsonl")
+theirs = {"person": "Bo", "ask": "y", "surface": late["id"]}
+box[0] = {"seeded": True, "skip": [], "items": {"shared": work("shared", "/x/New note.jsonl", "/x/other.jsonl", asked_by=[mine, theirs], sources=["k1", "k2"]), "goal": work("goal", "/x/Pillars.jsonl")}}
+one, two = server.merge_work(tabs[0], tabs[1], ["k1"]), server.merge_work(late, tabs[1], ["k2"])
+assert list(box[0]["items"]) == ["goal"]
+server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **one}, C, B)
+back = box[0]["items"]["shared"]
+assert (back["sessions"], back["asked_by"], back["sources"]) == (["/x/New note.jsonl"], [mine], ["k1"]) and box[0]["skip"] == ["/x/other.jsonl"]
+server.unmerge_work({"transcript": "/x/other.jsonl", "owner": "/x/Pillars.jsonl", **two}, C, B)
+back = box[0]["items"]["shared"]
+assert sorted(back["sessions"]) == ["/x/New note.jsonl", "/x/other.jsonl"] and back["sources"] == ["k1", "k2"] and box[0]["items"]["goal"]["sources"] == []
+
+# an owner with no item yet keeps the threads saved only on the note's item
+box[0] = {"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", sources=["k9"])}}
+assert server.merge_work(tabs[0], tabs[1], [])["threads"] == ["k9"]
 
 # the owner gets filed between merge and undo
 box[0] = {"seeded": True, "skip": [], "items": {}, "pending_senders": {A: [mine]}}
