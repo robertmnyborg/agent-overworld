@@ -3,16 +3,17 @@
 
   step_check.py <folder> < task.md     prints {"problems": [...], "unchecked": [...], "cost": n}; exits 1 if it could not check
 
-steps.py runs this before it lets a step count as done. macOS blocks the checker from writing in the step's folder or anywhere under the home folder,
-reading saved keys, reaching apps on this Mac, and running the tools that push, post, deploy or open tabs.
+steps.py runs this before it lets a step count as done. The checker has no edit tools, and Claude Code's sandbox holds its commands:
+no writes outside a throwaway folder, no internet, no local apps or sockets, no reading saved keys. Claude itself keeps the normal login.
 """
 import json, os, subprocess, sys, tempfile
 
 HOME = os.path.expanduser("~")
 CLAUDE = f"{HOME}/.local/bin/claude"
-TIMEOUT, TRIES = 240, 2  # checks took 49 to 136 s, but 1 in 10 hung (2027-01-01); both tries fit in the step's 10-minute Bash call
+TIMEOUT, TRIES = 280, 2  # checks took 33 to 197 s, and a few hung (2027-01-01); both tries fit in the step's 10-minute Bash call
 CAP = "3"  # dollars
-NO_EXEC = ("cmux", "osascript", "open", "launchctl", "docker", "secret", "dbrun", "psql", "gh", "gh-axi", "agy", "ssh")
+KEYS = ["~/.env*", "~/.pgpass", "~/.netrc", "~/.git-credentials", "~/.claude.json", "~/.gmail-mcp/**", "~/.ssh/**", "~/.aws/**", "~/.config/**", "~/.docker/**",
+        "~/.gemini/**", "~/Library/**", "//**/.env", "//**/.env.*"]
 SCHEMA = {"type": "object", "required": ["problems", "unchecked"], "properties": {
     "problems": {"type": "array", "items": {"type": "string"}},
     "unchecked": {"type": "array", "items": {"type": "string"}}}}
@@ -36,34 +37,30 @@ Write each entry as one or two plain sentences. Finish within 2 minutes.
 """
 
 
-def profile(folder):
-    return f"""(version 1)
-(allow default)
-(deny file-write* (subpath "{HOME}") (subpath "{folder}"))
-(allow file-write* (subpath "{HOME}/.claude") (regex #"^{HOME}/\\.claude\\.json"))
-(deny file-write* (subpath "{HOME}/.claude/skills") (subpath "{HOME}/.claude/hooks") (subpath "{HOME}/.claude/plugins")
-  (subpath "{HOME}/.claude/agents") (subpath "{HOME}/.claude/projects") (regex #"^{HOME}/\\.claude/[^/]+\\.(md|json)$"))
-(deny file-read* (regex #"^{HOME}/\\.env") (subpath "{HOME}/.ssh") (subpath "{HOME}/.aws") (subpath "{HOME}/.config"))
-(deny process-exec (regex #"/({"|".join(NO_EXEC)})$"))
-(deny network-outbound (remote ip "localhost:*"))
-"""
+def settings(folder):
+    # dontAsk refuses whatever is not allowed here. bypassPermissions let commands reach any website in spite of allowedDomains.
+    return {"permissions": {"allow": ["Bash", "Read", "Grep", "Glob"], "deny": [f"Read({k})" for k in KEYS]},
+            "sandbox": {"enabled": True, "failIfUnavailable": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
+                        "filesystem": {"denyWrite": [folder, HOME], "denyRead": ["~/"],
+                                       "allowRead": [folder, "~/Projects", "~/.overworld", "~/.claude/projects", "~/.claude/skills"]},
+                        "network": {"allowedDomains": [], "allowLocalBinding": False}}}
+
+
+def command(folder):
+    return [CLAUDE, "-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--model", "opus", "--effort", "medium",
+            "--tools", "Bash,Read,Grep,Glob", "--permission-mode", "dontAsk", "--settings", json.dumps(settings(folder)),
+            "--max-budget-usd", CAP, "--output-format", "json"]
 
 
 def main():
     env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "CLAUDE_CODE_OAUTH_TOKEN") if k in os.environ}
     env["PATH"] = f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",  # no login: nothing can be pushed
-               BASH_DEFAULT_TIMEOUT_MS="60000", BASH_MAX_TIMEOUT_MS="60000")
+    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_OPTIONAL_LOCKS="0", BASH_DEFAULT_TIMEOUT_MS="60000", BASH_MAX_TIMEOUT_MS="60000")
+    cmd = command(os.path.realpath(sys.argv[1])) + ["--json-schema", json.dumps(SCHEMA)]
     task = RULES + sys.stdin.read()
     for _ in range(TRIES):
         # Files, not pipes: a command the checker left running would hold a pipe open past the timeout.
-        with tempfile.NamedTemporaryFile("w", suffix=".sb") as sb, tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
-            sb.write(profile(os.path.realpath(sys.argv[1])))
-            sb.flush()
-            cmd = ["sandbox-exec", "-f", sb.name, CLAUDE, "-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
-                   "--model", "opus", "--effort", "medium", "--tools", "Bash,Read,Grep,Glob", "--permission-mode", "bypassPermissions",
-                   "--settings", json.dumps({"sandbox": {"enabled": False}}),  # a second sandbox cannot start inside this one
-                   "--max-budget-usd", CAP, "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
+        with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
             try:
                 code = subprocess.run(cmd, cwd=sys.argv[1], env=env, input=task, stdout=out, stderr=err, text=True, timeout=TIMEOUT).returncode
             except subprocess.TimeoutExpired:
@@ -73,7 +70,7 @@ def main():
             answer, errors = out.read(), err.read()
             break
     else:
-        sys.exit(f"no answer in {TRIES} tries of {TIMEOUT // 60} minutes")
+        sys.exit(f"no answer in {TRIES} tries of {TIMEOUT} seconds")
     try:
         result = json.loads(answer)
     except json.JSONDecodeError:
