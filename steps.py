@@ -122,6 +122,8 @@ def started(plans, a):
     step = plan_of(plans, a.plan)["steps"].get(a.id) or fail(f"no step {a.id} in {a.plan}")
     if step["state"] == "waiting":
         fail(f"{a.plan}/{a.id} has not started")
+    if step["state"] == "done":  # also when Robert accepted it while a check was still running
+        fail(f"{a.plan}/{a.id} is already done")
     return step
 
 

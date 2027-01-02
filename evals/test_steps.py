@@ -90,7 +90,7 @@ assert "Goal: x" in (tmp / "seen").read_text() and "made a.txt" in (tmp / "seen"
 assert "did not pass" in run("list", "r")
 (tmp / "bad").unlink()
 assert "the live link" in run("done", "r", "a", "made a.txt again"); assert opened()[-1] == "RB"
-run("accept", "r", "a", ok=False)                                       # it passed
+assert "already done" in run("accept", "r", "a", ok=False) and "already done" in run("done", "r", "a", "again", ok=False)
 (tmp / "bad").touch()
 assert "no login" in run("done", "r", "b", "made b", ok=False); assert opened()[-1] == "RB"  # a check that cannot run is not a pass
 run("accept", "r", "b"); assert opened()[-1] == "RC" and step("b")["result"] == "made b"
