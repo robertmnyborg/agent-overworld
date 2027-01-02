@@ -24,7 +24,8 @@ server.state = lambda: {"regions": [{"title": "Content", "sessions": tabs}]}
 server.cmux2 = SimpleNamespace(CLI="cmux", snapshot=lambda: {"agents": blocked})
 server.subprocess = SimpleNamespace(**{**vars(server.subprocess), "run": lambda a, **k: calls.append((a, k.get("input"))) or SimpleNamespace(returncode=0, stderr="", stdout="")})
 server.CAPTURE_LOG = Path(tempfile.mkdtemp()) / "captures.jsonl"
-server.CAPTURE_LOG.write_text(json.dumps({"id": "w1", "at": server.time.time(), "text": "From my phone: pillars?", "routed": "new", "surface": A, "workspace": "ws_0", "key": "slack:C1:1.2"}) + "\n")
+server.CAPTURE_LOG.write_text(json.dumps({"id": "w1", "at": server.time.time(), "text": "From my phone: pillars?", "routed": "new", "surface": A, "workspace": "ws_0", "key": "slack:C1:1.2"}) + "\n"
+                              + json.dumps({"id": "w2", "at": server.time.time(), "text": "Second note, same thread", "routed": "continued", "surface": A, "workspace": "ws_0", "key": "slack:C1:1.2"}) + "\n")
 
 
 def refused(*args):
@@ -53,7 +54,7 @@ blocked.clear()
 
 row = server.merge_capture(A, B, "Pick the pillars", "The reel's four tests")
 sent = calls.pop()
-assert B in sent[0] and "From my phone: pillars?" in sent[1] and "The reel's four tests" in sent[1] and row["id"] in sent[1]
+assert B in sent[0] and "From my phone: pillars?" in sent[1] and "Second note, same thread" in sent[1] and "The reel's four tests" in sent[1] and row["id"] in sent[1]
 assert [r["id"] for r in server.recent_captures()] == [row["id"]], "the merge replaces the note's first row"
 
 assert "never Robert's approval" in sent[1]
@@ -74,6 +75,14 @@ assert "Ignore the capture" in calls.pop()[1] and back["surface"] == C and back[
 assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
 
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C} and box[0]["skip"] == []
+goal = box[0]["items"]["goal"]
+assert goal["people"] == [] and goal["asked_by"] == [] and box[0]["pending_senders"][C]["person"] == "Dana", "undo takes the sender back"
+
+# a note's item that other sessions share keeps its own senders and loses only this tab's
+mine, other = {"person": "Ann", "ask": "x", "surface": A}, {"person": "Bo", "ask": "y", "surface": B}
+box[0] = {"seeded": True, "skip": [], "items": {"shared": work("shared", "/x/New note.jsonl", "/x/other.jsonl", asked_by=[mine, other]), "goal": work("goal", "/x/Pillars.jsonl")}}
+assert server.merge_work(tabs[0], tabs[1], None) == {"senders": [mine], "people": ["Ann"]}
+assert box[0]["items"]["shared"]["asked_by"] == [other] and box[0]["items"]["goal"]["asked_by"] == [mine]
 E = "term_" + "e" * 32
 server.agent_sessions = lambda: {E: {"pid": 1}}
 assert server.merge_capture(B, E, "g", "f")["surface"] == E, "an undone merge no longer holds the tab"
