@@ -2576,13 +2576,18 @@ def takes_notes(t, agents):
     return t["agent"] == "claude" and t["id"] in agents and alive(agents[t["id"]]["pid"])
 
 
+def at_menu(surface):
+    """Does this tab show a menu or a permission prompt? A pasted message would answer it."""
+    return any(a.get("terminal_id") == surface and a["state"] == "blocked" for a in cmux2.snapshot()["agents"])
+
+
 def cannot_take(t):
     """Why a note must not be pasted into this tab now, or None."""
     if not t:
         return "that tab is not open"
     if not takes_notes(t, agent_sessions()):
         return "the owning tab has no running Claude session"
-    if any(a.get("terminal_id") == t["id"] and a["state"] == "blocked" for a in cmux2.snapshot()["agents"]):
+    if at_menu(t["id"]):
         return "the owning tab is waiting at a menu, so a message would answer the menu"
 
 
@@ -2664,6 +2669,9 @@ def unmerge_work(m, surface, owner):
                 i["asked_by"] = [s for s in i.get("asked_by", []) if s not in gained["senders"]]
                 i["people"] = [x for x in i["people"] if x not in gained["people"] or any(s["person"] == x for s in i["asked_by"])]
                 i["sources"] = [k for k in i["sources"] if k not in gained["sources"]]
+        kept = owner_of(w, m["owner"])
+        if kept:
+            w.setdefault("avoid", {})[surface] = kept["id"]  # the sorter must not file the note back where he took it from
         left = [s for s in take_pending(w, owner) if s not in gained["senders"]]
         if left:
             w["pending_senders"][owner] = left
@@ -2728,7 +2736,7 @@ If Robert says this does not belong here, run: curl -s -X POST http://127.0.0.1:
         raise RuntimeError(f"could not send to {own['title']}: {out.stderr.strip()[:200]}")
     row = {"id": cid, "at": time.time(), "text": text, "routed": "continued", "message": f"Merged into {own['ws_title']} / {own['title']}: {goal}",
            "surface": to, "workspace": own["workspace"], "item_title": own["title"], "reason": goal, "key": key,
-           "merged_from": {"surface": surface, **{k: src[k] for k in ("transcript", "workspace", "title", "cwd")}}}
+           "merged_from": {"surface": surface, "owner": own["transcript"], **{k: src[k] for k in ("transcript", "workspace", "title", "cwd")}}}
     row["replaces"] = [r["id"] for r in recs]
     threads = thread_keys_for(surface)
     row["merged_from"].update(merge_work(src, own, {*threads, *([key] if key else [])}), threads=threads)
@@ -2802,9 +2810,12 @@ def redirect_capture(cid, to):
     rec = next(r for r in rows if r["id"] == cid)
     if rec.get("merged_from") and to != "new":
         raise RuntimeError("a merged note can only go back to its own tab; move it from there")
-    if rec.get("merged_from") and not _where(rec["surface"]):
-        pass  # the owning tab is closed: nobody left to tell
+    own = next((t for r in state()["regions"] for t in r["sessions"] if t["id"] == rec["surface"]), None) if rec["routed"] == "continued" else None
+    if rec["routed"] == "continued" and not (own and takes_notes(own, agent_sessions())):
+        pass  # that tab is closed or its Claude has exited: nobody left to tell, and a message would land in a shell
     elif rec["routed"] == "continued":
+        if at_menu(rec["surface"]):
+            raise RuntimeError("the tab that has this note is waiting at a menu; answer that first, then move the note")
         msg = f"Ignore the capture I just sent (it starts: {rec['text'][:80]!r}). It was routed to this tab by mistake; do nothing with it."
         out = subprocess.run([CMUX, "paste", "--workspace", rec["workspace"], "--surface", rec["surface"], "--submit", "-"], input=msg,
                              capture_output=True, text=True, timeout=10, env={**os.environ, "CMUX_QUIET": "1"})

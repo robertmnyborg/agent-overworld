@@ -90,6 +90,13 @@ server.alive = lambda pid: pid == 1
 opened = []
 server.cmux = lambda *a: json.dumps({"windows": [{"workspaces": [{"id": "ws_9", "title": server.SCRATCH}]}]})
 server.checked_cmux = lambda *a: opened.append(a) or f"OK {C}"
+blocked.append({"terminal_id": B, "state": "blocked"})
+try:
+    server.redirect_capture(row["id"], "new")
+    raise SystemExit("undo must not type into a menu")
+except RuntimeError:
+    assert not calls and not opened
+blocked.clear()
 back = server.redirect_capture(row["id"], "new")
 assert "Ignore the capture" in calls.pop()[1] and back["surface"] == C and back["workspace"] == "ws_9"
 assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
@@ -106,7 +113,7 @@ before = json.loads(json.dumps(box[0]["items"]["shared"]))
 got = server.merge_work(tabs[0], tabs[1], [])
 assert got["gained"] == {"senders": [mine], "people": ["Ann"], "sources": []}
 assert box[0]["items"]["shared"]["asked_by"] == [other] and box[0]["items"]["goal"]["asked_by"] == [mine]
-server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
+server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **got}, C, B)
 back = box[0]["items"]["shared"]
 assert sorted(back["sessions"]) == sorted(before["sessions"]) and mine in back["asked_by"] and other in back["asked_by"]
 assert box[0]["items"]["goal"]["asked_by"] == [] and box[0]["skip"] == []
@@ -115,7 +122,7 @@ assert box[0]["items"]["goal"]["asked_by"] == [] and box[0]["skip"] == []
 box[0] = {"seeded": True, "skip": [], "items": {}, "pending_senders": {A: mine, B: [other]}}
 got = server.merge_work(tabs[0], tabs[1], ["slack:C1:1.2"])
 assert box[0]["pending_senders"] == {B: [other, mine]}
-server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
+server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **got}, C, B)
 assert box[0]["pending_senders"] == {B: [other], C: [mine]}
 
 # the owner gets filed between merge and undo
@@ -124,7 +131,7 @@ got = server.merge_work(tabs[0], tabs[1], [])
 box[0]["items"]["goal"] = work("goal", "/x/Pillars.jsonl")
 for s in server.take_pending(box[0], B):
     server.add_sender(box[0]["items"]["goal"], s)
-server.unmerge_work({"transcript": "/x/New note.jsonl", **got}, C, B)
+server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **got}, C, B)
 assert box[0]["items"]["goal"]["people"] == [] and box[0]["pending_senders"] == {C: [mine]}
 
 # a merged note only goes back to its own tab
@@ -137,8 +144,11 @@ except RuntimeError:
 E = "term_" + "e" * 32
 server.agent_sessions = lambda: {E: {"pid": 1}}
 assert server.merge_capture(B, E, "g", "f")["surface"] == E, "an undone merge no longer holds the tab"
-server._where = lambda surface: None
-assert server.redirect_capture(row["id"], "new")["surface"] == C, "undo works after the owning tab closed"
+assert box[0]["avoid"] == {C: "goal"}, "the sorter must not file the note back"
+calls.clear()
+server.alive = lambda pid: False
+assert server.redirect_capture(row["id"], "new")["surface"] == C and not calls, "undo works, and types nothing, after the owner's Claude exited"
+server.alive = lambda pid: pid == 1
 
 server.cached_action = lambda full: {"kind": "none" if full == "quiet" else "decision"}
 notes, cleared = [], []
