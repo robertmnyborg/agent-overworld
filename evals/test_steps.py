@@ -11,8 +11,11 @@ tmp = Path(tempfile.mkdtemp())
 fake = tmp / "spinoff"
 fake.write_text('#!/bin/sh\n[ -f "$FAIL" ] && { echo boom >&2; exit 1; }\necho "$1" >> "$LOG"\necho "spun off tab-$(wc -l < "$LOG" | tr -d " ") ($1)"\n')
 fake.chmod(0o755)
+checker = tmp / "checker"  # passes unless $BAD exists: then it prints that file, or dies when the file is empty
+checker.write_text('#!/bin/sh\ncat > "$SEEN"\n[ -f "$BAD" ] || { echo \'{"problems": [], "unchecked": ["the live link"]}\'; exit 0; }\n[ -s "$BAD" ] && cat "$BAD" || { echo no login >&2; exit 1; }\n')
+checker.chmod(0o755)
 (tmp / "b.md").write_text("Goal: x\n")
-env = {**os.environ, "OVERWORLD_HOME": str(tmp / "ow"), "OVERWORLD_SPINOFF": str(fake), "LOG": str(tmp / "log"), "FAIL": str(tmp / "fail")}
+env = {**os.environ, "OVERWORLD_HOME": str(tmp / "ow"), "OVERWORLD_SPINOFF": str(fake), "OVERWORLD_STEP_CHECK": str(checker), "SEEN": str(tmp / "seen"), "BAD": str(tmp / "bad"), "LOG": str(tmp / "log"), "FAIL": str(tmp / "fail")}
 
 
 def run(*args, ok=True):
@@ -74,4 +77,23 @@ run("done", "q", "a", "made it"); assert opened()[-1] == "QB"           # a clos
 events = [json.loads(l)["event"] for l in (tmp / "ow/steps-log.jsonl").read_text().splitlines() if json.loads(l)["plan"] == "q"]
 assert events == ["opened", "closed", "reopened", "closed", "done", "opened"], events
 run("drop", "q"); assert watch({})[1] == []
+
+# a step that does not pass its check opens nothing until it passes or Robert accepts it
+run("add", "r", "a", "RA", "b.md"); run("add", "r", "b", "RB", "b.md", "--after", "a"); run("add", "r", "c", "RC", "b.md", "--after", "b")
+run("start", "r")
+step = lambda sid: json.loads((tmp / "ow/steps.json").read_text())["r"]["steps"][sid]
+run("accept", "r", "a", ok=False)                                       # nothing failed yet, so nothing to accept
+(tmp / "bad").write_text('{"problems": ["a.txt is missing"], "unchecked": []}')
+assert "a.txt is missing" in run("done", "r", "a", "made a.txt", ok=False)
+assert opened()[-1] == "RA" and step("a")["state"] == "running" and step("a")["result"] is None
+assert "Goal: x" in (tmp / "seen").read_text() and "made a.txt" in (tmp / "seen").read_text()
+assert "did not pass" in run("list", "r")
+(tmp / "bad").unlink()
+assert "the live link" in run("done", "r", "a", "made a.txt again"); assert opened()[-1] == "RB"
+assert "already done" in run("accept", "r", "a", ok=False) and "already done" in run("done", "r", "a", "again", ok=False)
+(tmp / "bad").touch()
+assert "no login" in run("done", "r", "b", "made b", ok=False); assert opened()[-1] == "RB"  # a check that cannot run is not a pass
+run("accept", "r", "b"); assert opened()[-1] == "RC" and step("b")["result"] == "made b"
+events = [json.loads(l)["event"] for l in (tmp / "ow/steps-log.jsonl").read_text().splitlines() if json.loads(l)["plan"] == "r"]
+assert events == ["opened", "check failed", "done", "opened", "check failed", "accepted", "opened"], events
 print("all pass")

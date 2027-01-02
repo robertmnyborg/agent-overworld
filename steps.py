@@ -3,12 +3,13 @@
 
   steps.py add <plan> <id> "<tab title>" <brief.md> [--after id,id]   queue a step (opens nothing)
   steps.py start <plan>                                               Robert approved the plan: open every step that waits on nothing
-  steps.py done <plan> <id> "<what was produced and the proof>"       run by the step's own session; opens the steps this unblocks
+  steps.py done <plan> <id> "<what was produced and the proof>"       run by the step's own session; a separate read-only session checks it, and only a pass opens the steps this unblocks
+  steps.py accept <plan> <id>                                         Robert said to go on although the check did not pass
   steps.py list [plan]
   steps.py drop <plan>                                                forget a plan (open tabs stay open)
 
 A step whose tab closes before it reports done is marked closed: the Overworld server sends a notification and shows it with Reopen.
-State lives in ~/.overworld/steps.json; every open, finish and close is logged to ~/.overworld/steps-log.jsonl. The map draws each waiting step next to the session it waits on.
+State lives in ~/.overworld/steps.json; every open, check, finish and close is logged to ~/.overworld/steps-log.jsonl. The map draws each waiting step next to the session it waits on.
 Each step is told to work in the folder `add` was called from. Tabs open through spinoff.sh, so run start and done inside a cmux terminal.
 """
 import argparse, fcntl, json, os, re, subprocess, sys, time
@@ -18,6 +19,7 @@ from pathlib import Path
 HOME = Path(os.environ.get("OVERWORLD_HOME", Path.home() / ".overworld"))
 STEPS = HOME / "steps.json"
 LOG = HOME / "steps-log.jsonl"
+CHECK = os.environ.get("OVERWORLD_STEP_CHECK", str(Path(__file__).resolve().parent / "step_check.py"))
 SPINOFF = os.environ.get("OVERWORLD_SPINOFF", str(Path(__file__).resolve().parent / "spinoff.sh"))
 
 
@@ -42,9 +44,9 @@ def save(plans):
     tmp.replace(STEPS)
 
 
-def log(event, plan, sid, step):
+def log(event, plan, sid, step, **more):
     with LOG.open("a") as f:
-        f.write(json.dumps({"at": time.time(), "event": event, "plan": plan, "step": sid, "title": step["title"], "surface": step["surface"]}) + "\n")
+        f.write(json.dumps({"at": time.time(), "event": event, "plan": plan, "step": sid, "title": step["title"], "surface": step["surface"], **more}) + "\n")
 
 
 def fail(msg):
@@ -81,8 +83,10 @@ def write_brief(plan_name, plan, sid):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(Path(step["brief"]).read_text().rstrip() + f"\n\nWork in this folder: {step['cwd']}\n"
                    + (f"\n## What the earlier steps produced\n{before}" if before else "")
-                   + "\n## When this step is finished\nOnly after the Done means line holds and you have proof, run this once. "
-                     "It opens the steps that wait on this one. If you are stuck or need Robert, do not run it: say what you need.\n\n"
+                   + "\n## When this step is finished\nOnly after the Done means line holds and you have proof, run this with a 10-minute Bash timeout (600000). "
+                     "A separate session that cannot change anything checks your result against this brief. If it passes, the steps that wait on this one open. "
+                     "If it finds problems, fix them and run it again. If you can show a problem is wrong, or the check fails twice, stop and tell Robert what it said; "
+                     "only he can accept a step that did not pass. If you are stuck or need Robert, do not run it: say what you need.\n\n"
                      f"    {Path(__file__).resolve()} done {plan_name} {sid} \"<what you produced, with paths or links, and the proof>\"\n")
     return out
 
@@ -114,22 +118,61 @@ def start(a):
         open_ready(a.plan, plan, plans)
 
 
+def started(plans, a):
+    step = plan_of(plans, a.plan)["steps"].get(a.id) or fail(f"no step {a.id} in {a.plan}")
+    if step["state"] == "waiting":
+        fail(f"{a.plan}/{a.id} has not started")
+    if step["state"] == "done":  # also when Robert accepted it while a check was still running
+        fail(f"{a.plan}/{a.id} is already done")
+    return step
+
+
+def check(a, step, report):
+    """(problems, what could not be checked, cost) from a session that did not do the work."""
+    brief = HOME / "handoffs" / f"step-{a.plan}-{a.id}.md"
+    run = subprocess.run([CHECK, step["cwd"]], input=f"# The brief\n\n{brief.read_text()}\n\n# The agent's report\n\n{report}\n", capture_output=True, text=True)
+    if run.returncode:
+        return [f"The check could not run ({run.stderr.strip()[-500:]})"], [], None
+    out = json.loads(run.stdout)
+    return out["problems"], out["unchecked"], out.get("cost")
+
+
+def finish(a, plans, event, **more):
+    plan = plans[a.plan]
+    step = plan["steps"][a.id]
+    step.update(state="done", result=step["report"], finished=time.time())
+    log(event, a.plan, a.id, step, **more)
+    save(plans)
+    print(f"done {a.plan}/{a.id}")
+    if plan["approved"]:
+        open_ready(a.plan, plan, plans)
+    else:
+        print("the plan changed since it was approved; nothing new opens until `start`")
+
+
 def done(a):
+    report = a.result.strip()
+    if not report:
+        fail("say what was produced and the proof")
+    step = started(load(), a)
+    print("checking; this can take a few minutes", flush=True)
+    problems, unchecked, cost = check(a, step, report)  # outside the lock: other steps can finish meanwhile
     with locked() as plans:
-        plan = plan_of(plans, a.plan)
-        step = plan["steps"].get(a.id) or fail(f"no step {a.id} in {a.plan}")
-        if step["state"] == "waiting":
-            fail(f"{a.plan}/{a.id} has not started")
-        if not a.result.strip():
-            fail("say what was produced and the proof")
-        step.update(state="done", result=a.result.strip(), finished=time.time())
-        log("done", a.plan, a.id, step)
-        save(plans)
-        print(f"done {a.plan}/{a.id}")
-        if plan["approved"]:
-            open_ready(a.plan, plan, plans)
-        else:
-            print("the plan changed since it was approved; nothing new opens until `start`")
+        step = started(plans, a)
+        step.update(report=report, problems=problems, unchecked=unchecked)
+        if unchecked:
+            print("not checked:\n" + "".join(f"- {x}\n" for x in unchecked), end="")
+        if not problems:
+            return finish(a, plans, "done", cost=cost)
+        log("check failed", a.plan, a.id, step, problems=problems, cost=cost)
+    fail(f"{a.plan}/{a.id} did not pass, so nothing new opens:\n" + "\n".join(f"- {x}" for x in problems))
+
+
+def accept(a):
+    with locked() as plans:
+        if not started(plans, a).get("problems"):
+            fail(f"{a.plan}/{a.id} has no failed check to accept")
+        finish(a, plans, "accepted")
 
 
 def show(a):
@@ -137,7 +180,8 @@ def show(a):
         if a.plan in (None, name):
             print(f"{name}{'' if plan['approved'] else ' (not approved)'}")
             for sid, s in plan["steps"].items():
-                print(f"  {s['state']:8} {sid}  {s['title']}" + (f"  after {', '.join(s['after'])}" if s["after"] else ""))
+                print(f"  {s['state']:8} {sid}  {s['title']}" + (f"  after {', '.join(s['after'])}" if s["after"] else "")
+                      + ("  (did not pass its check)" if s["state"] != "done" and s.get("problems") else ""))
 
 
 def stop(name):
@@ -224,7 +268,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(required=True)
     for name, fn, args in (("add", add, ["plan", "id", "title", "brief"]), ("start", start, ["plan"]),
-                           ("done", done, ["plan", "id", "result"]), ("list", show, []), ("drop", drop, ["plan"])):
+                           ("done", done, ["plan", "id", "result"]), ("accept", accept, ["plan", "id"]), ("list", show, []), ("drop", drop, ["plan"])):
         c = sub.add_parser(name)
         c.set_defaults(fn=fn)
         for x in args:

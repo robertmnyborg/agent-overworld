@@ -14,7 +14,7 @@ A live map of every cmux workspace (region) and tab (session), with each Claude/
 - `index.html`: the map at `/classic` ("Map" in the list's header). Click a session to jump to it, drag a session onto another region to move it, `+` starts a new Claude session in a region, `×` twice closes one.
 - `autostart.zsh`: source it from `~/.zshrc`. It starts the server from the first cmux shell, because cmux's socket only accepts processes launched inside cmux.
 - `spinoff.sh`: backs the `/spinoff` skill. It opens a child session from a handoff brief and records the parent link.
-- `steps.py`: runs an approved plan. Each step opens its own tab when the steps before it finish (`steps.py -h`). The map draws waiting steps as dashed dots.
+- `steps.py`: runs an approved plan. Each step opens its own tab when the steps before it finish and pass a check by a separate read-only session, `step_check.py` (`steps.py -h`). The map draws waiting steps as dashed dots.
 
 - `hammerspoon/init.lua`: copy to `~/.hammerspoon/init.lua`. ctrl+alt+cmd+N opens the quick-capture box; the note (plus any Slack link or clipboard screenshot) goes to the server, which routes it to the matching work item or opens a new session.
 - PR replies: a note about reviewer feedback on one of your own PRs (from pr-autopilot or the capture box) goes to the PR Replies workspace, one tab per job. Related PRs share a tab; an unsure match opens a new one, and "Wrong? Fix it in Overworld" moves it. A tab closes once all its PRs are merged or closed, it asks nothing, and it has been quiet for 10 minutes. Notes with a Slack link follow the thread instead.
