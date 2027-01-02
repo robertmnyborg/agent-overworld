@@ -187,6 +187,21 @@ server.alive = lambda pid: False
 assert server.redirect_capture(row["id"], "new")["surface"] == C and not calls, "undo works, and types nothing, after the owner's Claude exited"
 server.alive = lambda pid: pid == 1
 
+# moving the owner's own note leaves the tab open while a merged note lives in it, and closes it otherwise
+E2 = tab(E, "Later note")
+tabs[:] = [E2]
+server.deliver_to_item = lambda item, text, key: {"routed": "resumed", "message": "", "surface": C, "workspace": "ws_1"}
+box[0]["items"]["third"] = work("third")
+for n, merged in (("o1", True), ("o2", False)):
+    rows = [{"id": n, "at": server.time.time(), "text": "own note", "routed": "new", "surface": E, "workspace": "ws_1", "key": None}]
+    if merged:
+        rows.append({"id": "m1", "at": server.time.time(), "text": "merged", "routed": "continued", "surface": E, "workspace": "ws_1", "merged_from": {"surface": B}})
+    server.CAPTURE_LOG.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    calls.clear()
+    opened.clear()
+    server.redirect_capture(n, "third")
+    assert bool(calls) == merged and any("close-surface" in o for o in opened) != merged, (n, calls, opened)
+
 server.cached_action = lambda full: {"kind": "none" if full == "quiet" else "decision"}
 notes, cleared = [], []
 

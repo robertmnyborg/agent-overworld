@@ -2816,10 +2816,13 @@ def redirect_capture(cid, to):
         raise RuntimeError("that note was already moved")
     if rec.get("merged_from") and to != "new":
         raise RuntimeError("a merged note can only go back to its own tab; move it from there")
-    own = next((t for r in state()["regions"] for t in r["sessions"] if t["id"] == rec["surface"]), None) if rec["routed"] == "continued" else None
-    if rec["routed"] == "continued" and not (own and takes_notes(own, agent_sessions())):
+    undone = {r.get("redirected_from") for r in rows}
+    holds = any(r.get("merged_from") and r["surface"] == rec["surface"] and r["id"] not in undone for r in rows if r["id"] != cid)
+    stays = rec["routed"] == "continued" or holds  # the tab has other work: its own, or notes merged into it
+    own = next((t for r in state()["regions"] for t in r["sessions"] if t["id"] == rec["surface"]), None) if stays else None
+    if stays and not (own and takes_notes(own, agent_sessions())):
         pass  # that tab is closed or its Claude has exited: nobody left to tell, and a message would land in a shell
-    elif rec["routed"] == "continued":
+    elif stays:
         if at_menu(rec["surface"]):
             raise RuntimeError("the tab that has this note is waiting at a menu; answer that first, then move the note")
         msg = f"Ignore the capture I just sent (it starts: {rec['text'][:80]!r}). It was routed to this tab by mistake; do nothing with it."
