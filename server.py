@@ -2839,7 +2839,7 @@ def redirect_capture(cid, to):
                 if i["id"] != to and i.get("prs", {}).get(rec["pr"]):
                     del i["prs"][rec["pr"]]
             w.get("pending_prs", {}).pop(rec["surface"], None)
-            if rec.get("job") and rec["job"] != to:  # made only for this capture
+            if rec.get("job") and rec["job"] != to and not holds:  # made only for this capture, and no merged note lives on it
                 w["items"].pop(rec["job"], None)
             save_work(w)
     key = rec.get("key")
