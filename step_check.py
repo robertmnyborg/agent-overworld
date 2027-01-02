@@ -47,7 +47,8 @@ def settings(folder):
 
 
 def command(folder):
-    return [CLAUDE, "-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--model", "opus", "--effort", "medium",
+    # No setting sources: Robert's own settings let docker, psql and cmux run outside the sandbox, and the lists merge.
+    return [CLAUDE, "-p", "--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--model", "opus", "--effort", "medium",
             "--tools", "Bash,Read,Grep,Glob", "--permission-mode", "dontAsk", "--settings", json.dumps(settings(folder)),
             "--max-budget-usd", CAP, "--output-format", "json"]
 
