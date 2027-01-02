@@ -14,13 +14,17 @@ def tab(i, title, **kw):
             "cwd": "/x", "action": None, "ask": "Which three?", "recap": "", "full": title, "turn_role": "assistant", "subagents": [], **kw}
 
 
-tabs = [tab(A, "New note"), tab(B, "Pillars", action={"kind": "decision", "action": "Approve the pillars?"}), tab(C, "Gone", exited=True)]
+tabs = [tab(A, "New note"), tab(B, "Pillars", action={"kind": "decision", "action": "Approve the pillars?"}), tab(C, "Gone", status="done")]
 calls, blocked = [], []
+server.agent_sessions = lambda: {A: {"pid": 1}, B: {"pid": 1}, C: {"pid": 2}}
+server.alive = lambda pid: pid == 1  # C's agent has exited, which its "done" status does not show
+server.THREADS = Path(tempfile.mkdtemp()) / "threads.json"
+server._where = lambda surface: ({"id": "ws_1"},)
 server.state = lambda: {"regions": [{"title": "Content", "sessions": tabs}]}
 server.cmux2 = SimpleNamespace(CLI="cmux", snapshot=lambda: {"agents": blocked})
 server.subprocess = SimpleNamespace(**{**vars(server.subprocess), "run": lambda a, **k: calls.append((a, k.get("input"))) or SimpleNamespace(returncode=0, stderr="", stdout="")})
 server.CAPTURE_LOG = Path(tempfile.mkdtemp()) / "captures.jsonl"
-server.CAPTURE_LOG.write_text(json.dumps({"id": "w1", "at": server.time.time(), "text": "From my phone: pillars?", "routed": "new", "surface": A, "workspace": "ws_0"}) + "\n")
+server.CAPTURE_LOG.write_text(json.dumps({"id": "w1", "at": server.time.time(), "text": "From my phone: pillars?", "routed": "new", "surface": A, "workspace": "ws_0", "key": "slack:C1:1.2"}) + "\n")
 
 
 def refused(*args):
@@ -43,6 +47,8 @@ sent = calls.pop()
 assert B in sent[0] and "From my phone: pillars?" in sent[1] and "The reel's four tests" in sent[1] and row["id"] in sent[1]
 assert [r["id"] for r in server.recent_captures()] == [row["id"]], "the merge replaces the note's first row"
 
+assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": B}
+assert refused(A, B), "the same tab cannot hand its note over twice"
 assert refused(B, A), "two tabs that pick each other must not both close"
 tabs.append(tab("term_" + "e" * 32, "Later note"))
 assert refused("term_" + "e" * 32, A), "A is closing"
@@ -52,14 +58,33 @@ server.cmux = lambda *a: json.dumps({"windows": [{"workspaces": [{"id": "ws_9", 
 server.checked_cmux = lambda *a: opened.append(a) or f"OK {C}"
 back = server.redirect_capture(row["id"], "new")
 assert "Ignore the capture" in calls.pop()[1] and back["surface"] == C and back["workspace"] == "ws_9"
-assert any("--resume 'New note'" in x or "--resume New note" in x for x in opened[0]), opened[0]
+assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
+
+assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C}
+E = "term_" + "e" * 32
+server.agent_sessions = lambda: {E: {"pid": 1}}
+assert server.merge_capture(B, E, "g", "f")["surface"] == E, "an undone merge no longer holds the tab"
+server._where = lambda surface: None
+assert server.redirect_capture(row["id"], "new")["surface"] == C, "undo works after the owning tab closed"
 
 server.cached_action = lambda full: {"kind": "none" if full == "quiet" else "decision"}
-done = tab(A, "quiet")
-for t, unread, clears in ((done, "Claude finished", True), (done, "Claude reported an error", False), (done, None, False),
-                          (tab(A, "asks"), "Claude finished", False), ({**done, "turn_role": "user"}, "Claude finished", False),
-                          ({**done, "subagents": [{"status": "running"}]}, "Claude finished", False)):
-    calls.clear()
-    server.clear_finished(t, {A: unread} if unread else {})
-    assert bool(calls) == clears, (t["title"], unread)
+notes, cleared = [], []
+
+
+def run(a, **k):
+    if "list" in a:
+        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(notes))
+    cleared.append(a[-1])
+    return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+
+server.subprocess.run = run
+quiet = tab(A, "quiet")
+for t, title, clears in ((quiet, "Claude finished", True), (quiet, "claude-code is done", True), (quiet, "Claude reported an error", False),
+                         (tab(A, "asks"), "Claude finished", False), ({**quiet, "turn_role": "user"}, "Claude finished", False),
+                         ({**quiet, "subagents": [{"status": "running"}]}, "Claude finished", False)):
+    tabs[:], notes[:] = [t], [{"id": "n1", "terminal_id": A, "unread": True, "title": title}, {"id": "n2", "terminal_id": B, "unread": True, "title": title}]
+    cleared.clear()
+    server.clear_finished()
+    assert cleared == (["n1"] if clears else []), (t["title"], title, cleared)
 print("ok")

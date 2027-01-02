@@ -1237,24 +1237,38 @@ def work_out_action(full, prompt):
         _actions["busy"].discard(key)
 
 
-def clear_finished(t, unread):
-    """A finished reply that asks Robert for nothing leaves the waiting list: its "finished" notices are cleared. Errors stay."""
-    a = cached_action(t["full"])
-    if a and a["kind"] == "none" and t["turn_role"] == "assistant" and unread.get(t["id"]) == "Claude finished" \
-            and not any(s["status"] == "running" for s in t["subagents"]):
-        out = subprocess.run([cmux2.CLI, "notification", "clear", "--terminal", t["id"]], capture_output=True, text=True, timeout=10)
-        if out.returncode:
-            raise RuntimeError(f"could not clear {t['title']}: {out.stderr.strip()[:200]}")
+FINISHED = ("Claude finished", "claude-code is done")  # the notices a normal end of turn leaves; errors and questions carry other titles
+
+
+def clear_finished():
+    """A finished reply that asks Robert for nothing leaves the waiting list: its "finished" notices are cleared, one by one.
+    The notices are listed before the sessions are read, so one that arrives in between is never cleared."""
+    out = subprocess.run([cmux2.CLI, "--json", "notification", "list", "--limit", "256"], capture_output=True, text=True, timeout=10)
+    if out.returncode:
+        raise RuntimeError(f"could not list notifications: {out.stderr.strip()[:200]}")
+    unread = {}
+    for n in json.loads(out.stdout):
+        if n["unread"] and n.get("terminal_id") and n["title"] in FINISHED:
+            unread.setdefault(n["terminal_id"], []).append(n["id"])
+    for r in state()["regions"]:
+        for t in r["sessions"]:
+            a = cached_action(t["full"])
+            if not a or a["kind"] != "none" or t["turn_role"] != "assistant" or any(x["status"] == "running" for x in t["subagents"]):
+                continue
+            for nid in unread.get(t["id"], []):
+                done = subprocess.run([cmux2.CLI, "notification", "clear", "--notification", nid], capture_output=True, text=True, timeout=10)
+                if done.returncode:  # already gone, or its tab closed: the other tabs still get cleared
+                    print(f"{time.strftime('%H:%M:%S')} could not clear {t['title']!r}: {done.stderr.strip()[:200]}", flush=True)
 
 
 def keep_actions():
     """Background: work out the action for every session sitting on an unanswered reply that has none yet, one call at a time."""
     while True:
         try:
-            agents, unread = agent_sessions(), notifications()
+            clear_finished()
+            agents = agent_sessions()
             for r in state()["regions"]:
                 for t in r["sessions"]:
-                    clear_finished(t, unread)
                     if (t["status"] == "waiting" or t["turn_role"] == "assistant") and t["full"] and not cached_action(t["full"]):
                         work_out_action(t["full"], (recent_prompts((agents.get(t["id"]) or {}).get("transcript"), 1) or [""])[-1])
         except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, RuntimeError, OSError) as e:
@@ -2559,12 +2573,24 @@ def recent_captures(n=6, within=86400):
     return [r for r in rows if r["at"] > time.time() - within and r["id"] not in gone][-n:][::-1]
 
 
+def takes_notes(t, agents):
+    """Is a Claude process running in this tab? Without one a pasted note would run as shell commands."""
+    return t["agent"] == "claude" and t["id"] in agents and alive(agents[t["id"]]["pid"])
+
+
+def point_thread(key, surface):
+    """Later notes on this Slack thread go to `surface`."""
+    if key:
+        threads = json.loads(THREADS.read_text()) if THREADS.exists() else {}
+        THREADS.write_text(json.dumps({**threads, key: surface}, indent=1))
+
+
 def goal_tabs(surface):
     """Open Claude tabs a new note could belong to, one line each: id | workspace | title | what it waits on."""
-    lines = []
+    lines, agents = [], agent_sessions()
     for r in state()["regions"]:
         for t in r["sessions"]:
-            if t["id"] == surface or t["agent"] != "claude" or t.get("exited") or t["status"] == "shell":
+            if t["id"] == surface or not takes_notes(t, agents):
                 continue
             a = t["action"]
             waits = a["action"] if a and a["kind"] != "none" else "nothing open" if a else (t["ask"] or t["recap"])[:200]
@@ -2581,12 +2607,17 @@ def merge_capture(surface, to, goal, found):
     src, own = tabs.get(surface), tabs.get(to)
     if not src or not own:
         raise ValueError("that tab is not open")
-    if own["agent"] != "claude" or own.get("exited") or own["status"] == "shell":
+    if not src["transcript"]:
+        raise ValueError("this tab has no saved conversation yet, so the merge could not be undone")
+    if not takes_notes(own, agent_sessions()):
         raise ValueError("the owning tab has no running Claude session")
     if any(a.get("terminal_id") == to and a["state"] == "blocked" for a in cmux2.snapshot()["agents"]):
         raise ValueError("the owning tab is waiting at a menu, so a message would answer the menu")
     rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()] if CAPTURE_LOG.exists() else []
-    merges = [r for r in rows if r.get("merged_from")]
+    undone = {r.get("redirected_from") for r in rows}
+    merges = [r for r in rows if r.get("merged_from") and r["id"] not in undone]
+    if any(r["merged_from"]["surface"] == surface for r in merges):
+        raise ValueError("this tab was already merged and is closing")
     if any(r["merged_from"]["surface"] == to for r in merges):
         raise ValueError("that tab was itself merged away and is closing")
     if any(r["surface"] == surface for r in merges):  # two notes that pick each other would both close
@@ -2614,6 +2645,7 @@ If Robert says this does not belong here, run: curl -s -X POST http://127.0.0.1:
         row["redirected_from"] = rec["id"]
     with _capture_lock, open(CAPTURE_LOG, "a") as f:
         f.write(json.dumps(row) + "\n")
+    point_thread(row["key"], to)
     print(f"{time.strftime('%H:%M:%S')} merge: {src['title']!r} -> {own['title']!r} ({cid})", flush=True)
     return row
 
@@ -2636,9 +2668,13 @@ def unmerge(rec):
     ws = spaces.get(m["workspace"]) or next(x for x in spaces.values() if x["title"] == SCRATCH)
     prompt = "Robert undid the merge: this note keeps its own tab. Do not hand it to another one. Continue with what it asks."
     out = checked_cmux("--id-format", "uuids", "new-surface", "--workspace", ws["id"], "--working-directory", m["cwd"] or str(Path.home()),
-                       "--command", f"{NEW_SESSION_COMMAND} --resume {Path(m['transcript']).stem} {shlex.quote(prompt)}", "--focus", "false")
-    surface = re.search(SURFACE_ID, out).group(0)
+                       "--command", f"{NEW_SESSION_COMMAND} --resume {shlex.quote(Path(m['transcript']).stem)} {shlex.quote(prompt)}", "--focus", "false")
+    found = re.search(SURFACE_ID, out)
+    if not found:
+        raise RuntimeError(f"new-surface gave no surface id: {out[:200]}")
+    surface = found.group(0)
     checked_cmux("rename-tab", "--workspace", ws["id"], "--surface", surface, "--", m["title"])
+    point_thread(rec.get("key"), surface)
     return {"routed": "resumed", "message": f"Reopened {m['title']} in {ws['title']}", "surface": surface, "workspace": ws["id"], "key": rec.get("key")}
 
 
@@ -2647,7 +2683,9 @@ def redirect_capture(cid, to):
     drop the Slack thread link it made, then send it to `to`: a work item id, or "new" for a fresh tab."""
     rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()]
     rec = next(r for r in rows if r["id"] == cid)
-    if rec["routed"] == "continued":
+    if rec.get("merged_from") and not _where(rec["surface"]):
+        pass  # the owning tab is closed: nobody left to tell
+    elif rec["routed"] == "continued":
         msg = f"Ignore the capture I just sent (it starts: {rec['text'][:80]!r}). It was routed to this tab by mistake; do nothing with it."
         out = subprocess.run([CMUX, "paste", "--workspace", rec["workspace"], "--surface", rec["surface"], "--submit", "-"], input=msg,
                              capture_output=True, text=True, timeout=10, env={**os.environ, "CMUX_QUIET": "1"})
