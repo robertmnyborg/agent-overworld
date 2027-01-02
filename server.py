@@ -2548,7 +2548,7 @@ def record_sender(surface, person, ask):
 
 CAPTURE_LOG = Path.home() / ".overworld" / "captures.jsonl"  # one row per capture and per redirect; the page shows the recent ones
 _capture_lock = threading.Lock()
-_merge_lock = threading.Lock()  # one merge at a time, so two tabs cannot hand their notes to each other
+_merge_lock = threading.Lock()  # one merge or undo at a time, so two tabs cannot hand their notes to each other and no undo runs twice
 
 
 def capture_logged(text, route=True):
@@ -2812,6 +2812,8 @@ def redirect_capture(cid, to):
     drop the Slack thread link it made, then send it to `to`: a work item id, or "new" for a fresh tab."""
     rows = [json.loads(l) for l in CAPTURE_LOG.read_text().splitlines() if l.strip()]
     rec = next(r for r in rows if r["id"] == cid)
+    if any(r.get("redirected_from") == cid for r in rows):  # the page and the owning tab can both ask for the same undo
+        raise RuntimeError("that note was already moved")
     if rec.get("merged_from") and to != "new":
         raise RuntimeError("a merged note can only go back to its own tab; move it from there")
     own = next((t for r in state()["regions"] for t in r["sessions"] if t["id"] == rec["surface"]), None) if rec["routed"] == "continued" else None
@@ -3885,7 +3887,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, **row})
         elif self.path == "/api/capture/redirect":
             try:
-                return self._send(200, redirect_capture(body["id"], body["to"]))
+                with _merge_lock:
+                    return self._send(200, redirect_capture(body["id"], body["to"]))
             except (subprocess.SubprocessError, json.JSONDecodeError, KeyError, StopIteration, RuntimeError, OSError) as e:
                 print(f"{time.strftime('%H:%M:%S')} capture redirect failed: {e!r}"[:400], flush=True)
                 return self._send(502, {"error": repr(e)[:300]})

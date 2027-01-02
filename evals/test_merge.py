@@ -176,6 +176,13 @@ server.agent_sessions = lambda: {E: {"pid": 1}}
 assert server.merge_capture(B, E, "g", "f")["surface"] == E, "an undone merge no longer holds the tab"
 assert box[0]["avoid"] == {C: "goal"}, "the sorter must not file the note back"
 calls.clear()
+was_open = len(opened)
+try:
+    server.redirect_capture(row["id"], "new")
+    raise SystemExit("the same undo ran twice")
+except RuntimeError:
+    assert len(opened) == was_open and not calls
+server.CAPTURE_LOG.write_text("\n".join(l for l in server.CAPTURE_LOG.read_text().splitlines() if json.loads(l).get("redirected_from") != row["id"]) + "\n")  # as if not undone
 server.alive = lambda pid: False
 assert server.redirect_capture(row["id"], "new")["surface"] == C and not calls, "undo works, and types nothing, after the owner's Claude exited"
 server.alive = lambda pid: pid == 1
