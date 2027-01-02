@@ -35,6 +35,15 @@ def refused(*args):
     return False
 
 
+def work(i, *sessions, **kw):
+    return {"id": i, "title": i, "people": [], "sources": [], "state": "active", "sessions": list(sessions), **kw}
+
+
+box = [{"seeded": True, "skip": [], "items": {"note": work("note", "/x/New note.jsonl", sources=["slack:C1:1.2"], asked_by=[{"person": "Dana", "ask": "x"}]),
+                                              "goal": work("goal", "/x/Pillars.jsonl")}}]
+server.load_work = lambda: json.loads(json.dumps(box[0]))
+server.save_work = lambda w: box.__setitem__(0, w)
+
 listed = server.goal_tabs(A)
 assert listed == f"{B} | Content | Pillars | Approve the pillars?", listed
 assert refused(A, A) and refused(A, C) and refused(A, "term_" + "d" * 32)
@@ -47,6 +56,10 @@ sent = calls.pop()
 assert B in sent[0] and "From my phone: pillars?" in sent[1] and "The reel's four tests" in sent[1] and row["id"] in sent[1]
 assert [r["id"] for r in server.recent_captures()] == [row["id"]], "the merge replaces the note's first row"
 
+assert "never Robert's approval" in sent[1]
+assert list(box[0]["items"]) == ["goal"], "no item is left that would reopen the closed tab"
+assert box[0]["items"]["goal"]["people"] == ["Dana"] and box[0]["items"]["goal"]["sources"] == ["slack:C1:1.2"]
+assert box[0]["skip"] == ["/x/New note.jsonl"]
 assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": B}
 assert refused(A, B), "the same tab cannot hand its note over twice"
 assert refused(B, A), "two tabs that pick each other must not both close"
@@ -60,7 +73,7 @@ back = server.redirect_capture(row["id"], "new")
 assert "Ignore the capture" in calls.pop()[1] and back["surface"] == C and back["workspace"] == "ws_9"
 assert any("--resume 'New note'" in x for x in opened[0]), opened[0]
 
-assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C}
+assert json.loads(server.THREADS.read_text()) == {"slack:C1:1.2": C} and box[0]["skip"] == []
 E = "term_" + "e" * 32
 server.agent_sessions = lambda: {E: {"pid": 1}}
 assert server.merge_capture(B, E, "g", "f")["surface"] == E, "an undone merge no longer holds the tab"
