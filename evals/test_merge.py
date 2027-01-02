@@ -144,12 +144,13 @@ assert server.merge_work(tabs[0], tabs[1], [])["threads"] == ["k9"]
 
 # the owner gets filed between merge and undo
 box[0] = {"seeded": True, "skip": [], "items": {}, "pending_senders": {A: [mine]}}
-got = server.merge_work(tabs[0], tabs[1], [])
-box[0]["items"]["goal"] = work("goal", "/x/Pillars.jsonl")
+got = server.merge_work(tabs[0], tabs[1], ["k1", "k2"])
+box[0]["items"]["goal"] = work("goal", "/x/Pillars.jsonl", sources=["k0", "k1", "k2"])
 for s in server.take_pending(box[0], B):
     server.add_sender(box[0]["items"]["goal"], s)
 server.unmerge_work({"transcript": "/x/New note.jsonl", "owner": "/x/Pillars.jsonl", **got}, C, B)
 assert box[0]["items"]["goal"]["people"] == [] and box[0]["pending_senders"] == {C: [mine]}
+assert box[0]["items"]["goal"]["sources"] == ["k0"], "every moved thread leaves the owner"
 
 # a merged note only goes back to its own tab
 try:

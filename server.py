@@ -2642,7 +2642,7 @@ def merge_work(src, own, keys):
                 mine["sources"] = [k for k in mine["sources"] if k not in keys]
         if tr not in w["skip"]:
             w["skip"].append(tr)
-        gained = {"senders": senders, "people": [s["person"] for s in senders], "sources": []}
+        gained = {"senders": senders, "people": [s["person"] for s in senders], "sources": sorted(sources)}
         if item:
             gained["people"] = [s["person"] for s in senders if s["person"] not in item["people"]]
             gained["sources"] = sorted(sources - set(item["sources"]))
